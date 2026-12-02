@@ -16,7 +16,7 @@ import { minify } from "terser";
 import { readFileSync } from "node:fs";
 
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
-const maxSize = 160 * 1024; // Bytes. The lite files are about 147 KB; a much larger file means a dependency got in
+const maxSize = 160 * 1024; // Bytes. The lite files are about 144 KB; a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(

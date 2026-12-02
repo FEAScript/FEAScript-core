@@ -117,7 +117,7 @@ When running examples from within this repository, this step isn’t needed as t
 
 ### FEAScript lite
 
-FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 147 KB (45 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 144 KB (44 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
 
 | In lite                                               | Not in lite (use the full build)                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------- |

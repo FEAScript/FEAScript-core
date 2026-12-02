@@ -4,6 +4,16 @@ All notable changes to FEAScript-core are documented in this file. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/) (while in 0.x, minor versions may contain breaking changes).
 
+## [0.4.3] - 2026-12-02
+
+### Fixed
+
+- The lite build (`feascript-lite.umd.min.js`, `feascript-lite.esm.min.js`) no longer contains the unused code of
+  the WebGPU compute engine: a `new Worker()` call and the path `../src/workers/webgpuWorker.js`. Lite refuses
+  `"jacobi-gpu"` before that code runs, but sites that check embedded files for workers or for paths outside
+  their folder refused the file. The build now fails if a worker or a `../` path gets into lite, and the lite
+  files are about 4 KB smaller (143.5 KB). The full build does not change
+
 ## [0.4.2] - 2026-12-02
 
 ### Added
@@ -404,6 +414,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
 - Initial release: steady heat conduction in 1D and 2D (`solidHeatTransferScript`), structured meshes and
   Gmsh import, Jacobi and LU solvers, Plotly plotting, and a web worker (`FEAScriptWorker`)
 
+[0.4.3]: https://github.com/FEAScript/FEAScript-core/compare/0.4.2...0.4.3
 [0.4.2]: https://github.com/FEAScript/FEAScript-core/compare/0.4.1...0.4.2
 [0.4.1]: https://github.com/FEAScript/FEAScript-core/compare/0.4.0...0.4.1
 [0.4.0]: https://github.com/FEAScript/FEAScript-core/compare/0.3.1...0.4.0
