@@ -15,7 +15,7 @@ mathjs, the WebGPU solver, the web worker and the vtk.js plots, for pages that e
 | Same solution as the full build | Heat conduction (default solver, Jacobi, quadrilaterals, triangles), the general-form PDE and front propagation, from the ES module and the UMD file |
 | What lite leaves out            | Creeping flow, the beam, `"lusolve"`, `"jacobi-gpu"`, `FEAScriptWorker` and `plotSolutionVtk` throw `UNSUPPORTED_SOLVER`                             |
 | Exports and version             | Both files export the same names as the full build, and the same version                                                                             |
-| Links and size                  | Neither file has an `http://` or `https://` link, and each is under 160 KB                                                                           |
+| Links and size                  | Neither file has an `http://` or `https://` link, a worker or a `../` path, and each is under 160 KB                                                 |
 
 The browser side, a classic script tag on a page with a strict Content Security Policy, is checked by
 [`tests/umd/lite.test.html`](../umd/lite.test.html) (`npm run test:browser`).

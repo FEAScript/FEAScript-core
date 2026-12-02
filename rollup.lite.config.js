@@ -54,7 +54,8 @@ const stubs = {
       transformSolverOutputToMLBuffers = noVtk;`,
 };
 
-// Changes to FEAScript.js for lite. Each must be found, so a change in the source stops the build here
+// Changes to the sources for lite, per file under src/. Each must be found, so a change in the source stops the
+// build here
 const liteHint =
   " The lite build of FEAScript has the frontal and jacobi solvers only; the full build has them all.";
 const modelPatches = [
@@ -74,6 +75,16 @@ const modelPatches = [
   // The error for those says why
   ["      }${solverConfig}.${asyncHint}`,", "      }${solverConfig}.${asyncHint}" + liteHint + "`,"],
 ];
+// The WebGPU compute engine: lite refuses "jacobi-gpu" in assertWebGPUAvailable, the line before, so the worker
+// that would load src/workers/webgpuWorker.js is dead code. Removing it keeps every worker and "../" path out of
+// lite, which pages that check their files for them (kidvo.eu) refuse
+const solverPatches = [
+  [
+    /\n  const base = import\.meta\.url;\n[\s\S]*?\n  return \{ computeEngine, worker \};\n/,
+    "\n  return { computeEngine: null, worker: null };\n",
+  ],
+];
+const patches = { "FEAScript.js": modelPatches, "solvers/linearSystemSolver.js": solverPatches };
 
 const liteSources = {
   name: "feascript-lite-sources",
@@ -83,9 +94,12 @@ const liteSources = {
     return key ? stubs[key] : null;
   },
   transform(code, id) {
-    if (!id.replace(/\\/g, "/").endsWith("/src/FEAScript.js")) return null;
-    for (const [from, to] of modelPatches) {
-      if (!code.includes(from)) this.error(`FEAScript.js has changed; review the lite patch: ${from}`);
+    const path = id.replace(/\\/g, "/");
+    const key = Object.keys(patches).find((k) => path.endsWith("/src/" + k));
+    if (!key) return null;
+    for (const [from, to] of patches[key]) {
+      const found = typeof from === "string" ? code.includes(from) : from.test(code);
+      if (!found) this.error(`${key} has changed; review the lite patch: ${from}`);
       code = code.replace(from, to);
     }
     return { code, map: null };
@@ -123,6 +137,8 @@ const liteOutput = {
         [/csAmd|typed-function/, "mathjs code"],
         [/ti\.init|wgpuSupport/, "Taichi.js code"],
         [/\bimport\s*\(/, "a dynamic import"],
+        [/\bnew Worker\b/, "a web worker"],
+        [/\.\.\//, 'a "../" path'],
       ];
       for (const [pattern, what] of checks) {
         if (pattern.test(file.code)) this.error(`${file.fileName} contains ${what}`);

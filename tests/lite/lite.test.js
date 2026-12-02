@@ -14,7 +14,7 @@
  * propagation. It also checks that lite stops what it leaves out (creeping flow, the Euler-Bernoulli beam,
  * "lusolve", "jacobi-gpu", FEAScriptWorker, VTK.js plots) with an UNSUPPORTED_SOLVER error, that the UMD file
  * defines the FEAScript global, that the files have the same exports as the full build, and that they have no
- * "http://" or "https://" link and stay small. Skips when the lite files are not built.
+ * "http://" or "https://" link, no worker and no "../" path, and stay small. Skips when the lite files are not built.
  *
  * Run: node tests/lite/lite.test.js (or npm test)
  */
@@ -224,6 +224,7 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
     const text = readFileSync(path, "utf8");
     const file = path.slice(root.length + 1);
     assert(!/https?:\/\//.test(text), `${file} has no http:// or https:// link`);
+    assert(!/\bnew Worker\b|\.\.\//.test(text), `${file} starts no worker and has no "../" path`);
     const size = Buffer.byteLength(text);
     assert(size < MAX_SIZE, `${file} is ${(size / 1024).toFixed(1)} KB, under ${MAX_SIZE / 1024} KB`);
   }
