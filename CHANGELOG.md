@@ -4,6 +4,23 @@ All notable changes to FEAScript-core are documented in this file. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/) (while in 0.x, minor versions may contain breaking changes).
 
+## [Unreleased]
+
+### Added
+
+- FEAScript lite, a small build with no dependencies for pages that embed a model:
+  `dist/feascript-lite.umd.min.js` (the `FEAScript` global, for a classic script tag) and
+  `dist/feascript-lite.esm.min.js` (`import { FEAScriptModel } from "feascript/lite"`), about 147 KB each
+  (45 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+  heat conduction, the general-form PDE and front propagation, with the frontal (the default in lite) and Jacobi
+  solvers. It leaves out mathjs and the `"lusolve"` solver, with them creeping flow and the Euler-Bernoulli beam,
+  and also `"jacobi-gpu"`, `FEAScriptWorker` and the vtk.js plots. Each of these stops with `FEAScriptError`
+  `"UNSUPPORTED_SOLVER"`, saying that it is not in lite. Lite makes no network requests and starts no workers,
+  so it runs on pages with a strict Content Security Policy. Its files have no `http://` or `https://` links,
+  for sites that check for links. Built with `npm run build:lite`, which `npm run build` runs too. Tested in
+  Node.js against the full build (`tests/lite/`) and in Chromium and Firefox on a page with a strict Content
+  Security Policy (`tests/umd/lite.test.html`)
+
 ## [0.4.1] - 2026-11-20
 
 ### Added

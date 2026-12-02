@@ -28,13 +28,27 @@ so a worker that looked beside the page would fail here.
 | Worker solve matches main thread | `FEAScriptWorker` loads `dist/feascript-worker.esm.js` beside the bundle and gives the same solution                         |
 | WebGPU solve matches LU          | `jacobi-gpu` loads its worker from `src/workers/` beside `dist/` and matches `lusolve` within `1e-3`, or SKIP without WebGPU |
 
+A second page, [`lite.test.html`](lite.test.html), loads the lite bundle `dist/feascript-lite.umd.min.js` the
+same way, on a page with a strict Content Security Policy (scripts from the page's own origin only, no network, no
+workers), as on sites that embed games or tools:
+
+| Check                                       | What it shows                                                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `window.FEAScript` is defined               | The lite bundle runs as a classic script                                              |
+| 1D wall, default solver                     | The 1D wall solves with the lite default, `frontal` (T = 7.6087 °C on the left)       |
+| Plate of triangles                          | A triangle mesh solves, and `evaluateSolution` gives 50 °C in the middle of the plate |
+| Creeping flow stops with UNSUPPORTED_SOLVER | A model that lite leaves out says so                                                  |
+| No Content Security Policy violation        | The bundle loads nothing the policy blocks                                            |
+| No request beyond the page and the bundle   | Checked by `runBrowserTests.js`: lite makes no network request                        |
+
 The WebGPU check uses 4 elements with both temperatures fixed and a tolerance of `1e-3`. The GPU solver uses
 32-bit floats and plain Jacobi, which converges slowly on the 10-element wall, whose convection node is weakly
 coupled.
 
 ## How to run
 
-The test page is [`umd.test.html`](umd.test.html). It is not part of `npm test`, which runs in Node.js.
+The test pages are [`umd.test.html`](umd.test.html) and [`lite.test.html`](lite.test.html). They are not part of
+`npm test`, which runs in Node.js.
 
 ### Automatically, in headless browsers
 

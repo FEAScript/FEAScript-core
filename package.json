@@ -7,9 +7,15 @@
   "browser": "dist/feascript.umd.js",
   "types": "dist/types/index.d.ts",
   "exports": {
-    "types": "./dist/types/index.d.ts",
-    "import": "./dist/feascript.esm.js",
-    "require": "./dist/feascript.cjs"
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/feascript.esm.js",
+      "require": "./dist/feascript.cjs"
+    },
+    "./lite": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/feascript-lite.esm.min.js"
+    }
   },
   "files": [
     "dist",
@@ -19,7 +25,8 @@
     "example": "examples"
   },
   "scripts": {
-    "build": "rollup -c && npm run build:types",
+    "build": "rollup -c && npm run build:lite && npm run build:types",
+    "build:lite": "rollup -c rollup.lite.config.js",
     "build:types": "tsc -p tsconfig.types.json && node scripts/addTypeBanners.js",
     "prepare": "npm run build",
     "prepublishOnly": "npm run build",

@@ -1,0 +1,146 @@
+// FEAScript lite: a small build with no dependencies, for pages that embed a model (course pages, explainers,
+// games, offline tools). It has the full API, for every model that runs on the frontal solver: heat conduction, the
+// general-form PDE and front propagation, with the frontal (default) and Jacobi solvers. Creeping flow and the
+// Euler-Bernoulli beam need the LU solver (Jacobi diverges on the beam), so they are left out with it.
+// Left out, each replaced by a stub that throws a FEAScriptError naming what to use instead:
+//  - the mathjs LU solver ("lusolve"), and with it mathjs
+//  - the WebGPU Jacobi solver ("jacobi-gpu", Taichi.js) and the web worker (FEAScriptWorker)
+//  - the VTK.js plots (plotSolution and plotInterpolatedSolution with Plotly stay)
+// The files carry no "http://" or "https://" link, so pages with link checks (such as kidvo.eu games) can ship them
+// as they are; the build fails if one is left.
+// Run: npm run build:lite (npm run build runs it too)
+
+import resolve from "@rollup/plugin-node-resolve";
+import commonjs from "@rollup/plugin-commonjs";
+import { minify } from "terser";
+import { readFileSync } from "node:fs";
+
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+const maxSize = 160 * 1024; // Bytes. The lite files are about 147 KB; a much larger file means a dependency got in
+
+const unsupported = (what, instead) =>
+  `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
+    `The lite build of FEAScript has no ${what}. ${instead}`,
+  )});`;
+const fullBuild = "Use the full build (feascript instead of feascript/lite) for it.";
+
+// Source modules left out of lite, with the module that replaces each (keyed by the path under src/)
+const stubs = {
+  "solvers/mathjsLUSolver.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export function mathjsLUSolver() {
+      ${unsupported('"lusolve" solver', `Use "frontal" or "jacobi", or the full build for "lusolve".`)}
+    }`,
+  "solvers/webgpuAvailability.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export async function assertWebGPUAvailable() {
+      ${unsupported('"jacobi-gpu" solver', `Use "frontal" or "jacobi", or the full build for "jacobi-gpu".`)}
+    }`,
+  "solvers/webgpuJacobiSolver.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export class WebGPUComputeEngine {
+      constructor() { ${unsupported('"jacobi-gpu" solver', fullBuild)} }
+    }`,
+  "workers/worker.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export class FEAScriptWorker {
+      constructor() { ${unsupported("web worker (FEAScriptWorker)", fullBuild)} }
+    }`,
+  "visualization/vtkPlot.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    const noVtk = () => { ${unsupported("VTK.js plots", `Use plotSolution (Plotly), or the full build. `)} };
+    export const plotSolutionVtk = noVtk, plotInterpolatedSolutionVtk = noVtk, createColorScale = noVtk,
+      createContourLineOptions = noVtk, transformSolverOutputToVtkData = noVtk, transformSolverOutputToVTP = noVtk,
+      transformSolverOutputToMLBuffers = noVtk;`,
+};
+
+// Changes to FEAScript.js for lite. Each must be found, so a change in the source stops the build here
+const liteHint =
+  " The lite build of FEAScript has the frontal and jacobi solvers only; the full build has them all.";
+const modelPatches = [
+  // The default solver: lusolve is not in lite
+  [
+    'this.solverMethod = "lusolve"; // Default solver method',
+    'this.solverMethod = "frontal"; // Default solver method',
+  ],
+  // The solvers each model can use in lite, so a model or solver that lite leaves out fails before the mesh is built
+  ['  heatConduction: ["lusolve", "jacobi", "frontal"],', '  heatConduction: ["jacobi", "frontal"],'],
+  ['  generalFormPDE: ["lusolve", "jacobi", "frontal"],', '  generalFormPDE: ["jacobi", "frontal"],'],
+  ['  frontPropagation: ["lusolve", "jacobi", "frontal"],', '  frontPropagation: ["jacobi", "frontal"],'],
+  [
+    '  creepingFlow: ["lusolve"],\n  eulerBernoulliBeam: ["lusolve", "jacobi"],',
+    "  creepingFlow: [],\n  eulerBernoulliBeam: [],",
+  ],
+  // The error for those says why
+  ["      }${solverConfig}.${asyncHint}`,", "      }${solverConfig}.${asyncHint}" + liteHint + "`,"],
+];
+
+const liteSources = {
+  name: "feascript-lite-sources",
+  load(id) {
+    const path = id.replace(/\\/g, "/");
+    const key = Object.keys(stubs).find((k) => path.endsWith("/src/" + k));
+    return key ? stubs[key] : null;
+  },
+  transform(code, id) {
+    if (!id.replace(/\\/g, "/").endsWith("/src/FEAScript.js")) return null;
+    for (const [from, to] of modelPatches) {
+      if (!code.includes(from)) this.error(`FEAScript.js has changed; review the lite patch: ${from}`);
+      code = code.replace(from, to);
+    }
+    return { code, map: null };
+  },
+};
+
+const banner =
+  `/*! FEAScript ${version} lite (frontal and Jacobi solvers, no dependencies) | feascript.com | MIT License` +
+  ` (c) 2023-2026 FEAScript. Includes @stdlib code under the Apache-2.0 License. */`;
+
+// Minifies each file, keeps each license header once (the @stdlib Apache-2.0 header is repeated in every module,
+// about 20 KB in all), and writes every link without its scheme
+const liteOutput = {
+  name: "feascript-lite-output",
+  async renderChunk(code, chunk, options) {
+    const seen = new Set();
+    const keepLicenseOnce = (_node, comment) => {
+      if (!/@license|Apache/i.test(comment.value) || seen.has(comment.value)) return false;
+      seen.add(comment.value);
+      return true;
+    };
+    const minified = await minify(code, {
+      module: options.format === "es",
+      compress: { passes: 2 },
+      mangle: true,
+      format: { comments: keepLicenseOnce },
+    });
+    return { code: `${banner}\n${minified.code.replace(/https?:\/\//g, "")}\n`, map: null };
+  },
+  generateBundle(_options, bundle) {
+    for (const file of Object.values(bundle)) {
+      if (file.type !== "chunk") continue;
+      const checks = [
+        [/https?:\/\//, "a link with http:// or https://"],
+        [/csAmd|typed-function/, "mathjs code"],
+        [/ti\.init|wgpuSupport/, "Taichi.js code"],
+        [/\bimport\s*\(/, "a dynamic import"],
+      ];
+      for (const [pattern, what] of checks) {
+        if (pattern.test(file.code)) this.error(`${file.fileName} contains ${what}`);
+      }
+      const size = Buffer.byteLength(file.code);
+      if (size > maxSize) this.error(`${file.fileName} is ${size} bytes, over the lite limit of ${maxSize}`);
+    }
+  },
+};
+
+export default {
+  input: "src/index.js",
+  output: [
+    { file: "dist/feascript-lite.esm.min.js", format: "esm" },
+    { file: "dist/feascript-lite.umd.min.js", format: "umd", name: "FEAScript" },
+  ],
+  plugins: [liteSources, resolve({ browser: true, preferBuiltins: false }), commonjs(), liteOutput],
+  onwarn(warning, warn) {
+    if (warning.code !== "CIRCULAR_DEPENDENCY") warn(warning);
+  },
+};

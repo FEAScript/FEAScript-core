@@ -115,6 +115,34 @@ When running examples from within this repository, this step isn’t needed as t
 
 👉 Explore Node.js use cases on the [examples directory](https://github.com/FEAScript/FEAScript-core/tree/main/examples).
 
+### FEAScript lite
+
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 147 KB (45 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+
+| In lite                                               | Not in lite (use the full build)                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------- |
+| Heat conduction, general-form PDE, front propagation  | Creeping flow and the Euler–Bernoulli beam (they need the LU solver) |
+| Frontal (the default in lite) and Jacobi solvers      | `"lusolve"` and `"jacobi-gpu"`                                       |
+| Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`                                                    |
+| `plotSolution`, `evaluateSolution` (Plotly for plots) | The vtk.js plots                                                     |
+
+Anything not in lite stops with a `FEAScriptError` (`"UNSUPPORTED_SOLVER"`) that says so. Lite runs on pages with a strict Content Security Policy: it makes no network requests and starts no workers. Its files have no `http://` or `https://` links, so sites that check for links can ship them as they are.
+
+```html
+<!-- A classic script tag: the FEAScript global, as with the full UMD build -->
+<script src="./path/to/dist/feascript-lite.umd.min.js"></script>
+<script>
+  const { FEAScriptModel } = FEAScript;
+</script>
+```
+
+```javascript
+// Or as an ES module, from npm
+import { FEAScriptModel } from "feascript/lite";
+```
+
+Both files are in `dist/` of each release (`feascript-lite.umd.min.js` and `feascript-lite.esm.min.js`). To build them from the source, run `npm run build:lite`.
+
 ## Examples
 
 Here is a minimal browser-based example using the FEAScript API. Adapt paths, physics model, and boundary conditions as needed for your specific problem:

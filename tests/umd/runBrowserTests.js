@@ -8,7 +8,9 @@
  */
 
 /**
- * Runs tests/umd/umd.test.html in headless Chromium and Firefox and fails if a check fails. The page cannot run
+ * Runs tests/umd/umd.test.html (the full UMD bundle) and tests/umd/lite.test.html (the lite UMD bundle, on a page
+ * with a strict Content Security Policy) in headless Chromium and Firefox and fails if a check fails. The lite page
+ * must also make no request beyond the page and the bundle. The page cannot run
  * in Node.js (it loads the bundle with a script tag and starts web workers), so this serves the repository root
  * and drives real browsers with Playwright. Chromium gets its software GPU (SwiftShader), so the WebGPU check
  * runs instead of reporting SKIP. The file name does not end in .test.js, so npm test does not pick it up.
@@ -24,7 +26,10 @@ import { fileURLToPath } from "node:url";
 import { chromium, firefox } from "playwright";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const pagePath = "/tests/umd/umd.test.html";
+const pages = [
+  { path: "/tests/umd/umd.test.html", bundle: "dist/feascript.umd.js" },
+  { path: "/tests/umd/lite.test.html", bundle: "dist/feascript-lite.umd.min.js", onlyOwnFiles: true },
+];
 const pageTimeout = 120000; // Milliseconds. The WebGPU check on a software GPU takes a few seconds
 
 const contentTypes = {
@@ -75,13 +80,15 @@ function startServer() {
 }
 
 /**
- * Function to run the page in one browser
+ * Function to run a page in one browser
  * @param {object} browserSpec - The browser name, its Playwright type and launch options
- * @param {string} url - The URL of the page
+ * @param {string} baseUrl - The URL of the served repository root
+ * @param {object} pageSpec - The page path, and onlyOwnFiles: whether a request for anything but the page and its
+ *  bundle is a failure
  * @returns {Promise<boolean>} Whether every check passed
  */
-async function runInBrowser({ name, type, options }, url) {
-  console.log(`\n[${name}]`);
+async function runInBrowser({ name, type, options }, baseUrl, { path, bundle, onlyOwnFiles }) {
+  console.log(`\n[${name}] ${path}`);
   let browser;
   try {
     browser = await type.launch(options);
@@ -92,7 +99,12 @@ async function runInBrowser({ name, type, options }, url) {
   try {
     const page = await browser.newPage();
     page.on("pageerror", (error) => console.log(`  page error: ${error.message}`));
-    await page.goto(url);
+    const otherRequests = [];
+    const ownFiles = [baseUrl + path, `${baseUrl}/${bundle}`];
+    page.on("request", (request) => {
+      if (!ownFiles.includes(request.url())) otherRequests.push(request.url());
+    });
+    await page.goto(baseUrl + path);
     await page
       .waitForFunction(() => document.title === "PASS" || document.title === "FAIL", null, {
         timeout: pageTimeout,
@@ -104,22 +116,35 @@ async function runInBrowser({ name, type, options }, url) {
     if (title !== "PASS" && title !== "FAIL") {
       console.log(`FAIL: the page did not finish within ${pageTimeout / 1000} s`);
     }
+    if (onlyOwnFiles) {
+      const ok = otherRequests.length === 0;
+      console.log(
+        `${ok ? "PASS" : "FAIL"}: No request beyond the page and the bundle${
+          ok ? "" : ` (${otherRequests.join(", ")})`
+        }`,
+      );
+      return title === "PASS" && ok;
+    }
     return title === "PASS";
   } finally {
     await browser.close();
   }
 }
 
-if (!existsSync(join(root, "dist/feascript.umd.js"))) {
-  console.log("dist/feascript.umd.js is missing. Run npm run build first.");
-  process.exit(1);
+for (const { bundle } of pages) {
+  if (!existsSync(join(root, bundle))) {
+    console.log(`${bundle} is missing. Run npm run build first.`);
+    process.exit(1);
+  }
 }
 
 const { server, baseUrl } = await startServer();
 let allPassed = true;
 try {
   for (const browserSpec of browsers) {
-    allPassed = (await runInBrowser(browserSpec, baseUrl + pagePath)) && allPassed;
+    for (const pageSpec of pages) {
+      allPassed = (await runInBrowser(browserSpec, baseUrl, pageSpec)) && allPassed;
+    }
   }
 } finally {
   server.close();

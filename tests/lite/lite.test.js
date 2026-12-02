@@ -1,0 +1,239 @@
+/**
+ * ════════════════════════════════════════════════════════════════
+ *  FEAScript Core Library
+ *  Finite Element Simulation in JavaScript
+ *  Version: 0.4.1 | https://feascript.com
+ *  MIT License © 2023–2026 FEAScript
+ * ════════════════════════════════════════════════════════════════
+ */
+
+/**
+ * Test of the lite build (dist/feascript-lite.esm.min.js and dist/feascript-lite.umd.min.js, from npm run build or
+ * npm run build:lite). Each model that lite supports is solved with the lite bundle and with the source, and the
+ * two must agree: heat conduction (default solver, quadrilaterals and triangles), the general-form PDE and front
+ * propagation. It also checks that lite stops what it leaves out (creeping flow, the Euler-Bernoulli beam,
+ * "lusolve", "jacobi-gpu", FEAScriptWorker, VTK.js plots) with an UNSUPPORTED_SOLVER error, that the UMD file
+ * defines the FEAScript global, that the files have the same exports as the full build, and that they have no
+ * "http://" or "https://" link and stay small. Skips when the lite files are not built.
+ *
+ * Run: node tests/lite/lite.test.js (or npm test)
+ */
+
+// External imports
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
+
+// Internal imports
+import * as full from "../../src/index.js";
+import { basicLog, errorLog } from "../../src/utilities/logging.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const esmPath = join(root, "dist/feascript-lite.esm.min.js");
+const umdPath = join(root, "dist/feascript-lite.umd.min.js");
+const MAX_SIZE = 160 * 1024; // Bytes, as in rollup.lite.config.js
+const TOLERANCE = 1e-9; // Lite and the source run the same code, so they agree to rounding
+
+let passed = 0;
+let failed = 0;
+
+function assert(condition, message) {
+  if (!condition) {
+    errorLog(`FAIL: ${message}`);
+    failed++;
+  } else {
+    basicLog(`PASS: ${message}`);
+    passed++;
+  }
+}
+
+// The model setups, each a function of the library (lite or full) and the solver method (undefined: the default)
+const heatWall = (lib, method) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("heatConduction", method ? { solver: { method } } : {});
+  model.setGeometry({ line: 0.15 });
+  model.setMeshConfig({ elementOrder: "linear", divisions: 10 });
+  model.addBoundaryCondition("left", { type: "convection", h: 1, ambientTemperature: 25 });
+  model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 5 });
+  return model;
+};
+const heatPlate = (lib, method, elements) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("heatConduction", { solver: { method } });
+  model.setGeometry({ rectangle: [2, 1] });
+  model.setMeshConfig(
+    elements === "triangles"
+      ? { elements, elementOrder: "linear", size: 0.25 }
+      : { elements, elementOrder: "linear", divisions: [8, 4] },
+  );
+  model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 100 });
+  model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 0 });
+  model.addBoundaryCondition("top", { type: "convection", h: 2, ambientTemperature: 20 });
+  model.addBoundaryCondition("bottom", { type: "symmetry" });
+  return model;
+};
+const advectionDiffusion = (lib, method) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("generalFormPDE", {
+    solver: { method },
+    coefficientFunctions: {
+      A: () => 1,
+      B: () => -10,
+      C: () => 0,
+      D: (x) => 10 * Math.exp(-200 * (x - 0.5) ** 2),
+    },
+  });
+  model.setGeometry({ line: 1 });
+  model.setMeshConfig({ elementOrder: "linear", divisions: 20 });
+  model.addBoundaryCondition("left", { type: "constantValue", value: 1 });
+  model.addBoundaryCondition("right", { type: "zeroGradient" });
+  return model;
+};
+const solidificationFront = (lib, method) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("frontPropagation", { solver: { method } });
+  model.setGeometry({ rectangle: [4, 2] });
+  model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "linear", divisions: [12, 8] });
+  model.addBoundaryCondition("bottom", { type: "constantValue", value: 0 });
+  model.addBoundaryCondition("left", { type: "constantValue", value: 0 });
+  model.addBoundaryCondition("top", { type: "zeroGradient" });
+  model.addBoundaryCondition("right", { type: "constantValue", value: 0 });
+  return model;
+};
+const beam = (lib, method) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("eulerBernoulliBeam", {
+    solver: { method },
+    coefficientFunctions: { EI: () => 2.0e6, q: (x) => (x <= 5 ? -1000 : 0) },
+  });
+  model.setGeometry({ line: 10 });
+  model.setMeshConfig({ elementOrder: "linear", divisions: 2 });
+  model.addBoundaryCondition("1", { type: "fixed" });
+  model.addBoundaryCondition("2", [{ type: "pinned" }, { type: "moment", moment: 1250 }]);
+  model.addBoundaryCondition("3", [
+    { type: "spring", stiffness: 200 },
+    { type: "force", force: -2500 },
+  ]);
+  return model;
+};
+const creepingFlow = (lib, method) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("creepingFlow", method ? { solver: { method } } : {});
+  model.setGeometry({ rectangle: [4, 2] });
+  model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [4, 2] });
+  ["bottom", "left", "right"].forEach((name) =>
+    model.addBoundaryCondition(name, { type: "constantVelocity", u: 0, v: 0 }),
+  );
+  model.addBoundaryCondition("top", { type: "constantVelocity", u: 1, v: 0 });
+  return model;
+};
+
+// Each case: the lite setup and the full-build setup (the same, but for the default solver, which differs)
+const SOLVE = { maxIterations: 200000, tolerance: 1e-10 };
+const cases = [
+  [
+    "heat conduction, 1D wall, default solver (frontal)",
+    (lib) => heatWall(lib, lib === full ? "frontal" : undefined),
+  ],
+  ["heat conduction, 1D wall, jacobi", (lib) => heatWall(lib, "jacobi")],
+  ["heat conduction, plate of quadrilaterals, frontal", (lib) => heatPlate(lib, "frontal", "quadrilaterals")],
+  ["heat conduction, plate of triangles, frontal", (lib) => heatPlate(lib, "frontal", "triangles")],
+  ["general-form PDE, advection-diffusion, frontal", (lib) => advectionDiffusion(lib, "frontal")],
+  ["general-form PDE, advection-diffusion, jacobi", (lib) => advectionDiffusion(lib, "jacobi")],
+  ["front propagation, solidification front, frontal", (lib) => solidificationFront(lib, "frontal")],
+];
+
+/**
+ * Function to run a call and return the FEAScriptError it throws (or rejects with), or null
+ * @param {Function} call - The call
+ * @returns {Promise<Error|null>} The error
+ */
+async function errorOf(call) {
+  try {
+    await call();
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+basicLog("");
+basicLog("================================");
+basicLog("Starting test of the lite build...");
+
+if (!existsSync(esmPath) || !existsSync(umdPath)) {
+  basicLog("SKIP: the lite files are not built (run npm run build:lite)");
+  basicLog("================================");
+} else {
+  const lite = await import(pathToFileURL(esmPath).href);
+
+  // The UMD file runs as a classic script and defines the FEAScript global
+  const umdSource = readFileSync(umdPath, "utf8");
+  const sandbox = { console, performance, setTimeout, clearTimeout };
+  runInNewContext(umdSource, sandbox);
+  const umd = sandbox.FEAScript;
+  // Each bundle keeps its own log level
+  const quiet = (level) => [full, lite, umd].forEach((lib) => lib.logSystem(level));
+  quiet("none");
+
+  const results = [];
+  for (const [label, setup] of cases) {
+    const expected = Array.from(setup(full).solve(SOLVE).solutionVector);
+    for (const [name, lib] of [
+      ["ES module", lite],
+      ["UMD", umd],
+    ]) {
+      const actual = Array.from(setup(lib).solve(SOLVE).solutionVector);
+      const difference = Math.max(...actual.map((value, i) => Math.abs(value - expected[i])));
+      results.push([
+        `${label} (${name}): matches the full build`,
+        actual.length === expected.length && difference < TOLERANCE,
+      ]);
+    }
+  }
+
+  // What lite leaves out stops with a clear error
+  const unsupported = async (call) => (await errorOf(call))?.code === "UNSUPPORTED_SOLVER";
+  const refusals = [
+    ["creeping flow with the default solver", () => creepingFlow(lite).solve()],
+    ['creeping flow with "lusolve"', () => creepingFlow(lite, "lusolve").solve()],
+    ['heat conduction with "lusolve"', () => heatWall(lite, "lusolve").solve()],
+    ['heat conduction with "jacobi-gpu"', () => heatWall(lite, "jacobi-gpu").solveAsync()],
+    ["the Euler-Bernoulli beam with the default solver", () => beam(lite).solve()],
+    ['the Euler-Bernoulli beam with "jacobi"', () => beam(lite, "jacobi").solve()],
+    ["FEAScriptWorker", () => new lite.FEAScriptWorker()],
+    ["plotSolutionVtk", () => lite.plotSolutionVtk()],
+  ];
+  quiet("basic");
+  for (const [label, ok] of results) assert(ok, label);
+  quiet("none");
+  const refused = [];
+  for (const [label, call] of refusals) refused.push([label, await unsupported(call)]);
+  quiet("basic");
+  for (const [label, ok] of refused) assert(ok, `lite stops ${label} with UNSUPPORTED_SOLVER`);
+
+  // The same exports as the full build, and the same version
+  const names = (lib) => Object.keys(lib).sort().join(", ");
+  assert(names(lite) === names(full), "the ES module has the same exports as the full build");
+  assert(names(umd) === names(full), "the UMD global has the same exports as the full build");
+  assert(lite.version === full.version, `lite reports version ${full.version}`);
+
+  // No links with a scheme, and a small size
+  for (const path of [esmPath, umdPath]) {
+    const text = readFileSync(path, "utf8");
+    const file = path.slice(root.length + 1);
+    assert(!/https?:\/\//.test(text), `${file} has no http:// or https:// link`);
+    const size = Buffer.byteLength(text);
+    assert(size < MAX_SIZE, `${file} is ${(size / 1024).toFixed(1)} KB, under ${MAX_SIZE / 1024} KB`);
+  }
+
+  basicLog("");
+  if (failed > 0) {
+    errorLog(`${passed} passed, ${failed} failed.`);
+  } else {
+    basicLog(`${passed} passed, ${failed} failed.`);
+  }
+  basicLog("================================");
+  if (failed > 0) process.exit(1);
+}

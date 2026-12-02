@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<!--
+ * ════════════════════════════════════════════════════════════════
+ *  FEAScript Core Library
+ *  Finite Element Simulation in JavaScript
+ *  Version: 0.4.1 | https://feascript.com
+ *  MIT License © 2023–2026 FEAScript
+ * ════════════════════════════════════════════════════════════════
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; worker-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FEAScript lite test</title>
+    <!--
+      Test of the lite UMD bundle (dist/feascript-lite.umd.min.js) loaded with a classic <script> tag, on a page
+      with a strict Content Security Policy: scripts from the page's own origin only, no network, no workers, as on
+      sites that embed games or tools (kidvo.eu, for example). Automatically in headless Chromium and Firefox:
+      npm run test:browser (see README.md). By hand: npm run build, serve the FEAScript-core folder and open
+      /tests/umd/lite.test.html
+    -->
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 16px;
+        background: #fff;
+        color: #111;
+      }
+      li.pass {
+        color: #137333;
+      }
+      li.fail {
+        color: #b3261e;
+      }
+    </style>
+    <script>
+      // Any blocked load or request (a worker, a fetch, a script from elsewhere) is a failure
+      window.cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (event) =>
+        window.cspViolations.push(`${event.violatedDirective} ${event.blockedURI}`),
+      );
+    </script>
+    <script src="../../dist/feascript-lite.umd.min.js"></script>
+  </head>
+  <body>
+    <h1>FEAScript lite test</h1>
+    <ul id="results"></ul>
+
+    <script>
+      const results = document.getElementById("results");
+      function report(name, ok, detail) {
+        const li = document.createElement("li");
+        li.className = ok ? "pass" : "fail";
+        li.textContent = `${ok ? "PASS" : "FAIL"}: ${name}${detail ? ` (${detail})` : ""}`;
+        results.appendChild(li);
+        console[ok ? "log" : "error"](li.textContent);
+      }
+
+      function run() {
+        // 1. The bundle defines a FEAScript global
+        const hasGlobal = typeof FEAScript === "object" && typeof FEAScript.FEAScriptModel === "function";
+        report("window.FEAScript is defined", hasGlobal, hasGlobal ? `version ${FEAScript.version}` : "");
+        if (!hasGlobal) return;
+        const { FEAScriptModel, logSystem } = FEAScript;
+        logSystem("none");
+
+        // 2. The 1D wall of examples/heatConduction/heatConduction1DWall with the default solver (frontal)
+        try {
+          const model = new FEAScriptModel();
+          model.setModelConfig("heatConduction");
+          model.setGeometry({ line: 0.15 });
+          model.setMeshConfig({ elementOrder: "linear", divisions: 10 });
+          model.addBoundaryCondition("left", { type: "convection", h: 1, ambientTemperature: 25 });
+          model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 5 });
+          const solution = model.solve().solutionVector;
+          const left = solution[0];
+          report("1D wall, default solver", Math.abs(left - 7.6087) < 1e-4, `T(left) = ${left}`);
+        } catch (error) {
+          report("1D wall, default solver", false, error.message);
+        }
+
+        // 3. A plate of triangles: 100 °C on the left, 0 °C on the right, insulated top and bottom, so the
+        //    temperature is linear in x and 50 °C in the middle
+        try {
+          const model = new FEAScriptModel();
+          model.setModelConfig("heatConduction");
+          model.setGeometry({ rectangle: [2, 1] });
+          model.setMeshConfig({ elements: "triangles", elementOrder: "linear", size: 0.25 });
+          model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 100 });
+          model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 0 });
+          model.addBoundaryCondition("top", { type: "symmetry" });
+          model.addBoundaryCondition("bottom", { type: "symmetry" });
+          const result = model.solve();
+          const [middle] = FEAScript.evaluateSolution(model, result, [[1, 0.5]]);
+          report("Plate of triangles", Math.abs(middle - 50) < 1e-6, `T(1, 0.5) = ${middle}`);
+        } catch (error) {
+          report("Plate of triangles", false, error.message);
+        }
+
+        // 4. Creeping flow is not in lite, and says so
+        try {
+          const model = new FEAScriptModel();
+          model.setModelConfig("creepingFlow");
+          model.setGeometry({ rectangle: [1, 1] });
+          model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+          model.solve();
+          report("Creeping flow stops with UNSUPPORTED_SOLVER", false, "it solved");
+        } catch (error) {
+          report(
+            "Creeping flow stops with UNSUPPORTED_SOLVER",
+            error.code === "UNSUPPORTED_SOLVER",
+            error.message,
+          );
+        }
+
+        // 5. Nothing was blocked by the Content Security Policy
+        report(
+          "No Content Security Policy violation",
+          window.cspViolations.length === 0,
+          window.cspViolations.join("; "),
+        );
+
+        document.title = results.querySelector(".fail") ? "FAIL" : "PASS";
+      }
+
+      run();
+    </script>
+  </body>
+</html>
