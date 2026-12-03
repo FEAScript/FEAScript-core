@@ -18,6 +18,8 @@ import {
   FEAScriptWorker,
   FEAScriptError,
   importGmshMesh,
+  resultToCsv,
+  downloadResultCsv,
   generateTriangleMesh,
   generateQuadrilateralMesh,
   plotSolution,
@@ -59,6 +61,9 @@ const probed: Float64Array = evaluateSolution(model, result, [
 ]);
 // @ts-expect-error: points are [x, y] pairs, not separate coordinate arrays
 evaluateSolution(model, result, { x: [1], y: [0.5] });
+
+const csvText: string = resultToCsv(result);
+downloadResultCsv(result, "result.csv");
 
 // A polygon with a hole, meshed with triangles, and a generated mesh
 const geometry: Geometry = {
