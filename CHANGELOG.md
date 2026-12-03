@@ -4,6 +4,16 @@ All notable changes to FEAScript-core are documented in this file. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/) (while in 0.x, minor versions may contain breaking changes).
 
+## [Unreleased]
+
+### Added
+
+- CSV export of a result ([#154](https://github.com/FEAScript/FEAScript-core/issues/154)): `resultToCsv(result)`
+  returns the CSV text (write it to a file in Node.js with `fs.writeFileSync(path, resultToCsv(result))`) and
+  `downloadResultCsv(result, fileName)` downloads it in the browser. One row per node, with its coordinates (`x`,
+  plus `y` on 2D meshes) and every named result field, or `solution` for a result without named fields, under a
+  header row. Column units are not included yet
+
 ## [0.4.3] - 2026-12-02
 
 ### Fixed
