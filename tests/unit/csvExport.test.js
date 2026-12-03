@@ -14,7 +14,8 @@
  *  - A solved 2D heat conduction problem: the CSV read back gives the node coordinates and the solution
  *  - A solved 1D problem (no y column) and a result with named fields (one column per field)
  *  - Header quoting, and input errors (missing coordinates, a column of the wrong length)
- *  - Writing the text to a file in Node.js and reading it back; the browser download refused outside a browser
+ *  - Writing the text to a file in Node.js and reading it back; the browser download refused outside a
+ *    browser
  *
  * Run: node tests/unit/csvExport.test.js (or npm test)
  */
