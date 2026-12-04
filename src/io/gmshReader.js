@@ -16,12 +16,41 @@ import { debugLog, warnLog } from "../utilities/logging.js";
 /** @import { Mesh } from "../types.js" */
 
 /**
+ * The Gmsh element types that the reader uses: the boundary lines, the 2D elements and the points
+ */
+const usedGmshTypes = { 1: 1, 8: 1, 2: 2, 9: 2, 3: 2, 10: 2, 15: 0 };
+
+/**
+ * The names of the other common Gmsh element types, for the import report; the others are named by number
+ */
+const gmshTypeNames = {
+  4: "4-node tetrahedra",
+  5: "8-node hexahedra",
+  6: "6-node prisms",
+  7: "5-node pyramids",
+  11: "10-node tetrahedra",
+  12: "27-node hexahedra",
+  13: "18-node prisms",
+  14: "14-node pyramids",
+  16: "8-node quadrilaterals",
+  17: "20-node hexahedra",
+  18: "15-node prisms",
+  19: "13-node pyramids",
+  20: "9-node triangles",
+  21: "10-node triangles",
+  26: "4-node lines",
+};
+
+/**
  * Function to import a Gmsh mesh (.msh v4.1) of quadrilateral or triangular elements, in the common mesh format
  * (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
  *
  * The fields of the raw import of FEAScript 0.4 (nodalNumbering.quadElements and .triangleElements in the Gmsh
  * node order, boundaryNodePairs, physicalPropMap, boundaryConditions, elementTypes, gmshV, ascii, fltBytes) can
- * still be read, with a warning, until 0.7.0 at the earliest. They are not copied with the mesh (JSON, workers)
+ * still be read, with a warning, until 0.7.0 at the earliest. They are not copied with the mesh (JSON, workers).
+ *
+ * Elements of other types, e.g. the tetrahedra of a 3D mesh or 8-node quadrilaterals, are left out with a warning
+ * and listed in `mesh.importReport.skippedElements`
  * @param {Blob | { text(): Promise<string> }} file - The .msh file: a File or Blob, or any object with a text()
  *  method that resolves to the file contents
  * @returns {Promise<Mesh>} The mesh, for `model.setMesh(mesh)`
@@ -92,6 +121,9 @@ const parseGmshMesh = async (file) => {
   let currentElementBlock = { numElements: 0 };
   let elementsProcessedInBlock = 0;
   let maxElementDimension = 0;
+
+  // The elements of types that the reader does not use, by Gmsh type
+  const skippedElements = {};
 
   let boundaryElementsByTag = {};
 
@@ -226,6 +258,7 @@ const parseGmshMesh = async (file) => {
         }
         result.nodesXCoordinates = new Array(totalNodes).fill(0);
         result.nodesYCoordinates = new Array(totalNodes).fill(0);
+        result.nodesZCoordinates = new Array(totalNodes).fill(0);
       } else if (nodeBlocksProcessed < nodeEntityBlocks && currentNodeBlock.numNodes === 0) {
         currentNodeBlock = {
           dim: parseInt(parts[0], 10),
@@ -250,6 +283,7 @@ const parseGmshMesh = async (file) => {
         }
         result.nodesXCoordinates[nodeIndex] = parseFloat(parts[0]);
         result.nodesYCoordinates[nodeIndex] = parseFloat(parts[1]);
+        result.nodesZCoordinates[nodeIndex] = parseFloat(parts[2]) || 0;
         result.totalNodesX++;
         result.totalNodesY++;
         nodeCoordinatesCollected++;
@@ -274,7 +308,15 @@ const parseGmshMesh = async (file) => {
 
         result.elementTypes[currentElementBlock.elementType] =
           (result.elementTypes[currentElementBlock.elementType] || 0) + currentElementBlock.numElements;
-        maxElementDimension = Math.max(maxElementDimension, currentElementBlock.dim);
+        if (currentElementBlock.elementType in usedGmshTypes) {
+          maxElementDimension = Math.max(maxElementDimension, usedGmshTypes[currentElementBlock.elementType]);
+        } else {
+          skippedElements[currentElementBlock.elementType] ??= {
+            dimension: currentElementBlock.dim,
+            count: 0,
+          };
+          skippedElements[currentElementBlock.elementType].count += currentElementBlock.numElements;
+        }
 
         elementsProcessedInBlock = 0;
       } else if (elementsProcessedInBlock < currentElementBlock.numElements) {
@@ -334,12 +376,60 @@ const parseGmshMesh = async (file) => {
 
   debugLog(`Parsed boundary node pairs by physical tag: ${JSON.stringify(result.boundaryNodePairs)}`);
 
-  // Detect the mesh dimension from the highest-dimensional elements (lower-dimensional ones are boundaries)
+  // Keep only the nodes of the 2D elements, e.g. not those of left-out tetrahedra, which would leave rows of the
+  // system matrix empty
+  compactNodes(result);
+
+  // The elements left out, for the import report
+  result.importReport = {
+    skippedElements: Object.entries(skippedElements).map(([gmshType, { dimension, count }]) => ({
+      gmshType: Number(gmshType),
+      name: gmshTypeNames[gmshType] ?? `Gmsh type ${gmshType}`,
+      dimension,
+      count,
+    })),
+  };
+  const skippedText = result.importReport.skippedElements
+    .map(({ name, count }) => `${count} ${name}`)
+    .join(", ");
+  if (skippedText) warnLog(`Left out the elements that this version cannot use: ${skippedText}.`);
+
+  // Detect the mesh dimension from the highest-dimensional elements used (lower-dimensional ones are boundaries)
   result.meshDimension = `${maxElementDimension}D`;
   if (result.meshDimension !== "2D") {
     throw new FEAScriptError(
       "UNSUPPORTED_MESH",
-      `The Gmsh mesh is ${result.meshDimension}; only 2D meshes (triangles and quadrilaterals) are supported yet.`,
+      `The Gmsh mesh has no triangles or quadrilaterals of 3, 4, 6 or 9 nodes${
+        skippedText ? ` (left out: ${skippedText})` : ""
+      }; this version solves 2D meshes of these elements.${
+        skippedText ? "" : " In Gmsh, keep a Physical Surface for the domain, or set Mesh.SaveAll = 1."
+      }`,
+    );
+  }
+
+  // Without the 3D elements, the 2D elements of a 3D mesh are faces of the volume: use them only if they are flat
+  let [xMin, xMax, yMin, yMax, zMin, zMax] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  [result.nodalNumbering.triangleElements, result.nodalNumbering.quadElements].forEach((elements) =>
+    elements.forEach((element) =>
+      element.forEach((node) => {
+        const [x, y, z] = ["X", "Y", "Z"].map((axis) => result[`nodes${axis}Coordinates`][node - 1]);
+        [xMin, xMax, yMin, yMax] = [
+          Math.min(xMin, x),
+          Math.max(xMax, x),
+          Math.min(yMin, y),
+          Math.max(yMax, y),
+        ];
+        [zMin, zMax] = [Math.min(zMin, z), Math.max(zMax, z)];
+      }),
+    ),
+  );
+  const extent = Math.max(xMax - xMin, yMax - yMin);
+  if (zMax - zMin > 1e-9 * Math.max(extent, 1)) {
+    throw new FEAScriptError(
+      "UNSUPPORTED_MESH",
+      `The 2D elements of the Gmsh mesh are not in a plane (z from ${zMin} to ${zMax})${
+        skippedText ? `, and its 3D elements were left out (${skippedText})` : ""
+      }; this version solves 2D meshes in the xy plane.`,
     );
   }
   debugLog(`Detected mesh dimension from Gmsh mesh: ${result.meshDimension}`);
@@ -360,6 +450,46 @@ const parseGmshMesh = async (file) => {
 };
 
 export { importGmshMesh, parseGmshMesh };
+
+/**
+ * Function to remove from a raw import the nodes that no 2D element uses, renumbering the elements, the boundary
+ * node pairs and the point sets. Boundary lines and points on removed nodes are dropped
+ * @param {object} result - The raw import, changed in place
+ */
+function compactNodes(result) {
+  const totalNodes = result.nodesXCoordinates.length;
+  const newNumber = new Int32Array(totalNodes + 1); // 1-based; 0 for a removed node
+  const { triangleElements, quadElements } = result.nodalNumbering;
+  [triangleElements, quadElements].forEach((elements) =>
+    elements.forEach((element) => element.forEach((node) => (newNumber[node] = 1))),
+  );
+  let count = 0;
+  for (let node = 1; node <= totalNodes; node++) if (newNumber[node]) newNumber[node] = ++count;
+  if (count === totalNodes || count === 0) return;
+
+  debugLog(`Removed ${totalNodes - count} nodes that no 2D element uses`);
+  ["nodesXCoordinates", "nodesYCoordinates", "nodesZCoordinates"].forEach((key) => {
+    result[key] = result[key].filter((_, index) => newNumber[index + 1]);
+  });
+  const renumber = (element) => element.map((node) => newNumber[node]);
+  result.nodalNumbering.triangleElements = triangleElements.map(renumber);
+  result.nodalNumbering.quadElements = quadElements.map(renumber);
+  Object.keys(result.boundaryNodePairs).forEach((tag) => {
+    result.boundaryNodePairs[tag] = result.boundaryNodePairs[tag]
+      .filter((pair) => pair.every((node) => newNumber[node]))
+      .map(renumber);
+  });
+  result.boundaryConditions.forEach((condition) => {
+    condition.nodes = result.boundaryNodePairs[condition.tag] ?? [];
+  });
+  Object.keys(result.physicalNodes).forEach((tag) => {
+    result.physicalNodes[tag] = result.physicalNodes[tag]
+      .filter((node) => newNumber[node + 1])
+      .map((node) => newNumber[node + 1] - 1);
+  });
+  result.totalNodesX = count;
+  result.totalNodesY = count;
+}
 
 /** The raw import fields read so far, so that each one warns once */
 const warnedRawFields = new Set();
@@ -589,6 +719,7 @@ export function toMeshObject(parsedMesh) {
       incompleteBoundaries,
       totalNodesX: parsedMesh.nodesXCoordinates.length,
       totalNodesY: 1,
+      ...(parsedMesh.importReport && { importReport: parsedMesh.importReport }),
     },
     { nodeSets, elementSets },
   );

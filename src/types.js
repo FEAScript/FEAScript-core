@@ -156,6 +156,8 @@
  *  conditions
  * @property {Record<string, number[]>} nodeSets - Named sets of nodes (from 0)
  * @property {Record<string, number[]>} elementSets - Named sets of elements (from 0)
+ * @property {{ skippedElements: Array<{ gmshType: number, name: string, dimension: number, count: number }> }}
+ *  [importReport] - Imported meshes: the elements of types that this version cannot use, left out
  * @property {ArrayLike<number>} nodesXCoordinates - Deprecated: use nodes.x
  * @property {ArrayLike<number>} [nodesYCoordinates] - Deprecated: use nodes.y
  * @property {"1D" | "2D"} [meshDimension] - Deprecated: use dimension

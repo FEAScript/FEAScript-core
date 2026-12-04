@@ -16,6 +16,9 @@
  *  - importGmshMesh returns the common mesh format, which solves like the raw import; the fields of the raw
  *    import of 0.4 can still be read, warn once, and are not copied with the mesh
  *  - Node and element sets: the 0D physical groups become node sets and the 2D ones element sets, by name
+ *  - Elements that this version cannot use (tetrahedra, 8-node quadrilaterals) are left out and listed in the
+ *    import report; the flat faces of a 3D mesh solve, faces that are not flat and nothing left throw
+ *    UNSUPPORTED_MESH
  *  - Mesh settings detection: the mesh dimension and element order are read from the Gmsh element
  *    types, so a mesh configuration without meshDimension and elementOrder gives the same solution
  *    as one that sets them
@@ -432,6 +435,74 @@ for (const { meshFile, solverMethods } of meshCases) {
     JSON.stringify(copy.nodeSets) === JSON.stringify(mesh.nodeSets) &&
       JSON.stringify(copy.elementSets) === JSON.stringify(mesh.elementSets),
     "the sets are kept in a JSON copy of the mesh",
+  );
+}
+
+// ─── Elements that this version cannot use ──────────────────────
+
+{
+  basicLog("");
+  basicLog("[Elements left out]");
+
+  // The unit cube in tetrahedra, with its bottom face z = 0 as a physical surface and the edge y = 0 of it as a
+  // physical curve: the tetrahedra are left out, and the flat triangles of the bottom face are the mesh
+  const bottom = await importMesh(readMeshFile("cube_tetra_bottom.msh"));
+  const [skipped] = bottom.importReport.skippedElements;
+  assert(
+    bottom.importReport.skippedElements.length === 1 &&
+      skipped.gmshType === 4 &&
+      skipped.name === "4-node tetrahedra" &&
+      skipped.dimension === 3 &&
+      skipped.count > 0,
+    `a 3D mesh: the tetrahedra are left out and listed in the import report (${skipped?.count} of them)`,
+  );
+  assert(
+    bottom.dimension === 2 &&
+      bottom.elementBlocks[0].type === "triangle" &&
+      bottom.elementSets.bottom.length === bottom.elementBlocks[0].connectivity.length &&
+      bottom.boundaries.front.nodes.every((node) => bottom.nodes.y[node] === 0),
+    "the flat triangles of the bottom face are the mesh, with the boundary front on y = 0",
+  );
+  const model = new FEAScriptModel();
+  model.setModelConfig("heatConduction");
+  model.setMesh(bottom);
+  model.addBoundaryCondition("front", { type: "constantTemperature", temperature: 5 });
+  const { solutionVector } = model.solve();
+  assert(
+    solutionVector.every((temperature) => Math.abs(temperature - 5) < 1e-10),
+    "it solves: T = 5 everywhere with T = 5 on front and no flux elsewhere",
+  );
+
+  const rect = await importMesh(readMeshFile("rect_quad_linear.msh"));
+  assert(rect.importReport.skippedElements.length === 0, "a 2D mesh of usable elements has nothing left out");
+
+  const expectUnsupported = async (meshFile, label, ...texts) => {
+    try {
+      await importMesh(readMeshFile(meshFile));
+      assert(false, `${label}: throws UNSUPPORTED_MESH`);
+    } catch (error) {
+      assert(
+        error instanceof FEAScriptError &&
+          error.code === "UNSUPPORTED_MESH" &&
+          texts.every((text) => error.message.includes(text)),
+        `${label}: throws UNSUPPORTED_MESH saying ${texts.map((text) => `"${text}"`).join(" and ")} (got ${
+          error.code
+        }: ${error.message})`,
+      );
+    }
+  };
+  // Every face of the cube is a physical surface: without the tetrahedra, the triangles are not in a plane
+  await expectUnsupported(
+    "cube_tetra_faces.msh",
+    "the faces of a 3D mesh",
+    "not in a plane",
+    "4-node tetrahedra",
+  );
+  // 8-node quadrilaterals only: nothing is left to solve, and the error says what was left out
+  await expectUnsupported(
+    "rect_quad8.msh",
+    "8-node quadrilaterals only",
+    "left out: 11 8-node quadrilaterals",
   );
 }
 
