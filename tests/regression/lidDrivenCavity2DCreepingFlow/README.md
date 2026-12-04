@@ -9,7 +9,7 @@ changes to the Taylor-Hood creeping flow (Stokes) assembler or the flow boundary
 
 It replicates the physical problem set up in
 [`lidDrivenCavity2DCreepingFlow.js`](../../../examples/creepingFlow/lidDrivenCavity2DCreepingFlow/lidDrivenCavity2DCreepingFlow.js)
-on structured and Gmsh quadrilaterals and on Gmsh triangles, and asserts known good values.
+on structured and Gmsh quadrilaterals and on Gmsh and generated triangles, and asserts known good values.
 
 ## Problem setup
 
@@ -25,6 +25,7 @@ on structured and Gmsh quadrilaterals and on Gmsh triangles, and asserts known g
 | 12 × 6 structured quadrilaterals                                 | Q2-Q1 (9-node velocity, 4-node pressure) |
 | Quadratic quadrilaterals, `tests/meshes/rect_quad_quadratic.msh` | Q2-Q1 (9-node velocity, 4-node pressure) |
 | Quadratic triangles, `tests/meshes/rect_triang_quadratic.msh`    | P2-P1 (6-node velocity, 3-node pressure) |
+| Generated quadratic triangles, `size: 0.35`, `minAngle: 30`      | P2-P1 (6-node velocity, 3-node pressure) |
 
 Creeping flow requires quadratic elements (Taylor-Hood), and the saddle-point system is solved
 with `lusolve` only: the frontal solver is not supported for this model, and the Jacobi method
@@ -37,10 +38,17 @@ does not converge for saddle-point systems.
 | Q2-Q1, 12 × 6 structured           | **−0.32446**            | **0.03988**  | **0**        | **91**         |
 | Q2-Q1, `rect_quad_quadratic.msh`   | **−0.31898**            | **0.02027**  | **−0.00013** | **41**         |
 | P2-P1, `rect_triang_quadratic.msh` | **−0.31768**            | **0.04319**  | **−0.00020** | **35**         |
+| P2-P1, generated, size 0.35        | **−0.32274**            | **0.03030**  | **0**        | **157**        |
 
 The minimum x-velocity is the strongest return flow of the recirculation below the lid. The
 pressure nodes are the element corners (13 × 7 for the structured mesh) or the triangle vertices.
 Tolerance used in the assertions: `1e-4`.
+
+On every mesh, the test also checks that the strongest return flow is away from the side walls (1 < x < 3).
+The generated triangle mesh covers [#147](https://github.com/FEAScript/FEAScript-core/issues/147): at size 0.35,
+the triangle generator used to leave a triangle in each corner with both sides on the walls. Five of its six
+velocity nodes were then fixed, and the strongest return flow moved into a lid corner (u = −0.34549 at
+(0.125, 1.875)). The generator now splits these triangles.
 
 The values were updated when zero-velocity (no-slip) conditions started to take precedence at nodes shared with a
 moving wall. Before, the condition applied last won, so one corner of the lid took the lid velocity and leaked
