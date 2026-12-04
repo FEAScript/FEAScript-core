@@ -111,7 +111,11 @@ export function readMesh(mesh) {
       )}.`,
     );
   }
-  if (mesh.gmshV !== undefined || mesh.boundaryNodePairs !== undefined) return toMeshObject(mesh);
+  // The raw import of FEAScript 0.4 (a mesh in the common format, from importGmshMesh, only has its fields as
+  // deprecated getters, so it is not read through them)
+  if (!hasCommonStructure(mesh) && (mesh.gmshV !== undefined || mesh.boundaryNodePairs !== undefined)) {
+    return toMeshObject(mesh);
+  }
   // A mesh in the common structure without the fields of FEAScript 0.4, e.g. built by hand or loaded from JSON
   if (hasCommonStructure(mesh) && mesh.nodalNumbering === undefined)
     return completeCommonStructure({ ...mesh });

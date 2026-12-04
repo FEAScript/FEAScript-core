@@ -13,6 +13,8 @@
  * Uses the test meshes of linear and quadratic quadrilaterals and triangles
  *
  * Covers:
+ *  - importGmshMesh returns the common mesh format, which solves like the raw import; the fields of the raw
+ *    import of 0.4 can still be read, warn once, and are not copied with the mesh
  *  - Mesh settings detection: the mesh dimension and element order are read from the Gmsh element
  *    types, so a mesh configuration without meshDimension and elementOrder gives the same solution
  *    as one that sets them
@@ -31,7 +33,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { FEAScriptModel } from "../../src/FEAScript.js";
-import { importGmshMesh } from "../../src/io/gmshReader.js";
+import { importGmshMesh, parseGmshMesh } from "../../src/io/gmshReader.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
 import { basicLog, errorLog } from "../../src/utilities/logging.js";
 
@@ -90,7 +92,9 @@ const boundaryConditions = {
 
 const readMeshFile = (meshFile) => fs.readFileSync(path.join(meshesDirectory, meshFile), "utf8");
 
-const parseMesh = (meshContent) => importGmshMesh({ text: async () => meshContent });
+// The raw import (Gmsh node order, boundary node pairs by tag), which setMesh still takes
+const parseMesh = (meshContent) => parseGmshMesh({ text: async () => meshContent });
+const importMesh = (meshContent) => importGmshMesh({ text: async () => meshContent });
 
 // Coordinates of the nodes referenced by a list of 1-based node numbers
 const nodeCoordinates = (mesh, nodeNumbers) =>
@@ -312,6 +316,68 @@ for (const { meshFile, solverMethods } of meshCases) {
   assert(
     solveWith(await incompleteMesh(), otherConditions) === null,
     "a mesh with an incomplete boundary still solves without a condition on it",
+  );
+}
+
+// ─── The common mesh format, and the raw fields of 0.4 ───────────
+
+{
+  basicLog("");
+  basicLog("[importGmshMesh: the common mesh format]");
+
+  const meshContent = readMeshFile("rect_triang_quadratic.msh");
+  const imported = await importMesh(meshContent);
+  const raw = await parseMesh(meshContent);
+  assert(
+    imported.version === 1 &&
+      imported.dimension === 2 &&
+      imported.elementBlocks[0].type === "triangle" &&
+      imported.elementBlocks[0].order === "quadratic" &&
+      ["bottom", "right", "top", "left"].every((name) => imported.boundaries[name]?.nodes.length > 0),
+    "importGmshMesh returns the common format: quadratic triangles, boundaries named after the physical groups",
+  );
+
+  const importedSolution = runSimulation(imported, "lusolve").solutionVector;
+  const rawSolution = runSimulation(raw, "lusolve").solutionVector;
+  assert(
+    importedSolution.length === rawSolution.length &&
+      importedSolution.every((value, i) => value === rawSolution[i]),
+    "the imported mesh and the raw import give the same solution, bit for bit",
+  );
+
+  // The fields of the raw import of 0.4: the same values, a warning at the first read only
+  const printed = [];
+  const consoleLog = console.log;
+  console.log = (...values) => printed.push(values.join(" "));
+  let sameValues;
+  try {
+    sameValues =
+      imported.nodalNumbering.triangleElements === imported.nodalNumbering.triangleElements &&
+      JSON.stringify(imported.nodalNumbering.triangleElements) ===
+        JSON.stringify(raw.nodalNumbering.triangleElements) &&
+      imported.nodalNumbering.quadElements.length === 0 &&
+      JSON.stringify(imported.boundaryNodePairs) === JSON.stringify(raw.boundaryNodePairs) &&
+      JSON.stringify(imported.physicalPropMap) === JSON.stringify(raw.physicalPropMap) &&
+      imported.gmshV === raw.gmshV;
+  } finally {
+    console.log = consoleLog;
+  }
+  const warnings = printed.filter((line) => line.includes("deprecated"));
+  assert(sameValues, "the raw fields of 0.4 can still be read, with the values of the raw import");
+  assert(
+    warnings.length === 5 && warnings.some((line) => line.includes("triangleElements of an imported mesh")),
+    `each raw field warns once, at its first read (${warnings.length} warnings for 5 fields)`,
+  );
+  const copy = JSON.parse(JSON.stringify(imported));
+  assert(
+    copy.gmshV === undefined &&
+      copy.boundaryNodePairs === undefined &&
+      copy.nodalNumbering.quadElements === undefined,
+    "the raw fields are not copied with the mesh",
+  );
+  assert(
+    runSimulation(copy, "lusolve").solutionVector.every((value, i) => value === importedSolution[i]),
+    "a JSON copy of the imported mesh gives the same solution",
   );
 }
 

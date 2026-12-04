@@ -16,12 +16,28 @@ import { debugLog, warnLog } from "../utilities/logging.js";
 /** @import { Mesh } from "../types.js" */
 
 /**
- * Function to import mesh data from Gmsh (.msh v4.1) containing quadrilateral and triangular elements
+ * Function to import a Gmsh mesh (.msh v4.1) of quadrilateral or triangular elements, in the common mesh format
+ * (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
+ *
+ * The fields of the raw import of FEAScript 0.4 (nodalNumbering.quadElements and .triangleElements in the Gmsh
+ * node order, boundaryNodePairs, physicalPropMap, boundaryConditions, elementTypes, gmshV, ascii, fltBytes) can
+ * still be read, with a warning, until 0.7.0 at the earliest. They are not copied with the mesh (JSON, workers)
  * @param {Blob | { text(): Promise<string> }} file - The .msh file: a File or Blob, or any object with a text()
  *  method that resolves to the file contents
  * @returns {Promise<Mesh>} The mesh, for `model.setMesh(mesh)`
  */
 const importGmshMesh = async (file) => {
+  const parsedMesh = await parseGmshMesh(file);
+  return addDeprecatedRawFields(toMeshObject(parsedMesh), parsedMesh);
+};
+
+/**
+ * Function to read a Gmsh mesh (.msh v4.1) into the raw import of FEAScript 0.4: the Gmsh node order and the
+ * boundary lines as node pairs by physical tag. setMesh still takes this form
+ * @param {Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
+ * @returns {Promise<object>} The raw import
+ */
+const parseGmshMesh = async (file) => {
   let result = {
     nodesXCoordinates: [],
     nodesYCoordinates: [],
@@ -323,7 +339,52 @@ const importGmshMesh = async (file) => {
   return result;
 };
 
-export { importGmshMesh };
+export { importGmshMesh, parseGmshMesh };
+
+/** The raw import fields read so far, so that each one warns once */
+const warnedRawFields = new Set();
+
+/**
+ * Function to define a field of the raw import on an object, as a getter that warns once that it is deprecated.
+ * It is not enumerable, so it is not copied with the mesh
+ */
+function defineDeprecatedField(target, name, value) {
+  Object.defineProperty(target, name, {
+    get() {
+      if (!warnedRawFields.has(name)) {
+        warnedRawFields.add(name);
+        warnLog(
+          `${name} of an imported mesh is deprecated and will be removed in 0.7.0 at the earliest. Use the mesh format: nodes, elementBlocks, boundaries, nodeSets and elementSets.`,
+        );
+      }
+      return value;
+    },
+    enumerable: false,
+    configurable: true,
+  });
+}
+
+/**
+ * Function to keep the fields of the raw import of FEAScript 0.4 readable on the mesh, as deprecated getters
+ * @param {object} mesh - The mesh in the common format
+ * @param {object} parsedMesh - The raw import
+ * @returns {object} The mesh
+ */
+function addDeprecatedRawFields(mesh, parsedMesh) {
+  // The raw nodalNumbering was { quadElements, triangleElements }; the mesh's is an array of elements
+  defineDeprecatedField(mesh.nodalNumbering, "quadElements", parsedMesh.nodalNumbering.quadElements);
+  defineDeprecatedField(mesh.nodalNumbering, "triangleElements", parsedMesh.nodalNumbering.triangleElements);
+  [
+    "boundaryNodePairs",
+    "physicalPropMap",
+    "boundaryConditions",
+    "elementTypes",
+    "gmshV",
+    "ascii",
+    "fltBytes",
+  ].forEach((name) => defineDeprecatedField(mesh, name, parsedMesh[name]));
+  return mesh;
+}
 
 /**
  * Function to convert a mesh imported with importGmshMesh to the FEAScript mesh object in the common structure
