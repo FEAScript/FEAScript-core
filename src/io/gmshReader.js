@@ -58,7 +58,12 @@ const parseGmshMesh = async (file) => {
   };
 
   // Entities to physical tags map
-  const entityPhysicalMap = { curves: {} };
+  const entityPhysicalMap = { points: {}, curves: {}, surfaces: {} };
+
+  // The points and the 2D elements of each physical group, for the node and element sets: the nodes (0-based)
+  // by tag, and the elements by tag as [kind, index] pairs, the index being in nodalNumbering[kind]
+  result.physicalNodes = {};
+  result.physicalElements = {};
 
   let content = await file.text();
   let lines = content
@@ -184,6 +189,10 @@ const parseGmshMesh = async (file) => {
         };
         entitiesPhase = "points";
       } else if (entitiesPhase === "points") {
+        const numPhysical = parseInt(parts[4], 10);
+        entityPhysicalMap.points[parseInt(parts[0], 10)] = parts
+          .slice(5, 5 + numPhysical)
+          .map((p) => parseInt(p, 10));
         processedPoints++;
         if (processedPoints === entityCounts.points) entitiesPhase = "curves";
       } else if (entitiesPhase === "curves") {
@@ -194,6 +203,10 @@ const parseGmshMesh = async (file) => {
         processedCurves++;
         if (processedCurves === entityCounts.curves) entitiesPhase = "surfaces";
       } else if (entitiesPhase === "surfaces") {
+        const numPhysical = parseInt(parts[7], 10);
+        entityPhysicalMap.surfaces[parseInt(parts[0], 10)] = parts
+          .slice(8, 8 + numPhysical)
+          .map((p) => parseInt(p, 10));
         processedSurfaces++;
         if (processedSurfaces === entityCounts.surfaces) entitiesPhase = "volumes";
       }
@@ -281,10 +294,17 @@ const parseGmshMesh = async (file) => {
 
           if (!result.boundaryNodePairs[physicalTag]) result.boundaryNodePairs[physicalTag] = [];
           result.boundaryNodePairs[physicalTag].push(nodeIndices);
-        } else if (currentElementBlock.elementType === 2 || currentElementBlock.elementType === 9) {
-          result.nodalNumbering.triangleElements.push(nodeIndices);
-        } else if (currentElementBlock.elementType === 3 || currentElementBlock.elementType === 10) {
-          result.nodalNumbering.quadElements.push(nodeIndices);
+        } else if (currentElementBlock.elementType === 15) {
+          // A point element: its node belongs to the physical groups of its point entity
+          (entityPhysicalMap.points[currentElementBlock.tag] ?? []).forEach((tag) => {
+            (result.physicalNodes[tag] ??= []).push(nodeIndices[0] - 1);
+          });
+        } else if ([2, 9, 3, 10].includes(currentElementBlock.elementType)) {
+          const kind = [2, 9].includes(currentElementBlock.elementType) ? "triangleElements" : "quadElements";
+          (entityPhysicalMap.surfaces[currentElementBlock.tag] ?? []).forEach((tag) => {
+            (result.physicalElements[tag] ??= []).push([kind, result.nodalNumbering[kind].length]);
+          });
+          result.nodalNumbering[kind].push(nodeIndices);
         }
 
         elementsProcessedInBlock++;
@@ -540,19 +560,38 @@ export function toMeshObject(parsedMesh) {
     });
   debugLog(`Boundary elements by name: ${JSON.stringify(boundaryElements)}`);
 
-  const mesh = addCommonStructure({
-    meshDimension: "2D",
-    elementOrder,
-    elementShape,
-    nodesXCoordinates: parsedMesh.nodesXCoordinates,
-    nodesYCoordinates: parsedMesh.nodesYCoordinates,
-    nodalNumbering,
-    boundaryElements,
-    aliases,
-    incompleteBoundaries,
-    totalNodesX: parsedMesh.nodesXCoordinates.length,
-    totalNodesY: 1,
+  // The node sets: the 0D physical groups; the element sets: the 2D physical groups. A group without a name is
+  // keyed by its tag
+  const setName = (prop) => prop.name || String(prop.tag);
+  const nodeSets = {};
+  const elementSets = {};
+  const elementKind = elementShape === "quad" ? "quadElements" : "triangleElements";
+  (parsedMesh.physicalPropMap ?? []).forEach((prop) => {
+    if (prop.dimension === 0 && parsedMesh.physicalNodes?.[prop.tag]) {
+      nodeSets[setName(prop)] = [...new Set(parsedMesh.physicalNodes[prop.tag])].sort((a, b) => a - b);
+    } else if (prop.dimension === 2 && parsedMesh.physicalElements?.[prop.tag]) {
+      elementSets[setName(prop)] = parsedMesh.physicalElements[prop.tag]
+        .filter(([kind]) => kind === elementKind)
+        .map(([, index]) => index);
+    }
   });
+
+  const mesh = addCommonStructure(
+    {
+      meshDimension: "2D",
+      elementOrder,
+      elementShape,
+      nodesXCoordinates: parsedMesh.nodesXCoordinates,
+      nodesYCoordinates: parsedMesh.nodesYCoordinates,
+      nodalNumbering,
+      boundaryElements,
+      aliases,
+      incompleteBoundaries,
+      totalNodesX: parsedMesh.nodesXCoordinates.length,
+      totalNodesY: 1,
+    },
+    { nodeSets, elementSets },
+  );
   // Keep the result on the parsed mesh (not enumerable, so not copied or sent with it), so that a second setMesh
   // of the same import is free
   Object.defineProperty(parsedMesh, "meshObject", { value: mesh, enumerable: false, writable: true });

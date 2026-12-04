@@ -15,6 +15,7 @@
  * Covers:
  *  - importGmshMesh returns the common mesh format, which solves like the raw import; the fields of the raw
  *    import of 0.4 can still be read, warn once, and are not copied with the mesh
+ *  - Node and element sets: the 0D physical groups become node sets and the 2D ones element sets, by name
  *  - Mesh settings detection: the mesh dimension and element order are read from the Gmsh element
  *    types, so a mesh configuration without meshDimension and elementOrder gives the same solution
  *    as one that sets them
@@ -95,6 +96,13 @@ const readMeshFile = (meshFile) => fs.readFileSync(path.join(meshesDirectory, me
 // The raw import (Gmsh node order, boundary node pairs by tag), which setMesh still takes
 const parseMesh = (meshContent) => parseGmshMesh({ text: async () => meshContent });
 const importMesh = (meshContent) => importGmshMesh({ text: async () => meshContent });
+
+// A JSON copy of a mesh, read back as setMesh reads it
+const readMeshCopy = (mesh) => {
+  const model = new FEAScriptModel();
+  model.setMesh(JSON.parse(JSON.stringify(mesh)));
+  return model.getMesh();
+};
 
 // Coordinates of the nodes referenced by a list of 1-based node numbers
 const nodeCoordinates = (mesh, nodeNumbers) =>
@@ -378,6 +386,52 @@ for (const { meshFile, solverMethods } of meshCases) {
   assert(
     runSimulation(copy, "lusolve").solutionVector.every((value, i) => value === importedSolution[i]),
     "a JSON copy of the imported mesh gives the same solution",
+  );
+}
+
+// ─── Node and element sets ──────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[Node and element sets from the physical groups]");
+
+  // Two surfaces, "steel" (x < 2) and "copper" (x > 2), a "sensor" point embedded at (3, 1), and the four
+  // outer corners as the point group "corners"
+  const mesh = await importMesh(readMeshFile("two_materials_triang_linear.msh"));
+  const { x, y } = mesh.nodes;
+  const totalElements = mesh.elementBlocks[0].connectivity.length;
+  const centroidX = (element) =>
+    mesh.elementBlocks[0].connectivity[element].reduce((sum, node) => sum + x[node], 0) / 3;
+  assert(
+    JSON.stringify(Object.keys(mesh.nodeSets).sort()) === '["corners","sensor"]' &&
+      JSON.stringify(Object.keys(mesh.elementSets).sort()) === '["copper","steel"]',
+    "the 0D physical groups are node sets, the 2D ones element sets, keyed by name",
+  );
+  assert(
+    mesh.nodeSets.sensor.length === 1 && x[mesh.nodeSets.sensor[0]] === 3 && y[mesh.nodeSets.sensor[0]] === 1,
+    "the sensor set is the node at (3, 1)",
+  );
+  assert(
+    JSON.stringify(mesh.nodeSets.corners.map((node) => [x[node], y[node]]).sort()) ===
+      JSON.stringify([
+        [0, 0],
+        [0, 2],
+        [4, 0],
+        [4, 2],
+      ]),
+    "a point group of four points is the set of the four corner nodes",
+  );
+  assert(
+    mesh.elementSets.steel.length + mesh.elementSets.copper.length === totalElements &&
+      mesh.elementSets.steel.every((element) => centroidX(element) < 2) &&
+      mesh.elementSets.copper.every((element) => centroidX(element) > 2),
+    `the element sets split the ${totalElements} elements at the interface x = 2`,
+  );
+  const copy = readMeshCopy(mesh);
+  assert(
+    JSON.stringify(copy.nodeSets) === JSON.stringify(mesh.nodeSets) &&
+      JSON.stringify(copy.elementSets) === JSON.stringify(mesh.elementSets),
+    "the sets are kept in a JSON copy of the mesh",
   );
 }
 

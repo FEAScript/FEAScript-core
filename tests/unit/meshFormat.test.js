@@ -16,7 +16,8 @@
  *  - A mesh in the common structure alone (built by hand, or saved as JSON and loaded back) solves, and gives the
  *    same result as the mesh it was saved from
  *  - A hand-built mesh object of FEAScript 0.4 gets the common structure
- *  - Errors: nodes out of range, a wrong node count, a side off the elements, a later format version
+ *  - Errors: nodes out of range, a wrong node count, a side off the elements, a set out of range, a later format
+ *    version
  *    (INVALID_INPUT); a 3D mesh and mixed element blocks (UNSUPPORTED_MESH)
  *
  * Run: node tests/unit/meshFormat.test.js (or npm test)
@@ -351,6 +352,18 @@ expectError(
   "INVALID_INPUT",
   changed((mesh) => (mesh.boundaries.left.sides = [[2, 0]])),
   '"left"',
+);
+expectError(
+  "node set out of range",
+  "INVALID_INPUT",
+  changed((mesh) => (mesh.nodeSets = { sensor: [4] })),
+  'Node set "sensor"',
+);
+expectError(
+  "element set out of range",
+  "INVALID_INPUT",
+  changed((mesh) => (mesh.elementSets = { steel: [0, 2] })),
+  'Element set "steel"',
 );
 expectError(
   "unknown element type",

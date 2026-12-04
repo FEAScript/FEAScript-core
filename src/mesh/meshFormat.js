@@ -221,6 +221,21 @@ export function completeCommonStructure(mesh) {
     if (bad) problems.push(`Boundary "${name}" has a side that is not on an element: ${shown(bad)}.`);
     boundaryElements[name] = sides;
   });
+  const checkSets = (sets, label, count) =>
+    Object.entries(sets ?? {}).forEach(([name, members]) => {
+      if (
+        !Array.isArray(members) ||
+        members.some((member) => !(Number.isInteger(member) && member >= 0 && member < count))
+      ) {
+        problems.push(
+          `${label} "${name}" must list ${label === "Node set" ? "nodes" : "elements"} from 0 to ${
+            count - 1
+          }.`,
+        );
+      }
+    });
+  checkSets(mesh.nodeSets, "Node set", totalNodes);
+  checkSets(mesh.elementSets, "Element set", block.connectivity.length);
   FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
   Object.entries(boundaries).forEach(([, boundary]) => {
