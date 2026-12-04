@@ -35,6 +35,17 @@ All notable changes to FEAScript-core are documented in this file. The format is
   flat faces of a 3D mesh can be solved this way. Nodes that no 2D element uses are removed. 2D elements that are
   not in a plane, or a mesh with no usable element left, still throw `UNSUPPORTED_MESH`, naming what was left out
 
+### Fixed
+
+- The triangle mesh generator no longer leaves a triangle with two sides on the boundary, as it did in some corners
+  of a domain ([#147](https://github.com/FEAScript/FEAScript-core/issues/147)). With velocity set on both walls,
+  five of the six velocity nodes of such a quadratic triangle were fixed, and the creeping flow near the corner
+  was wrong: in the lid-driven cavity with `size` 0.35, 0.3 or 0.15, the strongest return flow moved into a lid
+  corner. A vertex in the middle of the triangle's inner side now splits it, and the halves are refined to
+  `minAngle` again. A triangle with three sides on the boundary is split at its centroid. A corner of less than
+  twice `minAngle` keeps its triangle, since its halves would have smaller angles. Meshes that had such triangles
+  get a few more elements
+
 ### Deprecated
 
 - The mesh properties of 0.4: `nodesXCoordinates`, `nodesYCoordinates`, `nodalNumbering` (from 1),
