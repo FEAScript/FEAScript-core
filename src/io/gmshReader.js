@@ -9,6 +9,7 @@
 
 // Internal imports
 import { getBoundarySides } from "../elements/basisFunctions.js";
+import { addCommonStructure } from "../mesh/meshFormat.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { debugLog, warnLog } from "../utilities/logging.js";
 
@@ -325,8 +326,8 @@ const importGmshMesh = async (file) => {
 export { importGmshMesh };
 
 /**
- * Function to convert a mesh imported with importGmshMesh to the FEAScript mesh object, the form that
- * `model.setMesh(mesh)` takes: the nodal numbering in the FEAScript node order, and the boundary lines turned
+ * Function to convert a mesh imported with importGmshMesh to the FEAScript mesh object in the common structure
+ * (see meshFormat.js), the form that `model.setMesh(mesh)` takes: the nodal numbering in the FEAScript node order, and the boundary lines turned
  * into element sides, keyed by the name of their physical group (and, as aliases, by their tag minus one, the
  * keys of FEAScript 0.3)
  * @param {object} parsedMesh - Mesh data returned by importGmshMesh (or by a mesh generator in that form)
@@ -478,7 +479,7 @@ export function toMeshObject(parsedMesh) {
     });
   debugLog(`Boundary elements by name: ${JSON.stringify(boundaryElements)}`);
 
-  const mesh = {
+  const mesh = addCommonStructure({
     meshDimension: "2D",
     elementOrder,
     elementShape,
@@ -490,7 +491,7 @@ export function toMeshObject(parsedMesh) {
     incompleteBoundaries,
     totalNodesX: parsedMesh.nodesXCoordinates.length,
     totalNodesY: 1,
-  };
+  });
   // Keep the result on the parsed mesh (not enumerable, so not copied or sent with it), so that a second setMesh
   // of the same import is free
   Object.defineProperty(parsedMesh, "meshObject", { value: mesh, enumerable: false, writable: true });

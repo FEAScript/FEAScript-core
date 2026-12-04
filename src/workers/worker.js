@@ -15,7 +15,7 @@ import { serializeFunctions } from "./functionSerialization.js";
 import "./errorTransfer.js"; // Keeps the code of a FEAScriptError thrown in the worker
 
 /**
- * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, SolverMethod, BoundaryCondition,
+ * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverMethod, BoundaryCondition,
  *  ArrayBoundaryCondition, SolveOptions, WorkerSolveResult, ModelInfo } from "../types.js"
  */
 
@@ -119,7 +119,7 @@ export class FEAScriptWorker {
   /**
    * Function to set the mesh in the worker directly (a mesh of importGmshMesh, generateTriangleMesh or
    * generateQuadrilateralMesh)
-   * @param {Mesh} mesh - The mesh object, as in FEAScriptModel.setMesh
+   * @param {MeshInput} mesh - The mesh, as in FEAScriptModel.setMesh
    * @returns {Promise<boolean>} Resolves when the mesh is set
    */
   async setMesh(mesh) {

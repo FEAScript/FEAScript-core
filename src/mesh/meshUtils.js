@@ -11,6 +11,7 @@
 import { getBoundarySides } from "../elements/basisFunctions.js";
 import { toMeshObject } from "../io/gmshReader.js";
 import { readGeometry, shown, translateOldMeshConfig } from "./geometry.js";
+import { addCommonStructure, completeCommonStructure, hasCommonStructure } from "./meshFormat.js";
 import { generateLineMesh, generateQuadrilateralMesh } from "./structuredMesh.js";
 import { generateTriangleMesh } from "./triangleMesh.js";
 import { FEAScriptError } from "../utilities/errors.js";
@@ -94,7 +95,9 @@ export function generateMesh(geometry, meshConfig) {
 }
 
 /**
- * Function to check that a value is a mesh object, and to convert a mesh of importGmshMesh to it
+ * Function to check that a value is a mesh object in the common structure (see meshFormat.js), and to
+ * convert to it a mesh of importGmshMesh, a mesh object of FEAScript 0.4, or a mesh in the common structure
+ * alone (adding the fields of 0.4 that the solvers use)
  * @param {object} mesh - A mesh object, or the result of importGmshMesh
  * @returns {object} The mesh object
  * @throws {FEAScriptError} "INVALID_INPUT" for anything else
@@ -109,6 +112,9 @@ export function readMesh(mesh) {
     );
   }
   if (mesh.gmshV !== undefined || mesh.boundaryNodePairs !== undefined) return toMeshObject(mesh);
+  // A mesh in the common structure without the fields of FEAScript 0.4, e.g. built by hand or loaded from JSON
+  if (hasCommonStructure(mesh) && mesh.nodalNumbering === undefined)
+    return completeCommonStructure({ ...mesh });
   const problems = [];
   if (!Array.isArray(mesh.nodesXCoordinates)) problems.push("nodesXCoordinates is missing.");
   if (!Array.isArray(mesh.nodalNumbering)) problems.push("nodalNumbering is missing.");
@@ -127,7 +133,8 @@ export function readMesh(mesh) {
       problems,
     );
   }
-  return mesh;
+  // A mesh object in the form of FEAScript 0.4, built by hand: add the common structure to a copy
+  return hasCommonStructure(mesh) ? mesh : addCommonStructure({ ...mesh });
 }
 
 /**
