@@ -30,7 +30,7 @@ import {
 } from "./physics/eulerBernoulliBeam.js";
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
 import { FEAScriptError } from "./utilities/errors.js";
-import { basicLog, debugLog, warnLog } from "./utilities/logging.js";
+import { basicLog, debugLog, warnLog, warnOnce } from "./utilities/logging.js";
 
 /**
  * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverOptions, SolverMethod,
@@ -324,7 +324,8 @@ export class FEAScriptModel {
       }
       if (meshConfig.meshDimension !== undefined || meshConfig.numElementsX !== undefined) {
         const { geometry, meshConfig: newMeshConfig, aliases } = translateOldMeshConfig(meshConfig);
-        warnLog(
+        warnOnce(
+          "setMeshConfig:oldMeshSettings",
           `setMeshConfig with meshDimension, numElementsX and maxX is deprecated and will be removed in a future version. Use setGeometry(${JSON.stringify(
             geometry,
           )}) and setMeshConfig(${JSON.stringify(newMeshConfig)}), with the boundaries keyed by name.`,
@@ -393,7 +394,8 @@ export class FEAScriptModel {
     Object.entries(this.boundaryConditions).forEach(([key, condition]) => {
       const name = meshData.boundaryElements[key] !== undefined ? key : meshData.aliases[key];
       if (name !== undefined && name !== key) {
-        warnLog(
+        warnOnce(
+          `boundaryKey:${key}->${name}`,
           `Boundary key "${key}" is deprecated and will be removed in a future version; use the boundary name "${name}".`,
         );
       }
