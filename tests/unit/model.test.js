@@ -1378,6 +1378,142 @@ function assert(condition, message) {
     assert(failureOf(() => model.solve()) === null, "One convection boundary with h > 0 solves");
   }
 
+  // A beam whose supports leave a rigid motion (w = a + b x) free is a mechanism, for every solver method
+  const beamWith = (solverMethod, conditions, extraCoefficients = {}) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("eulerBernoulliBeam", {
+      solver: { method: solverMethod },
+      coefficientFunctions: { EI: () => 1e5, ...extraCoefficients },
+    });
+    model.setGeometry({ line: 4 });
+    model.setMeshConfig({ elementOrder: "linear", divisions: 4 });
+    conditions.forEach(([node, condition]) => model.addBoundaryCondition(node, condition));
+    return model;
+  };
+  const tipForce = ["5", { type: "force", force: -1000 }];
+  const mechanismCases = [
+    { label: "no supports", conditions: [tipForce] },
+    { label: "a single pin", conditions: [["1", { type: "pinned" }], tipForce] },
+    { label: "a single spring", conditions: [["1", { type: "spring", stiffness: 100 }], tipForce] },
+    {
+      label: "a pin and a spring at the same node",
+      conditions: [["1", [{ type: "pinned" }, { type: "spring", stiffness: 100 }]], tipForce],
+    },
+    {
+      label: "only rotations held",
+      conditions: [["1", { type: "rotationFixed" }], ["3", { type: "rotation", rotation: 0 }], tipForce],
+    },
+    {
+      label: "a pin and a spring with zero stiffness",
+      conditions: [["1", { type: "pinned" }], ["3", { type: "spring", stiffness: 0 }], tipForce],
+    },
+  ];
+  for (const { label, conditions } of mechanismCases) {
+    for (const solverMethod of ["lusolve", "jacobi"]) {
+      const failure = failureOf(() => beamWith(solverMethod, conditions).solve());
+      assert(
+        failure?.code === "SINGULAR_MATRIX" && failure.message.includes("support"),
+        `A beam with ${label} with ${solverMethod} throws SINGULAR_MATRIX`,
+      );
+    }
+  }
+  const supportedCases = [
+    { label: "a fixed end", conditions: [["1", { type: "fixed" }], tipForce] },
+    { label: "two pins", conditions: [["1", { type: "pinned" }], ["3", { type: "pinned" }], tipForce] },
+    {
+      label: "a pin and a rotation held at another node",
+      conditions: [["1", { type: "pinned" }], ["3", { type: "rotationFixed" }], tipForce],
+    },
+    {
+      label: "a pin and a spring",
+      conditions: [
+        ["1", { type: "pinned" }],
+        ["5", [{ type: "spring", stiffness: 100 }, tipForce[1]]],
+      ],
+    },
+    {
+      label: "a prescribed deflection and a pin",
+      conditions: [
+        ["1", { type: "deflection", deflection: 0.01 }],
+        ["5", { type: "pinned" }],
+      ],
+    },
+  ];
+  for (const { label, conditions } of supportedCases) {
+    assert(failureOf(() => beamWith("lusolve", conditions).solve()) === null, `A beam with ${label} solves`);
+  }
+
+  // An elastic foundation c0 can hold a beam with no supports or a single pin; c0 = 0 cannot
+  const foundationCases = [
+    { label: "no supports and a tip force", conditions: [tipForce], coefficients: {} },
+    { label: "no supports and a distributed load", conditions: [], coefficients: { q: () => -100 } },
+    { label: "a single pin", conditions: [["1", { type: "pinned" }], tipForce], coefficients: {} },
+  ];
+  // A foundation that is zero at every node and element midpoint, but not at the Gauss points of the assembly
+  const stripFoundation = (x) => ((x > 0.05 && x < 0.45) || (x > 2.05 && x < 2.45) ? 1e4 : 0);
+  {
+    let result = null;
+    const failure = failureOf(() => {
+      result = beamWith("lusolve", [tipForce], { c0: stripFoundation }).solve();
+    });
+    const maxDeflection = result ? Math.max(...Array.from(result.solutionVector, Math.abs)) : NaN;
+    assert(
+      failure === null && maxDeflection > 0 && maxDeflection < 10,
+      "A beam on a foundation that is non-zero only between nodes and midpoints, with no supports, solves",
+    );
+  }
+  for (const { label, conditions, coefficients } of foundationCases) {
+    let result = null;
+    const failure = failureOf(() => {
+      result = beamWith("lusolve", conditions, { c0: () => 1e4, ...coefficients }).solve();
+    });
+    const maxDeflection = result ? Math.max(...Array.from(result.solutionVector, Math.abs)) : NaN;
+    assert(
+      failure === null && maxDeflection > 0 && maxDeflection < 1,
+      `A beam on an elastic foundation with ${label} solves`,
+    );
+  }
+  {
+    const failure = failureOf(() => beamWith("lusolve", [tipForce], { c0: () => 0 }).solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("support"),
+      "A beam with c0 = 0 and no supports throws SINGULAR_MATRIX",
+    );
+  }
+
+  // Creeping flow with no "constantVelocity" condition: the velocity is not determined
+  const noVelocityCases = [
+    { label: "no conditions", conditions: [] },
+    {
+      label: '"stressFree" on every side',
+      conditions: ["bottom", "right", "top", "left"].map((name) => [name, { type: "stressFree" }]),
+    },
+  ];
+  for (const { label, conditions } of noVelocityCases) {
+    const model = new FEAScriptModel();
+    model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+    model.setGeometry({ rectangle: [1, 1] });
+    model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+    conditions.forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+    const failure = failureOf(() => model.solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("constantVelocity"),
+      `Creeping flow with ${label} throws SINGULAR_MATRIX`,
+    );
+  }
+  {
+    // One velocity boundary is enough
+    const model = new FEAScriptModel();
+    model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+    model.setGeometry({ rectangle: [1, 1] });
+    model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+    model.addBoundaryCondition("left", { type: "constantVelocity", u: 1, v: 0 });
+    assert(
+      failureOf(() => model.solve()) === null,
+      "Creeping flow with one constantVelocity boundary solves",
+    );
+  }
+
   assert(failureOf(() => flowModel("lusolve").solve()) === null, "Creeping flow still solves with lusolve");
   assert(failureOf(() => beamModel("lusolve").solve()) === null, "A beam still solves with lusolve");
 }

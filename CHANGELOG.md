@@ -45,6 +45,15 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `minAngle` again. A triangle with three sides on the boundary is split at its centroid. A corner of less than
   twice `minAngle` keeps its triangle, since its halves would have smaller angles. Meshes that had such triangles
   get a few more elements
+- An Euler-Bernoulli beam whose supports leave it free to move as a rigid body, and creeping flow with no
+  `"constantVelocity"` condition, throw `FEAScriptError` `"SINGULAR_MATRIX"` before assembly, for every solver
+  method the model supports ([#137](https://github.com/FEAScript/FEAScript-core/issues/137)). A beam with a
+  single `"pinned"` support returned deflections around 1e13, and creeping flow with only `"stressFree"` or no
+  conditions returned zeros. A beam needs its deflection held at two nodes (`"pinned"`, `"deflection"` or a
+  `"spring"` with non-zero stiffness), or at one node together with a held rotation (`"rotationFixed"`,
+  `"rotation"`); a `"fixed"` support holds both. A beam with an elastic foundation (`c0` non-zero at a Gauss
+  point of an element) is not checked, since the foundation can hold it. The message says which supports are
+  missing
 
 ### Deprecated
 
