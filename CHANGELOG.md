@@ -13,6 +13,52 @@ All notable changes to FEAScript-core are documented in this file. The format is
   matrix, and the arithmetic is in double-double (about 48 bits of mantissa) instead of 32-bit floats, so the
   residual goes down to about 1e-14 instead of about 1e-7. Its default tolerance is now `1e-8` (was `1e-4`), as
   for `"jacobi"`
+### Added
+
+- CSV export of a result ([#154](https://github.com/FEAScript/FEAScript-core/issues/154)): `resultToCsv(result)`
+  returns the CSV text (write it to a file in Node.js with `fs.writeFileSync(path, resultToCsv(result))`) and
+  `downloadResultCsv(result, fileName)` downloads it in the browser. One row per node, with its coordinates (`x`,
+  plus `y` on 2D meshes) and every named result field, or `solution` for a result without named fields, under a
+  header row. Column units are not included yet
+- A common mesh format ([#149](https://github.com/FEAScript/FEAScript-core/issues/149)), the same for every mesher
+  and reader: `version`, `dimension`, `nodes: { x, y, z }`, `elementBlocks` (each with its `type`, `order`,
+  `dimension` and `connectivity`), `boundaries` keyed by name (the element `sides` and the `nodes` of each), and
+  named `nodeSets` and `elementSets`. All indices start at 0. The generators, `importGmshMesh` and
+  `model.getMesh()` return it, and `setMesh` takes it, also built by hand or loaded from JSON, after checking it
+  (`INVALID_INPUT` listing every problem, `UNSUPPORTED_MESH` for a 3D mesh or more than one element block). The
+  local node orders and side numbers of each element type are documented. `y` and `z` leave room for 3D
+- Node and element sets from Gmsh: each `Physical Point` group becomes a node set and each `Physical Surface` group
+  an element set, keyed by name
+
+### Changed
+
+- `importGmshMesh` returns the mesh in the common format instead of the mesh as read from the file. Its properties
+  of 0.4 (`nodalNumbering.quadElements` and `.triangleElements`, `boundaryNodePairs`, `physicalPropMap`,
+  `boundaryConditions`, `elementTypes`, `gmshV`, `ascii`, `fltBytes`) can still be read, with a deprecation
+  warning at the first read of each. They are not copied with the mesh (JSON, web workers). A mesh in the form of
+  0.4 built by hand still works with `setMesh`
+- `importGmshMesh` leaves out the elements it cannot use, such as the tetrahedra of a 3D mesh or 8-node
+  quadrilaterals, with a warning, and lists them in `mesh.importReport.skippedElements` instead of failing. The
+  flat faces of a 3D mesh can be solved this way. Nodes that no 2D element uses are removed. 2D elements that are
+  not in a plane, or a mesh with no usable element left, still throw `UNSUPPORTED_MESH`, naming what was left out
+
+### Fixed
+
+- The triangle mesh generator no longer leaves a triangle with two sides on the boundary, as it did in some corners
+  of a domain ([#147](https://github.com/FEAScript/FEAScript-core/issues/147)). With velocity set on both walls,
+  five of the six velocity nodes of such a quadratic triangle were fixed, and the creeping flow near the corner
+  was wrong: in the lid-driven cavity with `size` 0.35, 0.3 or 0.15, the strongest return flow moved into a lid
+  corner. A vertex in the middle of the triangle's inner side now splits it, and the halves are refined to
+  `minAngle` again. A triangle with three sides on the boundary is split at its centroid. A corner of less than
+  twice `minAngle` keeps its triangle, since its halves would have smaller angles. Meshes that had such triangles
+  get a few more elements
+
+### Deprecated
+
+- The mesh properties of 0.4: `nodesXCoordinates`, `nodesYCoordinates`, `nodalNumbering` (from 1),
+  `boundaryElements`, `meshDimension`, `elementOrder` and `elementShape`. Every mesh still has them; use `nodes`,
+  `elementBlocks` and `boundaries`. Removed in 0.7.0 at the earliest, together with the properties of 0.4 of
+  `importGmshMesh`
 
 ## [0.4.3] - 2026-12-02
 

@@ -33,7 +33,7 @@ import { FEAScriptError } from "./utilities/errors.js";
 import { basicLog, debugLog, warnLog } from "./utilities/logging.js";
 
 /**
- * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, SolverOptions, SolverMethod,
+ * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverOptions, SolverMethod,
  *  BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult } from "./types.js"
  */
 
@@ -343,7 +343,7 @@ export class FEAScriptModel {
   /**
    * Method to set the mesh directly: a mesh imported with importGmshMesh, or generated with
    * generateTriangleMesh or generateQuadrilateralMesh. The geometry and the mesh configuration are not used
-   * @param {Mesh} mesh - The mesh object
+   * @param {MeshInput} mesh - The mesh: in the common structure, from a mesher or importGmshMesh, or of 0.4
    */
   setMesh(mesh) {
     this.mesh = readMesh(mesh);

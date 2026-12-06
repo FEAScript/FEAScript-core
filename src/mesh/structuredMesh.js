@@ -9,6 +9,7 @@
 
 // Internal imports
 import { readGeometry, shown } from "./geometry.js";
+import { addCommonStructure } from "./meshFormat.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { basicLog, debugLog } from "../utilities/logging.js";
 
@@ -16,13 +17,9 @@ import { basicLog, debugLog } from "../utilities/logging.js";
 
 /**
  * Structured meshes: a line of 1D elements, and a quadrilateral (a rectangle, a trapezoid or any convex
- * four-sided shape) mapped from a grid of quadrilateral elements. The mesh objects they return are in the form
- * that `model.setMesh(mesh)` takes, the same as the meshes of `generateTriangleMesh` and `importGmshMesh`:
- *  - nodesXCoordinates, nodesYCoordinates: the coordinates of the nodes
- *  - nodalNumbering: for each element, its nodes (numbered from 1)
- *  - boundaryElements: for each boundary name, the [elementIndex, side] pairs on it
- *  - aliases: other keys accepted for the boundaries (the numeric keys of FEAScript 0.3), with a warning
- *  - meshDimension, elementOrder, elementShape ("line", "quad" or "triangle")
+ * four-sided shape) mapped from a grid of quadrilateral elements. They return the common mesh structure (see
+ * meshFormat.js), the form that `model.setMesh(mesh)` takes, with `aliases`: other keys accepted for the
+ * boundaries (the numeric keys of FEAScript 0.3), with a warning
  */
 
 /**
@@ -92,7 +89,7 @@ export function generateLineMesh(length, { elementOrder = "linear", size, divisi
   const boundaryElements = { left: [[0, 0]], right: [[numElements - 1, 1]] };
   debugLog("Generated node X coordinates: " + JSON.stringify(nodesXCoordinates));
   basicLog(`Generated a line mesh of ${totalNodes} nodes and ${numElements} ${elementOrder} elements`);
-  return {
+  return addCommonStructure({
     meshDimension: "1D",
     elementOrder,
     elementShape: "line",
@@ -103,7 +100,7 @@ export function generateLineMesh(length, { elementOrder = "linear", size, divisi
     aliases: { 0: "left", 1: "right" },
     totalNodesX: totalNodes,
     totalNodesY: 1,
-  };
+  });
 }
 
 /**
@@ -280,7 +277,7 @@ export function generateQuadrilateralMesh(geometry, { elementOrder = "linear", s
   basicLog(
     `Generated a quadrilateral mesh of ${nodesXCoordinates.length} nodes and ${nodalNumbering.length} ${elementOrder} elements (${numElementsX} by ${numElementsY})`,
   );
-  return {
+  return addCommonStructure({
     meshDimension: "2D",
     elementOrder,
     elementShape: "quad",
@@ -291,5 +288,5 @@ export function generateQuadrilateralMesh(geometry, { elementOrder = "linear", s
     aliases: { ...normalized.aliases },
     totalNodesX,
     totalNodesY,
-  };
+  });
 }

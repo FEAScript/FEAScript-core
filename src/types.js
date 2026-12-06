@@ -110,14 +110,70 @@
  */
 
 /**
- * A mesh, as returned by importGmshMesh, generateTriangleMesh, generateQuadrilateralMesh and getMesh, and taken
- * by setMesh. The properties listed are those for reading the mesh; the other ones are used by FEAScript
+ * An element type. Tetrahedra and hexahedra will follow with 3D
+ * @typedef {"line" | "triangle" | "quadrilateral"} ElementType
+ */
+
+/**
+ * The coordinates of the nodes: y is null in 1D, z is null in 1D and 2D
+ * @typedef {object} MeshNodes
+ * @property {ArrayLike<number>} x - The x coordinates
+ * @property {ArrayLike<number> | null} y - The y coordinates
+ * @property {ArrayLike<number> | null} z - The z coordinates
+ */
+
+/**
+ * A block of elements of one type and order. The local node orders and side numbers of each type are listed in
+ * the docs (and in src/mesh/meshFormat.js)
+ * @typedef {object} ElementBlock
+ * @property {ElementType} type - The element type
+ * @property {"linear" | "quadratic"} order - The element order
+ * @property {1 | 2} dimension - The dimension of the elements
+ * @property {number[][]} connectivity - For each element, its nodes (from 0)
+ */
+
+/**
+ * A named boundary: the element sides on it, and their nodes
+ * @typedef {object} MeshBoundary
+ * @property {0 | 1 | 2} dimension - The dimension of a side: 0 (points of 1D elements), 1 (edges of 2D
+ *  elements), later 2 (faces of 3D elements)
+ * @property {Array<[number, number]>} sides - The [element, side] pairs (elements from 0)
+ * @property {number[]} nodes - The nodes of the sides (from 0), in increasing order
+ */
+
+/**
+ * A mesh, as returned by generateQuadrilateralMesh and getMesh, and taken by setMesh: the common mesh structure
+ * of every mesher and reader. All indices start at 0, and an element is its position in the element blocks taken
+ * one after another. The fields of FEAScript 0.4 (nodesXCoordinates, nodesYCoordinates, nodalNumbering numbered
+ * from 1, boundaryElements, meshDimension, elementOrder, elementShape) are still there and deprecated, until
+ * 0.7.0 at the earliest
  * @typedef {object} Mesh
- * @property {ArrayLike<number>} nodesXCoordinates - The x coordinates of the nodes
- * @property {ArrayLike<number>} [nodesYCoordinates] - The y coordinates of the nodes (2D meshes)
- * @property {"1D" | "2D"} [meshDimension] - The dimension of the mesh
- * @property {"linear" | "quadratic"} [elementOrder] - The element order
- * @property {string} [elementShape] - The element shape
+ * @property {number} version - The version of the mesh format (1), kept in saved meshes
+ * @property {1 | 2} dimension - The dimension of the mesh
+ * @property {MeshNodes} nodes - The coordinates of the nodes
+ * @property {ElementBlock[]} elementBlocks - The elements, one block per type (one block in this version)
+ * @property {Record<string, MeshBoundary>} boundaries - The boundaries by name, the keys of the boundary
+ *  conditions
+ * @property {Record<string, number[]>} nodeSets - Named sets of nodes (from 0)
+ * @property {Record<string, number[]>} elementSets - Named sets of elements (from 0)
+ * @property {{ skippedElements: Array<{ gmshType: number, name: string, dimension: number, count: number }> }}
+ *  [importReport] - Imported meshes: the elements of types that this version cannot use, left out
+ * @property {ArrayLike<number>} nodesXCoordinates - Deprecated: use nodes.x
+ * @property {ArrayLike<number>} [nodesYCoordinates] - Deprecated: use nodes.y
+ * @property {"1D" | "2D"} [meshDimension] - Deprecated: use dimension
+ * @property {"linear" | "quadratic"} [elementOrder] - Deprecated: use elementBlocks[0].order
+ * @property {string} [elementShape] - Deprecated: use elementBlocks[0].type
+ */
+
+/**
+ * A mesh to give setMesh: a mesh in the common structure (built by hand, or loaded from JSON), a mesh of a
+ * mesher or importGmshMesh, or a mesh object of FEAScript 0.4
+ * @typedef {Mesh | Pick<Mesh, "dimension" | "nodes" | "elementBlocks"> & {
+ *  version?: number,
+ *  boundaries?: Record<string, Partial<MeshBoundary> & Pick<MeshBoundary, "sides">>,
+ *  nodeSets?: Record<string, number[]>,
+ *  elementSets?: Record<string, number[]>,
+ * } | object} MeshInput
  */
 
 // ─── Boundary conditions ──────────────────────────────────────────

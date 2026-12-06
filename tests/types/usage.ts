@@ -18,6 +18,8 @@ import {
   FEAScriptWorker,
   FEAScriptError,
   importGmshMesh,
+  resultToCsv,
+  downloadResultCsv,
   generateTriangleMesh,
   generateQuadrilateralMesh,
   plotSolution,
@@ -59,6 +61,9 @@ const probed: Float64Array = evaluateSolution(model, result, [
 ]);
 // @ts-expect-error: points are [x, y] pairs, not separate coordinate arrays
 evaluateSolution(model, result, { x: [1], y: [0.5] });
+
+const csvText: string = resultToCsv(result);
+downloadResultCsv(result, "result.csv");
 
 // A polygon with a hole, meshed with triangles, and a generated mesh
 const geometry: Geometry = {
@@ -174,3 +179,28 @@ if (new FEAScriptError("INVALID_INPUT", "").code === "NOT_FOUND") console.log();
 logSystem("verbose");
 // @ts-expect-error: internal methods are private
 model.validateModel();
+
+// The common mesh structure (#149): read a mesh, and set one built by hand
+const generatedMesh = generateQuadrilateralMesh({ rectangle: [1, 1] }, { divisions: [2, 2] });
+const meshVersion: number = generatedMesh.version;
+const meshDimension: 1 | 2 = generatedMesh.dimension;
+const firstX: number = generatedMesh.nodes.x[0];
+const firstConnectivity: number[] = generatedMesh.elementBlocks[0].connectivity[0];
+const leftNodes: number[] = generatedMesh.boundaries.left.nodes;
+model.setMesh({
+  version: 1,
+  dimension: 2,
+  nodes: { x: [0, 1, 1, 0], y: [0, 0, 1, 1], z: null },
+  elementBlocks: [
+    {
+      type: "triangle",
+      order: "linear",
+      dimension: 2,
+      connectivity: [
+        [0, 2, 1],
+        [0, 3, 2],
+      ],
+    },
+  ],
+  boundaries: { left: { sides: [[1, 1]] } },
+});

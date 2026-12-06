@@ -25,7 +25,7 @@ one is kept as a deprecated alias:
 | 2            | right  | 1              |
 | 3            | top    | 2              |
 | 4            | left   | 3              |
-| 5            | domain | —            |
+| 5            | domain | —              |
 
 ## Regenerating the meshes
 
@@ -118,3 +118,57 @@ gmsh rect_with_hole.geo -2 -format msh41 -o <mesh file>
 ```
 
 Used by [`unit/plotInterpolation.test.js`](../unit/plotInterpolation.test.js).
+
+## Two materials mesh
+
+[`two_materials.geo`](two_materials.geo) describes the rectangle x ∈ [0, 4], y ∈ [0, 2] in two surfaces split at
+x = 2, with a point embedded at (3, 1). Its 2D and 0D physical groups test the element and node sets of the
+Gmsh reader ([#149](https://github.com/FEAScript/FEAScript-core/issues/149)).
+
+| Mesh file                         | Gmsh element types                            | `elementOrder` |
+| --------------------------------- | --------------------------------------------- | -------------- |
+| `two_materials_triang_linear.msh` | 3-node triangles, 2-node lines, 1-node points | `linear`       |
+
+| Physical tag | Name    | Dimension | Entities         |
+| ------------ | ------- | --------- | ---------------- |
+| 1            | bottom  | 1         | y = 0            |
+| 2            | right   | 1         | x = 4            |
+| 3            | top     | 1         | y = 2            |
+| 4            | left    | 1         | x = 0            |
+| 5            | steel   | 2         | x < 2            |
+| 6            | copper  | 2         | x > 2            |
+| 7            | sensor  | 0         | the point (3, 1) |
+| 8            | corners | 0         | the four corners |
+
+`two_materials.geo` generates it as is (Gmsh 4.12.1 was used):
+
+```bash
+gmsh two_materials.geo -2 -format msh41 -o two_materials_triang_linear.msh
+```
+
+Used by [`unit/gmshReader.test.js`](../unit/gmshReader.test.js).
+
+## Meshes with elements the reader leaves out
+
+These test that the Gmsh reader leaves out the elements it cannot use, lists them in the import report, and fails
+with a clear message when what is left is not a 2D mesh
+([#149](https://github.com/FEAScript/FEAScript-core/issues/149)).
+
+| Mesh file               | Made from                          | Gmsh element types                                |
+| ----------------------- | ---------------------------------- | ------------------------------------------------- |
+| `cube_tetra_bottom.msh` | [`cube.geo`](cube.geo), faces = 0  | 4-node tetrahedra, 3-node triangles, 2-node lines |
+| `cube_tetra_faces.msh`  | [`cube.geo`](cube.geo), faces = 1  | 4-node tetrahedra, 3-node triangles               |
+| `rect_quad8.msh`        | [`rect_quad8.geo`](rect_quad8.geo) | 8-node quadrilaterals, 3-node lines               |
+
+`cube.geo` is the unit cube in tetrahedra. With `faces = 0`, only its bottom face z = 0 ("bottom") and the edge
+y = 0 of it ("front") are physical groups, so the reader uses the flat triangles of that face. With `faces = 1`,
+every face is in the group "faces", so the triangles are not in a plane. `rect_quad8.geo` is the rectangle of
+`rect.geo` in 8-node (serendipity) quadrilaterals. Run (Gmsh 4.12.1 was used):
+
+```bash
+gmsh cube.geo -3 -setnumber faces 0 -format msh41 -o cube_tetra_bottom.msh
+gmsh cube.geo -3 -setnumber faces 1 -format msh41 -o cube_tetra_faces.msh
+gmsh rect_quad8.geo -2 -format msh41 -o rect_quad8.msh
+```
+
+Used by [`unit/gmshReader.test.js`](../unit/gmshReader.test.js).
