@@ -11,9 +11,9 @@
 import { FEAScriptError } from "../utilities/errors.js";
 
 /**
- * Function to check that WebGPU can run the "jacobi-gpu" solver here, before Taichi.js tries to. Without it, a
- * missing navigator.gpu fails with a TypeError, and a missing adapter makes Taichi.js call alert(), which does
- * not exist in a worker, so the reason is lost and the solve never returns. Called on the main thread before the
+ * Function to check that WebGPU can run the "jacobi-gpu" solver here, before wgblas tries to. Without it, a
+ * missing navigator.gpu or GPU adapter fails inside the worker with a generic error that does not say what to use
+ * instead. Called on the main thread before the
  * worker starts, and again in the worker, since a browser can offer WebGPU on the page but not in workers
  * @param {string} [where] - Where the check runs, for the message; by default "this browser" on a page and "this
  *  environment" elsewhere (Node.js)

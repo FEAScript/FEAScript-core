@@ -27,14 +27,23 @@
  *  - solveLinearSystemAsync with "jacobi-gpu" where WebGPU is missing (Node.js) throws UNSUPPORTED_SOLVER
  *    before starting a worker
  *
+ * WebGPU Jacobi solver, on a GPU through the "wgblas" package (skipped when Node.js finds no GPU adapter):
+ *  - A sparse system matches LU, with a relative residual below the default tolerance of 1e-8
+ *  - One engine solves systems of different sizes in turn
+ *  - Dense input gives the same solution as the CPU Jacobi solver
+ *  - Too few iterations throw NOT_CONVERGED
+ *  - A heat conduction model solved with solveAsync matches solve() with "lusolve"
+ *
  * Run: node tests/unit/solvers.test.js (or npm test)
  */
 
+import { FEAScriptModel } from "../../src/FEAScript.js";
 import { jacobiSolver } from "../../src/solvers/jacobiSolver.js";
 import { SparseMatrix } from "../../src/linalg/sparseMatrix.js";
 import { solveLinearSystemAsync } from "../../src/solvers/linearSystemSolver.js";
 import { mathjsLUSolver } from "../../src/solvers/mathjsLUSolver.js";
 import { assertWebGPUAvailable } from "../../src/solvers/webgpuAvailability.js";
+import { WebGPUComputeEngine } from "../../src/solvers/webgpuJacobiSolver.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
 import { basicLog, errorLog } from "../../src/utilities/logging.js";
 
@@ -316,6 +325,111 @@ function assert(condition, message) {
     isUnsupported(nodeSolve, "navigator.gpu is undefined"),
     `solveLinearSystemAsync with "jacobi-gpu" and no WebGPU throws UNSUPPORTED_SOLVER (got ${nodeSolve?.message})`,
   );
+}
+
+// WebGPU Jacobi solver
+{
+  basicLog("");
+  basicLog("[WebGPU Jacobi solver]");
+
+  // The vendored browser modules of wgblas cannot link shaders in Node.js, so the engine uses the "wgblas" package,
+  // which reaches the GPU through Dawn (its "webgpu" dependency)
+  let engine = null;
+  try {
+    engine = new WebGPUComputeEngine(await import("wgblas"));
+    await engine.initialize();
+  } catch (error) {
+    basicLog(`SKIP: no GPU through wgblas in this environment (${error.message})`);
+    engine = null;
+  }
+
+  if (engine) {
+    const failureOf = (promise) =>
+      promise.then(
+        () => null,
+        (failure) => failure,
+      );
+    const maxDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
+
+    // A tridiagonal system with diagonal 3 and off-diagonals -1: Jacobi converges at a rate of about 2/3
+    const tridiagonal = (n) => {
+      const matrix = new SparseMatrix(n);
+      for (let i = 0; i < n; i++) {
+        matrix.setValue(i, i, 3);
+        if (i > 0) matrix.setValue(i, i - 1, -1);
+        if (i < n - 1) matrix.setValue(i, i + 1, -1);
+      }
+      return matrix;
+    };
+
+    try {
+      for (const n of [200, 7]) {
+        const matrix = tridiagonal(n);
+        const rightHandSideVector = Array.from({ length: n }, (_, i) => Math.sin(i + 1));
+        const result = await solveLinearSystemAsync("jacobi-gpu", matrix, rightHandSideVector, {
+          computeEngine: engine,
+        });
+        const reference = mathjsLUSolver(matrix, rightHandSideVector, {
+          matrixType: "sparse",
+        }).solutionVector;
+        const difference = maxDifference(result.solutionVector, reference);
+        assert(
+          result.converged && result.residual < 1e-8 && difference < 1e-8,
+          `GPU Jacobi on a ${n}x${n} sparse system matches LU (residual ${result.residual}, max difference ${difference})`,
+        );
+      }
+
+      // The diagonally dominant system of [4] above, with exact solution x = [1, 2, 3]
+      const systemDense = [
+        [10, -1, 2],
+        [-1, 11, -1],
+        [2, -1, 10],
+      ];
+      const rightHandSide = [14, 18, 30];
+      const dense = await solveLinearSystemAsync("jacobi-gpu", systemDense, rightHandSide, {
+        computeEngine: engine,
+      });
+      const cpu = jacobiSolver(systemDense, rightHandSide, [0, 0, 0], {
+        maxIterations: 10000,
+        tolerance: 1e-8,
+      });
+      assert(
+        maxDifference(dense.solutionVector, cpu.solutionVector) < 1e-8,
+        `GPU Jacobi with dense input matches the CPU Jacobi solver (got ${dense.solutionVector})`,
+      );
+
+      const tooFewIterations = await failureOf(
+        solveLinearSystemAsync("jacobi-gpu", tridiagonal(50), new Array(50).fill(1), {
+          computeEngine: engine,
+          maxIterations: 3,
+        }),
+      );
+      assert(
+        tooFewIterations?.code === "NOT_CONVERGED",
+        `Too few iterations throw NOT_CONVERGED (got ${tooFewIterations?.message})`,
+      );
+
+      // A heat conduction model, as in the browser test (tests/umd/umd.test.html)
+      const createModel = (solverMethod) => {
+        const model = new FEAScriptModel();
+        model.setModelConfig("heatConduction", { solver: { method: solverMethod } });
+        model.setGeometry({ line: 0.15 });
+        model.setMeshConfig({ elementOrder: "linear", divisions: 4 });
+        model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 25 });
+        model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 5 });
+        return model;
+      };
+      const reference = createModel("lusolve").solve().solutionVector;
+      const gpuResult = await createModel("jacobi-gpu").solveAsync(engine, { maxIterations: 2000 });
+      const modelDifference = maxDifference(gpuResult.solutionVector, reference);
+      assert(
+        modelDifference < 1e-6 && gpuResult.info.residual < 1e-8,
+        `Heat conduction with solveAsync matches "lusolve" (max difference ${modelDifference}, residual ${gpuResult.info.residual})`,
+      );
+    } finally {
+      await engine.destroy();
+    }
+  }
 }
 
 basicLog("");
