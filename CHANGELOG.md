@@ -4,6 +4,16 @@ All notable changes to FEAScript-core are documented in this file. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/) (while in 0.x, minor versions may contain breaking changes).
 
+## [Unreleased]
+
+### Changed
+
+- The `"jacobi-gpu"` solver runs on [wgblas](https://github.com/manit2004/wgblas) instead of Taichi.js. The
+  system matrix stays in compressed sparse row (CSR) format on the GPU instead of being turned into a dense
+  matrix, and the arithmetic is in double-double (about 48 bits of mantissa) instead of 32-bit floats, so the
+  residual goes down to about 1e-14 instead of about 1e-7. Its default tolerance is now `1e-8` (was `1e-4`), as
+  for `"jacobi"`
+
 ## [0.4.3] - 2026-12-02
 
 ### Fixed

@@ -4,7 +4,7 @@
 // Euler-Bernoulli beam need the LU solver (Jacobi diverges on the beam), so they are left out with it.
 // Left out, each replaced by a stub that throws a FEAScriptError naming what to use instead:
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
-//  - the WebGPU Jacobi solver ("jacobi-gpu", Taichi.js) and the web worker (FEAScriptWorker)
+//  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker)
 //  - the VTK.js plots (plotSolution and plotInterpolatedSolution with Plotly stay)
 // The files carry no "http://" or "https://" link, so pages with link checks (such as kidvo.eu games) can ship them
 // as they are; the build fails if one is left.
@@ -135,7 +135,7 @@ const liteOutput = {
       const checks = [
         [/https?:\/\//, "a link with http:// or https://"],
         [/csAmd|typed-function/, "mathjs code"],
-        [/ti\.init|wgpuSupport/, "Taichi.js code"],
+        [/wgblas/, "wgblas code"],
         [/\bimport\s*\(/, "a dynamic import"],
         [/\bnew Worker\b/, "a web worker"],
         [/\.\.\//, 'a "../" path'],
