@@ -1,3 +1,11 @@
+/**
+ * ════════════════════════════════════════════════════════════════
+ *  FEAScript Core Library
+ *  Finite Element Simulation in JavaScript
+ *  Version: 0.5.0 | https://feascript.com
+ *  MIT License © 2023–2026 FEAScript
+ * ════════════════════════════════════════════════════════════════
+ */
 function _loadWasmModule(e,t,n){for(var r=t.length,i="="==t[r-2]?2:"="==t[r-1]?1:0,o=new Uint8Array(3*r/4-i),s="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",a=new Uint8Array(130),u=0;u<64;u++)a[s.charCodeAt(u)]=u;for(var l=0,c=0;l<r;l+=4){var f=a[t.charCodeAt(l+1)],h=a[t.charCodeAt(l+2)];o[c++]=a[t.charCodeAt(l)]<<2|f>>4,o[c++]=(15&f)<<4|h>>2,o[c++]=(3&h)<<6|63&a[t.charCodeAt(l+3)]}if(n&&!e)return WebAssembly.instantiate(o,n);if(n||e){var d=new WebAssembly.Module(o);return n?new WebAssembly.Instance(d,n):d}return WebAssembly.compile(o)}!function(e,t){"object"==typeof exports&&"undefined"!=typeof module?t(exports):"function"==typeof define&&define.amd?define(["exports"],t):t((e="undefined"!=typeof globalThis?globalThis:e||self).FEAScript={})}(this,(function(e){"use strict";var t,n,r,i,o,s,a,u,l,c,f,h,d,p,m,g,D,y,v,w,b,E,A,F,C,x,M,N,_,S,B,I,T,O,$,P,k,z,j,R,U,V,q,L,X,W,G,Y,H,J,K,Z,Q,ee,te,ne,re,ie,oe,se,ae,ue,le,ce,fe="undefined"!=typeof document&&document.currentScript&&document.currentScript.src?document.currentScript.src:"undefined"!=typeof location?location.href:"undefined"!=typeof __filename?"file://"+__filename:"";function he(e){return e&&e.__esModule&&Object.prototype.hasOwnProperty.call(e,"default")?e.default:e}
 /**
 	* @license Apache-2.0
