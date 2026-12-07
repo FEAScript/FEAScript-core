@@ -105,6 +105,16 @@ External contributors:
 
 > **Note:** GitHub selects `main` as the base branch by default when opening a PR. Make sure to change the base to the current `release/<version>` branch.
 
+### Development Builds
+
+Each `release/<version>` branch is built from its sources and published at `https://core.feascript.com/dev/<version>/dist/` after every push whose tests pass (see the list at [core.feascript.com/dev](https://core.feascript.com/dev/)). Use it to try the upcoming release in a page before it is on npm:
+
+```js
+import { FEAScriptModel } from "https://core.feascript.com/dev/0.5.0-rc/dist/feascript.esm.js";
+```
+
+A development build changes without notice and is removed when its branch is released, so do not link it from published pages or tutorials. The current release stays at `https://core.feascript.com/dist/`.
+
 ### Hotfixes
 
 The only exception is an urgent fix to an already published release:
