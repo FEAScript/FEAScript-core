@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -45,10 +45,10 @@ export class FEAScriptWorker {
     /**
      * Function to set the mesh in the worker directly (a mesh of importGmshMesh, generateTriangleMesh or
      * generateQuadrilateralMesh)
-     * @param {Mesh} mesh - The mesh object, as in FEAScriptModel.setMesh
+     * @param {MeshInput} mesh - The mesh, as in FEAScriptModel.setMesh
      * @returns {Promise<boolean>} Resolves when the mesh is set
      */
-    setMesh(mesh: Mesh): Promise<boolean>;
+    setMesh(mesh: MeshInput): Promise<boolean>;
     /**
      * Function to set how the geometry is meshed in the worker. A size function is sent as its source code, so
      * it must be self-contained (no outer variables)
@@ -97,7 +97,7 @@ export class FEAScriptWorker {
 import type { ModelName } from "../types.js";
 import type { ModelOptions } from "../types.js";
 import type { Geometry } from "../types.js";
-import type { Mesh } from "../types.js";
+import type { MeshInput } from "../types.js";
 import type { MeshConfig } from "../types.js";
 import type { BoundaryCondition } from "../types.js";
 import type { ArrayBoundaryCondition } from "../types.js";

@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -20,7 +20,8 @@
  *  of the element center for a mesh size that varies; the largest element area is that of the equilateral
  *  triangle of this side. Without it, only the angles are refined
  * @param {number} [options.minAngle=20] - The smallest angle of the elements, in degrees. Ruppert's refinement
- *  always stops below 20.7 degrees, and usually up to about 33; above that, it may reach maxNodes
+ *  always stops below 20.7 degrees, and usually up to about 33; above that, it may reach maxNodes. Every element
+ *  has at most one side on the boundary, except at a corner of less than twice minAngle
  * @param {"linear" | "quadratic"} [options.elementOrder="linear"] - "linear" (3-node) or "quadratic" (6-node)
  *  triangles
  * @param {number} [options.maxNodes=100000] - The limit on the number of vertices (the corner nodes of the

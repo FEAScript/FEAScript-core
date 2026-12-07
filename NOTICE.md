@@ -40,12 +40,12 @@ FEAScript makes use of the following third-party software:
    - Source: https://github.com/stdlib-js/stdlib
    - The `@stdlib/blas-base-*` packages and their dependencies are bundled in `dist/`
 
-8. **taichi.js**
-   - License: MIT (https://github.com/AmesingFlank/taichi.js/blob/main/LICENSE)
-   - Source: https://github.com/AmesingFlank/taichi.js
-   - Included in `src/vendor/taichi.esm.js`, which also contains the TypeScript compiler (Apache 2.0, Copyright Microsoft Corporation, https://github.com/microsoft/TypeScript)
-
-9. **vtk.js**
+8. **vtk.js**
    - License: BSD 3-Clause (https://github.com/Kitware/vtk-js/blob/master/LICENSE)
    - Source: https://github.com/Kitware/vtk-js
    - Optional peer dependency, loaded by the user; not bundled
+
+9. **wgblas**
+   - License: Apache 2.0 (https://github.com/manit2004/wgblas/blob/main/LICENSE)
+   - Source: https://github.com/manit2004/wgblas
+   - Included in `src/vendor/wgblas/`, for the WebGPU Jacobi solver

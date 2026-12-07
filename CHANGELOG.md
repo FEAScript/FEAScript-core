@@ -34,6 +34,11 @@ All notable changes to FEAScript-core are documented in this file. The format is
   quadrilaterals, with a warning, and lists them in `mesh.importReport.skippedElements` instead of failing. The
   flat faces of a 3D mesh can be solved this way. Nodes that no 2D element uses are removed. 2D elements that are
   not in a plane, or a mesh with no usable element left, still throw `UNSUPPORTED_MESH`, naming what was left out
+- The `"jacobi-gpu"` solver runs on [wgblas](https://github.com/manit2004/wgblas) instead of Taichi.js. The
+  system matrix stays in compressed sparse row (CSR) format on the GPU instead of being turned into a dense
+  matrix, and the arithmetic is in double-double (about 48 bits of mantissa) instead of 32-bit floats, so the
+  residual goes down to about 1e-14 instead of about 1e-7. Its default tolerance is now `1e-8` (was `1e-4`), as
+  for `"jacobi"`
 
 ### Fixed
 
