@@ -29,6 +29,7 @@ import {
   extractEulerBernoulliBeamFields,
 } from "./physics/eulerBernoulliBeam.js";
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
+import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { FEAScriptError } from "./utilities/errors.js";
 import { basicLog, debugLog, warnLog, warnOnce } from "./utilities/logging.js";
 
@@ -750,6 +751,90 @@ export class FEAScriptModel {
   }
 
   /**
+   * Method to stop an Euler-Bernoulli beam solve whose supports leave a rigid-body motion free. The rigid
+   * motions of a beam are w = a + b x, and the supports fix them only if they hold the deflection at two
+   * nodes, or the deflection at one node and the rotation at one node (a "fixed" support does both).
+   * Otherwise the stiffness matrix is singular; with a single pin the solvers return meaningless values
+   * (around 1e13) instead of failing. An elastic foundation c0(x) can hold the beam on its own, so the check
+   * is skipped when c0 is non-zero at a Gauss point of the assembly
+   * @param {object} boundaryConditions - The boundary conditions by node number, in the internal array form
+   * @param {object} meshData - The prepared mesh (nodesXCoordinates, nop, totalElements and elementOrder)
+   * @throws {FEAScriptError} SINGULAR_MATRIX
+   * @private
+   */
+  validateBeamConditions(boundaryConditions, meshData) {
+    // Leave a mesh that the beam assembly does not accept to the assembly, which reports it
+    if (meshData.elementOrder !== "linear") return;
+
+    const c0 = this.coefficientFunctions?.c0;
+    if (typeof c0 === "function") {
+      // Evaluate c0 at the same points as assembleEulerBernoulliBeamMat, so the check is skipped exactly when
+      // the stiffness matrix receives a foundation term
+      const { nodesXCoordinates, nop, totalElements } = meshData;
+      const { gaussPoints } = new NumericalIntegration({
+        meshDimension: "1D",
+        elementOrder: "hermiteCubic",
+      }).getGaussPointsAndWeights();
+      let hasFoundation = false;
+      for (let elementIndex = 0; elementIndex < totalElements && !hasFoundation; elementIndex++) {
+        const x1 = nodesXCoordinates[nop[elementIndex][0] - 1];
+        const x2 = nodesXCoordinates[nop[elementIndex][1] - 1];
+        hasFoundation = gaussPoints.some((ksi) => {
+          try {
+            return c0(x1 + (x2 - x1) * ksi) !== 0;
+          } catch {
+            return true; // Leave a c0 that cannot be evaluated here to the solve
+          }
+        });
+      }
+      if (hasFoundation) return;
+    }
+
+    const deflectionNodes = new Set(); // Nodes where a support holds the deflection
+    const rotationNodes = new Set(); // Nodes where a support holds the rotation
+    Object.entries(boundaryConditions).forEach(([nodeKey, conditions]) => {
+      const nodeNumber = Number(nodeKey);
+      conditions.forEach(([type, stiffness]) => {
+        const holdsDeflection = ["fixed", "pinned", "deflection"].includes(type);
+        const holdsRotation = ["fixed", "rotationFixed", "rotation"].includes(type);
+        if (holdsDeflection || (type === "spring" && stiffness !== 0)) deflectionNodes.add(nodeNumber);
+        if (holdsRotation) rotationNodes.add(nodeNumber);
+      });
+    });
+    if (deflectionNodes.size >= 2 || (deflectionNodes.size === 1 && rotationNodes.size >= 1)) return;
+
+    let message;
+    if (deflectionNodes.size === 1) {
+      const [node] = deflectionNodes;
+      message = `Only node ${node} has a support that holds the deflection and no support holds the rotation, so the beam can rotate about that node as a rigid body. Add a "pinned", "deflection" or "spring" support at a second node, a "rotationFixed" condition, or make the support "fixed".`;
+    } else if (rotationNodes.size > 0) {
+      const nodes = `node${rotationNodes.size > 1 ? "s" : ""} ${[...rotationNodes].join(", ")}`;
+      message = `Only the rotation of the beam is held (at ${nodes}) and no support holds the deflection, so the beam can move up and down as a rigid body. Add a "pinned", "deflection" or "spring" support at a node.`;
+    } else {
+      message =
+        'The beam has no supports, so it can move as a rigid body. Add a "fixed" support, or "pinned", "deflection" or "spring" supports at two nodes.';
+    }
+    throw new FEAScriptError("SINGULAR_MATRIX", message);
+  }
+
+  /**
+   * Method to stop a creeping flow solve in which no boundary sets the velocity. With "stressFree" or no
+   * condition on every boundary the velocity is determined only up to a constant, and the solvers
+   * return zeros instead of failing
+   * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
+   * @throws {FEAScriptError} SINGULAR_MATRIX
+   * @private
+   */
+  validateCreepingFlowConditions(boundaryConditions) {
+    const setsVelocity = Object.values(boundaryConditions).some(([type]) => type === "constantVelocity");
+    if (setsVelocity) return;
+    throw new FEAScriptError(
+      "SINGULAR_MATRIX",
+      'No boundary sets the velocity: every boundary is "stressFree" or has no condition, so the velocity is determined only up to a constant. Give at least one boundary a "constantVelocity" condition.',
+    );
+  }
+
+  /**
    * Method to stop a solve whose solution contains NaN or infinite values, e.g. from a coefficient function that
    * returns NaN for some x, instead of returning it
    * @param {Float64Array} solutionVector - The solution vector
@@ -817,6 +902,8 @@ export class FEAScriptModel {
     const boundaryConditions = this.resolveBoundaryConditions(meshData);
     this.validateBoundaries(meshData, boundaryConditions);
     if (this.solverConfig === "heatConduction") this.validateHeatConductionConditions(boundaryConditions);
+    if (this.solverConfig === "eulerBernoulliBeam") this.validateBeamConditions(boundaryConditions, meshData);
+    if (this.solverConfig === "creepingFlow") this.validateCreepingFlowConditions(boundaryConditions);
     basicLog("Mesh preparation completed");
 
     // Extract node coordinates and nodal numbering from meshData
