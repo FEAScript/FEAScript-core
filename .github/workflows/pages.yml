@@ -1,0 +1,123 @@
+#
+# ════════════════════════════════════════════════════════════════
+#   FEAScript Core Library
+#   Finite Element Simulation in JavaScript
+#   Version: 0.4.3 | https://feascript.com
+#   MIT License © 2023–2026 FEAScript
+#  ════════════════════════════════════════════════════════════════
+#
+
+# Publishes core.feascript.com:
+#   /        the main branch as it is, through Jekyll, as the branch-based Pages build did
+#   /dev/    a build of each release/* branch, made from its sources, at /dev/<version>/dist/
+#
+# A push to main publishes at once. A push to a release/* branch publishes once its tests pass:
+# the workflow_run trigger runs in the context of main, so the github-pages environment needs
+# no extra deployment branches.
+
+name: Publish core.feascript.com
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ["Run FEAScript Examples", "Run FEAScript Examples and Tests"]
+    types: [completed]
+    branches: ["release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: site
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Build the release branches
+        run: |
+          set -euo pipefail
+          repo="https://github.com/${GITHUB_REPOSITORY}.git"
+          mkdir -p site/dev
+          rows=""
+          for ref in $(git ls-remote --heads "$repo" 'release/*' | awk '{print $2}' | sort -r); do
+            branch="${ref#refs/heads/}"
+            version="${branch#release/}"
+            echo "::group::Build $branch"
+            git clone --quiet --depth 1 --branch "$branch" "$repo" "build/$version"
+            (cd "build/$version" && npm ci --no-audit --no-fund && npm run build)
+            mkdir -p "site/dev/$version"
+            cp -r "build/$version/dist" "site/dev/$version/dist"
+            sha=$(git -C "build/$version" rev-parse --short HEAD)
+            date=$(git -C "build/$version" log -1 --format=%cs)
+            rows="$rows<tr><td><code>$branch</code></td><td><a href=\"https://github.com/${GITHUB_REPOSITORY}/commit/$sha\">$sha</a></td><td>$date</td><td><a href=\"$version/dist/feascript.esm.js\">ESM</a> · <a href=\"$version/dist/feascript.umd.js\">script tag</a> · <a href=\"$version/dist/feascript-lite.esm.min.js\">lite</a></td></tr>"
+            echo "::endgroup::"
+          done
+          cat > site/dev/index.html <<EOF
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="robots" content="noindex">
+            <title>FEAScript development builds</title>
+            <style>
+              body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
+              table { border-collapse: collapse; width: 100%; }
+              th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; }
+              code { font-size: .95em; }
+            </style>
+          </head>
+          <body>
+            <h1>FEAScript development builds</h1>
+            <p>Builds of the release branches of FEAScript-core, made on every push once the tests pass.
+              They change without notice and are for testing only. The current release is at
+              <code>https://core.feascript.com/dist/</code>.</p>
+            <table>
+              <tr><th>Branch</th><th>Commit</th><th>Date</th><th>Files</th></tr>
+              $rows
+            </table>
+            <p>Load a build by its version folder, for example
+              <code>import { FEAScriptModel } from "https://core.feascript.com/dev/0.5.0-rc/dist/feascript.esm.js";</code></p>
+          </body>
+          </html>
+          EOF
+
+      - name: Build the site with Jekyll
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./site
+          destination: ./_site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v5
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
