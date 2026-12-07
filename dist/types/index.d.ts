@@ -23,5 +23,6 @@ export const version: "0.4.3";
  * @deprecated Use `version`; printVersion will be removed in a future version
  */
 export const printVersion: "0.4.3";
+export { resultToCsv, downloadResultCsv } from "./io/csvExport.js";
 export { plotSolution, plotInterpolatedSolution } from "./visualization/plotlyPlot.js";
 export { plotSolutionVtk, plotInterpolatedSolutionVtk, createColorScale, createContourLineOptions, transformSolverOutputToVtkData, transformSolverOutputToVTP, transformSolverOutputToMLBuffers } from "./visualization/vtkPlot.js";
