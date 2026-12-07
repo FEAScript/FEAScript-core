@@ -15,7 +15,7 @@ import { addCommonStructure, completeCommonStructure, hasCommonStructure } from 
 import { generateLineMesh, generateQuadrilateralMesh } from "./structuredMesh.js";
 import { generateTriangleMesh } from "./triangleMesh.js";
 import { FEAScriptError } from "../utilities/errors.js";
-import { debugLog, warnLog } from "../utilities/logging.js";
+import { debugLog, warnOnce } from "../utilities/logging.js";
 
 /**
  * Function to check the mesh configuration of setMeshConfig: the kind of elements, their order, and their
@@ -190,7 +190,8 @@ export function getModelMeshDimension(model) {
  * Function to warn that model information in the form of FEAScript 0.3 is deprecated
  */
 function warnOldModelInformation() {
-  warnLog(
+  warnOnce(
+    "oldModelInformation",
     "Model information with the mesh settings of FEAScript 0.3 in meshConfig (meshDimension, numElementsX, parsedMesh) is deprecated and will be removed in a future version. Pass the model itself, the information of FEAScriptWorker.getModelInfo(), or { solverConfig, mesh } with the mesh object.",
   );
 }

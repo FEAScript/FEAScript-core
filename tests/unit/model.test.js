@@ -76,7 +76,7 @@ import { serializeFunctions, deserializeFunctions } from "../../src/workers/func
 import { FEAScriptWorker } from "../../src/workers/worker.js";
 import * as Comlink from "../../src/vendor/comlink.mjs";
 import { FEAScriptError } from "../../src/utilities/errors.js";
-import { basicLog, errorLog } from "../../src/utilities/logging.js";
+import { basicLog, errorLog, resetWarnOnce } from "../../src/utilities/logging.js";
 import { version, printVersion } from "../../src/index.js";
 import { readFileSync } from "fs";
 
@@ -121,6 +121,8 @@ function assert(condition, message) {
   // Run a function and return what it threw (null if nothing) and the [ERROR] and [WARN] messages it logged,
   // together with its result
   function attempt(run) {
+    // Deprecation warnings are printed once per process: forget them, so that each call logs its own
+    resetWarnOnce();
     const messages = [];
     const { log, time, timeEnd } = console;
     Object.assign(console, {
