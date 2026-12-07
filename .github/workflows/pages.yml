@@ -9,7 +9,7 @@
 
 # Publishes core.feascript.com:
 #   /        the main branch as it is, through Jekyll, as the branch-based Pages build did
-#   /dev/    a build of each release/* branch, made from its sources, at /dev/<version>/dist/
+#   /dev/    a build of each release/* branch, made from its sources, at /dev/<version>/dist/ (with its src/)
 #
 # A push to main publishes at once. A push to a release/* branch publishes once its tests pass:
 # the workflow_run trigger runs in the context of main, so the github-pages environment needs
@@ -67,6 +67,8 @@ jobs:
             (cd "build/$version" && npm ci --no-audit --no-fund && npm run build)
             mkdir -p "site/dev/$version"
             cp -r "build/$version/dist" "site/dev/$version/dist"
+            # jacobi-gpu loads its worker from ../src/ beside dist/, as from the npm package and the site root
+            cp -r "build/$version/src" "site/dev/$version/src"
             sha=$(git -C "build/$version" rev-parse --short HEAD)
             date=$(git -C "build/$version" log -1 --format=%cs)
             rows="$rows<tr><td><code>$branch</code></td><td><a href=\"https://github.com/${GITHUB_REPOSITORY}/commit/$sha\">$sha</a></td><td>$date</td><td><a href=\"$version/dist/feascript.esm.js\">ESM</a> · <a href=\"$version/dist/feascript.umd.js\">script tag</a> · <a href=\"$version/dist/feascript-lite.esm.min.js\">lite</a></td></tr>"
