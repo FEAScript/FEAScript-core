@@ -15,7 +15,10 @@ import commonjs from "@rollup/plugin-commonjs";
 import { minify } from "terser";
 import { readFileSync } from "node:fs";
 
-const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+// The version of the banner of src/index.js, as in the full build's banner (rollup.config.js)
+const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
+const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
+if (!version) throw new Error("The version in the banner of src/index.js was not found");
 const maxSize = 160 * 1024; // Bytes. The lite files are about 144 KB; a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>

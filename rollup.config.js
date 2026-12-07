@@ -3,6 +3,19 @@ import resolve from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
 import { terser } from "rollup-plugin-terser";
 import wasm from "rollup-plugin-wasm";
+import { readFileSync } from "node:fs";
+
+// The FEAScript banner of src/index.js, so the bundles carry the version of the source, as dist/types does
+// (scripts/addTypeBanners.js). Rollup 2 adds output.banner before terser runs, so terser is told to keep it
+const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
+const banner = source.slice(0, source.indexOf("*/") + 2);
+if (!banner.includes("FEAScript Core Library")) throw new Error("The banner of src/index.js was not found");
+// Terser's default ("some": /*! comments and license tags), plus the FEAScript banner at the start of the bundle
+// only, not the copy at the top of every source module. Self-contained: rollup-plugin-terser serializes it to
+// its worker threads
+const keepComment = (_node, comment) =>
+  /^\**!|@preserve|@copyright|@lic|@cc_on/i.test(comment.value) ||
+  (comment.pos === 0 && comment.value.includes("FEAScript Core Library"));
 
 // Rewrites the worker URL in worker.js so the bundle loads the self-contained
 // feascript-worker.esm.js (a sibling of feascript.esm.js in dist/) instead of
@@ -77,7 +90,7 @@ const plugins = [
     useTsconfigDeclarationDir: true,
     clean: true,
   }),
-  terser(),
+  terser({ format: { comments: keepComment } }),
 ];
 
 export default [
@@ -87,16 +100,19 @@ export default [
     output: [
       {
         file: "dist/feascript.cjs", // .cjs, since the package is "type": "module"
+        banner,
         format: "cjs",
         sourcemap: true,
       },
       {
         file: "dist/feascript.esm.js",
+        banner,
         format: "esm",
         sourcemap: true,
       },
       {
         file: "dist/feascript.umd.js",
+        banner,
         format: "umd",
         name: "FEAScript",
         intro: umdScriptUrlIntro,
@@ -113,6 +129,7 @@ export default [
     input: "src/workers/wrapper.js",
     output: {
       file: "dist/feascript-worker.esm.js",
+      banner,
       format: "esm",
       sourcemap: true,
     },
