@@ -817,7 +817,7 @@ export class FEAScriptModel {
 
   /**
    * Method to stop a creeping flow solve in which no boundary sets the velocity. With "stressFree" or no
-   * condition on every boundary the velocity is determined only up to a rigid-body motion, and the solvers
+   * condition on every boundary the velocity is determined only up to a constant, and the solvers
    * return zeros instead of failing
    * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
    * @throws {FEAScriptError} SINGULAR_MATRIX
@@ -828,7 +828,7 @@ export class FEAScriptModel {
     if (setsVelocity) return;
     throw new FEAScriptError(
       "SINGULAR_MATRIX",
-      'No boundary sets the velocity: every boundary is "stressFree" or has no condition, so the velocity is determined only up to a rigid-body motion. Give at least one boundary a "constantVelocity" condition.',
+      'No boundary sets the velocity: every boundary is "stressFree" or has no condition, so the velocity is determined only up to a constant. Give at least one boundary a "constantVelocity" condition.',
     );
   }
 
