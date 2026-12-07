@@ -71,9 +71,9 @@ export class FEAScriptModel {
     /**
      * Method to set the mesh directly: a mesh imported with importGmshMesh, or generated with
      * generateTriangleMesh or generateQuadrilateralMesh. The geometry and the mesh configuration are not used
-     * @param {Mesh} mesh - The mesh object
+     * @param {MeshInput} mesh - The mesh: in the common structure, from a mesher or importGmshMesh, or of 0.4
      */
-    setMesh(mesh: Mesh): void;
+    setMesh(mesh: MeshInput): void;
     /**
      * Method to get the mesh object of the model, generating it from the geometry and the mesh configuration at
      * the first call
@@ -211,6 +211,7 @@ import type { SolverMethod } from "./types.js";
 import type { ModelOptions } from "./types.js";
 import type { Geometry } from "./types.js";
 import type { MeshConfig } from "./types.js";
+import type { MeshInput } from "./types.js";
 import type { Mesh } from "./types.js";
 import type { SolverOptions } from "./types.js";
 import type { BoundaryCondition } from "./types.js";
