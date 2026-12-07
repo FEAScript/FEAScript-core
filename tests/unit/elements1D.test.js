@@ -46,7 +46,8 @@ const close = (a, b, tolerance = TOLERANCE) => Math.abs(a - b) < tolerance;
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 
 // Reference line element on ksi in [0, 1], FEAScript numbering: left to right,
-// and for the quadratic element the mid-edge node after the end nodes
+// and for the quadratic element the mid-edge node sits between the end nodes,
+// so it is node 1
 //
 // Linear:    Quadratic:        Hermite cubic (two nodes, two dofs each: w and theta):
 // 0 --- 1    0 --- 1 --- 2     0 --- 1
