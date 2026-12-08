@@ -6,7 +6,7 @@
 
 This test guards the `generalFormPDE` physics with a closed-form solution. The only other coverage of
 that solver is the stored-value regression under
-[`tests/regression/advectionDiffusion1D`](../../../tests/regression/advectionDiffusion1D), which can
+[`tests/regression/advectionDiffusion1D`](../../../regression/advectionDiffusion1D), which can
 only record what the code produced when it was written; here the expected values come from the PDE
 itself and do not need re-deriving when the mesh or the element order changes.
 
@@ -40,12 +40,12 @@ case has a tolerance sized for its element order and mesh instead of `1e-10`.
 | 4    | 5   | quadratic | 8, 32     | `lusolve`            | 2.5e-4 → 1.4e-6            | order of magnitude |
 | 5    | 5   | linear    | 32        | `lusolve`, `frontal` | 2.2e-16 (difference)       | `1e-12`            |
 
-Case 1 gives the tightest tolerance the discretisation allows, case 2 and case 3 are where a lost
+Case 1 gives the tightest tolerance the discretization allows, case 2 and case 3 are where a lost
 term in the advection integration appears first, case 4 checks that refining the mesh actually
 improves the answer, and case 5 compares the frontal assembler against the matrix one.
 
 If a tolerance has to be loosened to make a case pass, suspect the assembler rather than the
-reference: the exact solution does not depend on the discretisation.
+reference: the exact solution does not depend on the discretization.
 
 ## How to run
 
