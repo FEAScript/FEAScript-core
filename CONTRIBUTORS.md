@@ -4,6 +4,7 @@
 
 - [Akhilesh Tiwari](https://github.com/silky-x0)
 - [Edoardo R](https://github.com/Ed6003)
+- [Enea Cortese](https://github.com/breachato)
 - [Felipe Ferrari](https://github.com/ferrari212)
 - [Nikos Chamakos](https://www.npmjs.com/~nikoscham)
 - [Manit Roy](https://github.com/manit2004)
