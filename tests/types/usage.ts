@@ -28,7 +28,15 @@ import {
   logSystem,
   version,
 } from "feascript";
-import type { BoundaryCondition, FieldInfo, Geometry, Mesh, RunReport, SolveResult } from "feascript";
+import type {
+  BoundaryCondition,
+  FieldInfo,
+  Geometry,
+  Mesh,
+  ModelConfig,
+  RunReport,
+  SolveResult,
+} from "feascript";
 
 logSystem("basic");
 const versionText: string = version;
@@ -159,6 +167,41 @@ async function solveOnGpu() {
   const gpuResult: SolveResult = await model.solveAsync(null, { maxIterations: 5000 });
 }
 
+// A whole model as one config object: a geometry with mesh settings, or a mesh
+const heatConfig: ModelConfig = {
+  formatVersion: 1,
+  model: "heatConduction",
+  coefficients: { thermalConductivity: "1 + 0.1 * x", heatSource: (x, y) => x * y },
+  geometry: { rectangle: [1, 0.5] },
+  meshConfig: { elements: "triangles", elementOrder: "quadratic", size: "0.05 + 0.1 * x" },
+  boundaryConditions: {
+    left: { type: "constantTemperature", temperature: 200 },
+    right: { type: "convection", h: 1, ambientTemperature: 20 },
+  },
+  solver: { method: "lusolve" },
+};
+const nonlinearConfig: ModelConfig = {
+  model: "generalFormPDE",
+  nonlinear: true,
+  coefficients: { A: 1, B: 0, C: 0, D: "u * u", dDdu: "2 * u" },
+  mesh: solvedMesh,
+  boundaryConditions: { left: { type: "constantValue", value: 1 }, right: { type: "zeroGradient" } },
+  newton: { maxIterations: 50, tolerance: 1e-8 },
+};
+const beamConfig: ModelConfig = {
+  model: "eulerBernoulliBeam",
+  coefficients: { EI: 2e6, q: "-1000" },
+  geometry: { line: 4 },
+  meshConfig: { divisions: 4 },
+  boundaryConditions: {
+    1: { type: "fixed" },
+    5: [
+      { type: "force", force: -1000 },
+      { type: "moment", moment: 0 },
+    ],
+  },
+};
+
 // Errors
 try {
   model.solve();
@@ -185,6 +228,16 @@ model.solve().solution;
 const oldModelName: "heatConductionScript" = model.solve().model;
 // @ts-expect-error: a field location is "nodes" in this version
 const elementField: FieldInfo = { location: "elements", unit: null, description: "" };
+// @ts-expect-error: a config uses the model names without Script
+const oldNameConfig: ModelConfig = { model: "heatConductionScript", geometry: { line: 1 } };
+// @ts-expect-error: units are reserved for a later version
+const unitsConfig: ModelConfig = { model: "heatConduction", geometry: { line: 1 }, units: { length: "mm" } };
+// @ts-expect-error: a config takes condition objects, not the array form of FEAScript 0.3
+const arrayConditions: ModelConfig["boundaryConditions"] = { left: ["constantTemperature", 1] };
+// @ts-expect-error: a geometry or a mesh, not both
+const bothConfig: ModelConfig = { model: "heatConduction", geometry: { line: 1 }, mesh: solvedMesh };
+// @ts-expect-error: the deprecated mesh settings of FEAScript 0.3 are not part of a config
+const oldMeshSettings: ModelConfig["meshConfig"] = { numElementsX: 10 };
 // @ts-expect-error: iterations may be null (direct solvers)
 const alwaysNumber: number = model.solve().info.iterations;
 // @ts-expect-error: unknown error code
