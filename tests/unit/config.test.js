@@ -11,7 +11,9 @@
  * Unit tests for the config object of a whole model (setConfig, toConfig, new FEAScriptModel(config))
  *
  * Covers:
- *  - A config with a formula gives the same result as the builder methods with the same JavaScript function
+ *  - A config with a formula gives the same result as the builder methods with the same JavaScript function, for
+ *    heat conduction, the nonlinear general form PDE (also the Newton iterations) and the Euler-Bernoulli beam
+ *    (a number for EI, node numbers as keys, a list of conditions on one node)
  *  - toConfig gives back what setConfig took, also through JSON.stringify and JSON.parse
  *  - toConfig of a model built with the builder methods, deprecated array conditions given back as objects
  *  - toConfig({ json: true }) refuses function coefficients and a function mesh size
@@ -19,8 +21,6 @@
  *  - setConfig replaces everything set before
  *  - Each config problem throws INVALID_INPUT with its message, all problems at once
  *  - The worker path: the config sent as FEAScriptWorker sends it (function source, structured clone)
- *
- * Every model giving the same result from a config as from the builder methods is a separate test (#163).
  *
  * Run: node tests/unit/config.test.js (or npm test)
  */
@@ -83,6 +83,79 @@ const heatConfig = {
   assert(
     fromConfig.fields.temperature.every((value, i) => value === fromBuilders.fields.temperature[i]),
     "heat conduction: a config with a formula gives the same temperatures as the builder methods",
+  );
+}
+
+// The nonlinear general form PDE: formulas in x and u, and the newton settings, as the builder methods
+{
+  const fromConfig = new FEAScriptModel({
+    model: "generalFormPDE",
+    nonlinear: true,
+    coefficients: { A: 1, B: "0.5 * x", C: 0, D: "u * u", dDdu: "2 * u" },
+    geometry: { line: 1 },
+    meshConfig: { elementOrder: "quadratic", divisions: 10 },
+    boundaryConditions: { left: { type: "constantValue", value: 1 }, right: { type: "zeroGradient" } },
+    newton: { maxIterations: 50, tolerance: 1e-8 },
+  }).solve();
+  const built = new FEAScriptModel();
+  built.setModelConfig("generalFormPDE", {
+    nonlinear: true,
+    coefficientFunctions: {
+      A: () => 1,
+      B: (x) => 0.5 * x,
+      C: () => 0,
+      D: (x, u) => u * u,
+      dDdu: (x, u) => 2 * u,
+    },
+    maxIterations: 50,
+    tolerance: 1e-8,
+  });
+  built.setGeometry({ line: 1 });
+  built.setMeshConfig({ elementOrder: "quadratic", divisions: 10 });
+  built.addBoundaryCondition("left", { type: "constantValue", value: 1 });
+  built.addBoundaryCondition("right", { type: "zeroGradient" });
+  const fromBuilders = built.solve();
+  assert(
+    fromConfig.info.newton.iterations === fromBuilders.info.newton.iterations &&
+      fromConfig.fields.u.every((value, i) => value === fromBuilders.fields.u[i]),
+    `nonlinear general form PDE: a config gives the same u and Newton iterations as the builder methods (${fromConfig.info.newton.iterations} iterations)`,
+  );
+}
+
+// The Euler-Bernoulli beam: a number for EI, node numbers as keys and a list of conditions on one node
+{
+  const fromConfig = new FEAScriptModel({
+    model: "eulerBernoulliBeam",
+    coefficients: { EI: 2e6, q: "-1000 * x", c0: 0 },
+    geometry: { line: 4 },
+    meshConfig: { divisions: 4 },
+    boundaryConditions: {
+      1: { type: "fixed" },
+      3: { type: "spring", stiffness: 1e5 },
+      5: [
+        { type: "force", force: -500 },
+        { type: "moment", moment: 200 },
+      ],
+    },
+  }).solve();
+  const built = new FEAScriptModel();
+  built.setModelConfig("eulerBernoulliBeam", {
+    coefficientFunctions: { EI: () => 2e6, q: (x) => -1000 * x, c0: () => 0 },
+  });
+  built.setGeometry({ line: 4 });
+  built.setMeshConfig({ divisions: 4 });
+  built.addBoundaryCondition(1, { type: "fixed" });
+  built.addBoundaryCondition(3, { type: "spring", stiffness: 1e5 });
+  built.addBoundaryCondition(5, [
+    { type: "force", force: -500 },
+    { type: "moment", moment: 200 },
+  ]);
+  const fromBuilders = built.solve();
+  assert(
+    ["w", "theta"].every((field) =>
+      fromConfig.fields[field].every((value, i) => value === fromBuilders.fields[field][i]),
+    ) && fromConfig.fields.w[4] !== 0,
+    "Euler-Bernoulli beam: a config gives the same w and theta as the builder methods",
   );
 }
 
