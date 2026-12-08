@@ -11,6 +11,7 @@ and utilities.
 | `model.test.js`                  | Boundary condition input checks; solution format for every model and solver method; `FEAScriptWorker` options, start                                              |
 | `elements1D.test.js`             | Basis functions and quadrature rules of linear, quadratic and Hermite cubic line elements                                                                         |
 | `elements2D.test.js`             | Basis functions and quadrature rules of linear and quadratic quadrilaterals and triangles                                                                         |
+| `isoparametricMapping.test.js`   | 1D and 2D isoparametric mapping: element length and area integration, mapped coordinates, physical basis derivatives, and constant Jacobian                       |
 | `formula.test.js`                | Formulas as text: same values as JavaScript, precedence, functions, errors with position, no eval                                                                 |
 | `units.test.js`                  | Units as text: factors to SI, forms of a unit, Celsius and Fahrenheit offsets, dimension check per quantity, errors with position                                 |
 | `modelUnits.test.js`             | Units of a model: same results in m and mm, K, °C and °F, beam and flow units; mesh, fields and CSV headers in the user's units; refusals                         |
