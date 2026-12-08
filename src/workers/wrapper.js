@@ -51,6 +51,22 @@ class workerWrapper {
   }
 
   /**
+   * Function to set the units of the inputs and results
+   * @param {object | null} units - The units by quantity, or null to remove them
+   * @returns {boolean} Returns true if the units are set successfully
+   * @throws Will throw an error if the units are not valid
+   */
+  setUnits(units) {
+    try {
+      this.model.setUnits(units);
+      return true;
+    } catch (error) {
+      console.error("FEA Worker: Error in setUnits", error);
+      throw error;
+    }
+  }
+
+  /**
    * Function to set the whole model from one config object
    * @param {object} config - The config object, with its functions replaced by their source code
    * @returns {boolean} Returns true if the config is set successfully

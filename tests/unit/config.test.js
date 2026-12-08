@@ -21,6 +21,7 @@
  *  - setConfig replaces everything set before
  *  - Each config problem throws INVALID_INPUT with its message, all problems at once
  *  - The worker path: the config sent as FEAScriptWorker sends it (function source, structured clone)
+ *  - Units in a config: checked with the other problems, given back by toConfig
  *
  * Run: node tests/unit/config.test.js (or npm test)
  */
@@ -303,11 +304,12 @@ const configProblems = [
   ],
   [{ model: "heat", geometry: { line: 1 } }, ['Config model "heat" is not known.']],
   [
-    { model: "heatConduction", geometry: { line: 1 }, units: { length: "mm" }, foo: 1 },
-    [
-      "The config key units is reserved for physical units, which come in a later version.",
-      "Unknown config key foo.",
-    ],
+    { model: "heatConduction", geometry: { line: 1 }, units: { length: "mm", force: "N", x: "m" }, foo: 1 },
+    ["Unknown config key foo.", "Unknown quantity x.", "heatConduction has no quantity force."],
+  ],
+  [
+    { model: "generalFormPDE", geometry: { line: 1 }, units: { length: "mm" } },
+    ["generalFormPDE takes no units"],
   ],
   [
     { model: "heatConduction", formatVersion: 2, geometry: { line: 1 } },

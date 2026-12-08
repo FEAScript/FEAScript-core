@@ -16,7 +16,7 @@ import "./errorTransfer.js"; // Keeps the code of a FEAScriptError thrown in the
 
 /**
  * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverMethod, BoundaryCondition,
- *  ArrayBoundaryCondition, SolveOptions, WorkerSolveResult, ModelInfo } from "../types.js"
+ *  ArrayBoundaryCondition, SolveOptions, WorkerSolveResult, ModelInfo, ModelConfig, Units } from "../types.js"
  */
 
 const readyTimeout = 50000; // Milliseconds. A slow connection can take a while to load the worker bundle
@@ -116,6 +116,16 @@ export class FEAScriptWorker {
   async setConfig(config) {
     await this._ensureReady();
     return this.feaWorker.setConfig(serializeFunctions(config));
+  }
+
+  /**
+   * Function to set the units of the inputs and results in the worker, as FEAScriptModel.setUnits takes them
+   * @param {Units | null} units - The units by quantity, or null to remove them
+   * @returns {Promise<boolean>} Resolves when the units are set
+   */
+  async setUnits(units) {
+    await this._ensureReady();
+    return this.feaWorker.setUnits(units);
   }
 
   /**

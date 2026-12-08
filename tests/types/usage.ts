@@ -37,6 +37,7 @@ import type {
   ModelConfig,
   RunReport,
   SolveResult,
+  Units,
 } from "feascript";
 
 logSystem("basic");
@@ -203,6 +204,26 @@ const beamConfig: ModelConfig = {
   },
 };
 
+// Units: one unit for each quantity, the others in SI
+const heatUnits: Units = { length: "mm", temperature: "C", thermalConductivity: "W/(m*K)" };
+const beamUnits: Units = {
+  length: "mm",
+  force: "kN",
+  moment: "kN*m",
+  bendingStiffness: "N*mm^2",
+  angle: "deg",
+};
+const unitsConfig: ModelConfig = { ...heatConfig, units: heatUnits };
+const unitsModel = new FEAScriptModel(unitsConfig);
+unitsModel.setUnits({ length: "m", temperature: "F" });
+unitsModel.setUnits(null);
+const resultUnits: Partial<Record<keyof Units, string>> | null = unitsModel.solve().units;
+async function unitsInWorker() {
+  const worker = new FEAScriptWorker();
+  await worker.setUnits(heatUnits);
+}
+const fahrenheitConfig: ModelConfig = { ...heatConfig, units: { temperature: "F" } };
+
 const conductivity: (...values: number[]) => number = compileFormula(
   "1 + 0.1 * x",
   ["x", "y"],
@@ -241,8 +262,12 @@ const oldModelName: "heatConductionScript" = model.solve().model;
 const elementField: FieldInfo = { location: "elements", unit: null, description: "" };
 // @ts-expect-error: a config uses the model names without Script
 const oldNameConfig: ModelConfig = { model: "heatConductionScript", geometry: { line: 1 }, meshConfig: {} };
-// @ts-expect-error: units are reserved for a later version
-const unitsConfig: ModelConfig = { model: "heatConduction", mesh: solvedMesh, units: {} };
+// @ts-expect-error: units are named by quantity, not by coefficient
+const coefficientUnits: Units = { k: "W/(m*K)" };
+// @ts-expect-error: a unit is text, not a conversion factor
+const factorUnits: Units = { length: 0.001 };
+// @ts-expect-error: setUnits takes units by quantity, not one unit system
+model.setUnits("mm");
 // @ts-expect-error: a config takes condition objects, not the array form of FEAScript 0.3
 const arrayConditions: ModelConfig["boundaryConditions"] = { left: ["constantTemperature", 1] };
 // @ts-expect-error: a geometry or a mesh, not both

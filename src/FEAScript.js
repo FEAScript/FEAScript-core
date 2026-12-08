@@ -32,13 +32,14 @@ import { runFrontalSolver } from "./solvers/frontalSolver.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { FEAScriptError } from "./utilities/errors.js";
 import { compileFormula } from "./utilities/formula.js";
+import { quantityUnits, readUnits } from "./utilities/units.js";
 import { version } from "./version.js";
 import { buildResultFields } from "./visualization/solutionFields.js";
 import { basicLog, debugLog, warnLog, warnOnce } from "./utilities/logging.js";
 
 /**
  * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverOptions, SolverMethod,
- *  BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult } from "./types.js"
+ *  BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult, Units, Quantity } from "./types.js"
  */
 
 // Model names. The names of FEAScript 0.3, with the "Script" suffix, still work with a warning
@@ -122,6 +123,65 @@ const solverMethods = ["lusolve", "jacobi", "frontal", "jacobi-gpu"];
 
 // Keys of the solver options
 const solverOptionKeys = ["method", "maxIterations", "tolerance"];
+
+// The physical quantities of each model, for setUnits. The general form PDE and front propagation take no units:
+// their coefficients have no fixed physical meaning, so converting the length alone would change what they mean
+const modelQuantities = {
+  heatConduction: ["length", "temperature", "thermalConductivity", "heatTransferCoefficient", "heatSource"],
+  creepingFlow: ["length", "velocity", "viscosity", "pressure"],
+  eulerBernoulliBeam: [
+    "length",
+    "bendingStiffness",
+    "distributedLoad",
+    "foundationStiffness",
+    "force",
+    "moment",
+    "springStiffness",
+    "angle",
+  ],
+};
+
+// The quantity of each coefficient and boundary condition parameter that has one
+const coefficientQuantities = {
+  thermalConductivity: "thermalConductivity",
+  heatSource: "heatSource",
+  viscosity: "viscosity",
+  EI: "bendingStiffness",
+  q: "distributedLoad",
+  c0: "foundationStiffness",
+};
+const parameterQuantities = {
+  temperature: "temperature",
+  ambientTemperature: "temperature",
+  h: "heatTransferCoefficient",
+  u: "velocity",
+  v: "velocity",
+  deflection: "length",
+  referenceDeflection: "length",
+  rotation: "angle",
+  force: "force",
+  moment: "moment",
+  stiffness: "springStiffness",
+};
+
+/**
+ * Function to find the units that a model cannot take: any units for a model without physical units, and
+ * quantities that the model does not have
+ * @param {string} modelName - The model name
+ * @param {object} units - The units by quantity
+ * @returns {string[]} The problems found
+ */
+function findUnitProblems(modelName, units) {
+  const quantities = modelQuantities[modelName];
+  if (!quantities) {
+    return [
+      `${modelName} takes no units: its coefficients have no fixed physical meaning. Leave out the units and give the inputs in any consistent units.`,
+    ];
+  }
+  return Object.keys(units)
+    .filter((quantity) => Object.hasOwn(quantityUnits, quantity) && !quantities.includes(quantity))
+    .map((quantity) => `${modelName} has no quantity ${quantity}. Its quantities: ${quantities.join(", ")}.`);
+}
 
 /**
  * Function to record the run report of a linear solve (see solveLinearSystem)
@@ -237,6 +297,7 @@ const configKeys = [
   "boundaryConditions",
   "solver",
   "newton",
+  "units",
 ];
 const newtonOptionKeys = ["maxIterations", "tolerance"];
 
@@ -302,6 +363,8 @@ export class FEAScriptModel {
     this.meshConfigInput = null;
     this.meshFromSetMesh = false;
     this.boundaryConditionInputs = {};
+    this.units = null; // The units of setUnits, as given, or null: every number is used as given
+    this.unitConversions = null; // The factor and offset to SI of each quantity named in units
     warnLog(
       "FEAScript is provided “as is” without any warranty. The authors are not responsible for any damages or losses that may result from using the software. See the license for more details: https://github.com/FEAScript/FEAScript-core/blob/main/LICENSE",
     );
@@ -355,6 +418,107 @@ export class FEAScriptModel {
     }
 
     debugLog(`solverConfig set to ${modelConfig}`);
+  }
+
+  /**
+   * Method to set the units of the inputs and results: one unit for each physical quantity, e.g.
+   * { length: "mm", temperature: "C" }. A quantity not named stays in SI. Inputs are read in these units and
+   * results are given back in them; the solve itself runs in SI. The general form PDE and front propagation take
+   * no units, and a quantity that the model does not have is refused when the model is solved
+   * @param {Units | null} units - The units by quantity, or null to remove them (every number is then used as
+   *  given, and no unit is reported)
+   * @throws {FEAScriptError} INVALID_INPUT, listing each problem (an unknown quantity, a unit that is not valid or
+   *  has the wrong dimension)
+   */
+  setUnits(units) {
+    if (units === null) {
+      this.units = null;
+      this.unitConversions = null;
+      debugLog("units removed");
+      return;
+    }
+    this.unitConversions = readUnits(units);
+    this.units = { ...units };
+    debugLog(`units set: ${JSON.stringify(this.units)}`);
+  }
+
+  /**
+   * Method to get the unit of a quantity and its conversion to SI: the unit set, or the SI unit when the
+   * quantity is not named
+   * @param {Quantity} quantity - The quantity, e.g. "temperature"
+   * @returns {{ unit: string, factor: number, offset: number } | null} SI value = factor * value + offset, or
+   *  null when no units are set
+   * @private
+   */
+  unitOf(quantity) {
+    if (!this.unitConversions) return null;
+    return this.unitConversions[quantity] ?? { unit: quantityUnits[quantity], factor: 1, offset: 0 };
+  }
+
+  /**
+   * Method to give the inputs of a solve in SI, when units are set: a copy of the mesh with scaled coordinates,
+   * the boundary values converted, and the coefficients converted or wrapped so that a function still gets the
+   * position in the user's length unit and returns a value in the unit of its quantity. The model is not changed
+   * @param {object} meshData - The prepared mesh, in the user's length unit
+   * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
+   * @returns {{ meshData: object, boundaryConditions: object, coefficientFunctions: object | null }} The inputs
+   *  of the solve
+   * @private
+   */
+  inputsInSI(meshData, boundaryConditions) {
+    if (!this.unitConversions) {
+      return { meshData, boundaryConditions, coefficientFunctions: this.coefficientFunctions };
+    }
+    const lengthFactor = this.unitOf("length").factor;
+    const scale = (coordinates) => coordinates && coordinates.map((value) => value * lengthFactor);
+    const meshInSI = {
+      ...meshData,
+      nodesXCoordinates: scale(meshData.nodesXCoordinates),
+      nodesYCoordinates: scale(meshData.nodesYCoordinates),
+    };
+
+    const conditionInSI = ([type, ...values]) => {
+      const parameters = parametersByType[type] ?? [];
+      return [
+        type,
+        ...values.map((value, index) => {
+          const quantity = parameterQuantities[parameters[index]?.name];
+          if (!quantity || typeof value !== "number") return value;
+          const { factor, offset } = this.unitOf(quantity);
+          return factor * value + offset;
+        }),
+      ];
+    };
+    const conditionsInSI = Object.fromEntries(
+      Object.entries(boundaryConditions).map(([key, condition]) => [
+        key,
+        Array.isArray(condition[0]) ? condition.map(conditionInSI) : conditionInSI(condition),
+      ]),
+    );
+
+    const coefficientsInSI = this.coefficientFunctions
+      ? Object.fromEntries(
+          Object.entries(this.coefficientFunctions).map(([name, value]) => {
+            const quantity = coefficientQuantities[name];
+            if (!quantity) return [name, value];
+            const { factor } = this.unitOf(quantity);
+            if (typeof value === "number") return [name, factor * value];
+            if (typeof value !== "function" || (factor === 1 && lengthFactor === 1)) return [name, value];
+            // The position, the first one or two arguments, back in the user's length unit
+            return [
+              name,
+              (...position) => {
+                for (let index = 0; index < position.length && index < 2; index++) {
+                  position[index] /= lengthFactor;
+                }
+                return factor * value(...position);
+              },
+            ];
+          }),
+        )
+      : null;
+
+    return { meshData: meshInSI, boundaryConditions: conditionsInSI, coefficientFunctions: coefficientsInSI };
   }
 
   /**
@@ -611,13 +775,7 @@ export class FEAScriptModel {
     const problems = [];
     Object.keys(config)
       .filter((key) => !configKeys.includes(key))
-      .forEach((key) =>
-        problems.push(
-          key === "units"
-            ? "The config key units is reserved for physical units, which come in a later version."
-            : `Unknown config key ${key}. Config keys: ${configKeys.join(", ")}.`,
-        ),
-      );
+      .forEach((key) => problems.push(`Unknown config key ${key}. Config keys: ${configKeys.join(", ")}.`));
     if (config.formatVersion !== undefined && config.formatVersion !== 1) {
       problems.push(
         `Config formatVersion ${describeValue(config.formatVersion)} is not supported; this version reads 1.`,
@@ -702,6 +860,17 @@ export class FEAScriptModel {
         }
       });
     }
+    if (config.units !== undefined) {
+      try {
+        readUnits(config.units);
+      } catch (error) {
+        if (!(error instanceof FEAScriptError)) throw error;
+        problems.push(...error.details);
+      }
+      if (isPlainObject(config.units) && coefficientFunctionNames[modelName]) {
+        problems.push(...findUnitProblems(modelName, config.units));
+      }
+    }
     FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
     // Start from an empty model, so that nothing set before remains
@@ -722,7 +891,10 @@ export class FEAScriptModel {
       meshConfigInput: null,
       meshFromSetMesh: false,
       boundaryConditionInputs: {},
+      units: null,
+      unitConversions: null,
     });
+    if (config.units !== undefined) this.setUnits(config.units);
 
     // The domain first: the dimension decides the variables of the formulas
     if (config.mesh !== undefined) {
@@ -803,6 +975,7 @@ export class FEAScriptModel {
       config.boundaryConditions = { ...this.boundaryConditionInputs };
     }
     if (this.solverOptions) config.solver = { ...this.solverOptions };
+    if (this.units) config.units = { ...this.units };
     if (this.maxIterations !== undefined || this.tolerance !== undefined) {
       config.newton = {
         ...(this.maxIterations !== undefined && { maxIterations: this.maxIterations }),
@@ -868,6 +1041,7 @@ export class FEAScriptModel {
     }
     if (supportedModels.includes(this.solverConfig)) {
       problems.push(...this.findBoundaryConditionProblems(), ...this.findCoefficientFunctionProblems());
+      if (this.units) problems.push(...findUnitProblems(this.solverConfig, this.units));
     }
     FEAScriptError.throwIfAny("INVALID_INPUT", problems);
   }
@@ -1207,8 +1381,8 @@ export class FEAScriptModel {
 
     // Prepare the mesh
     basicLog("Preparing mesh...");
-    const meshData = prepareMesh(this);
-    const boundaryConditions = this.resolveBoundaryConditions(meshData);
+    let meshData = prepareMesh(this);
+    let boundaryConditions = this.resolveBoundaryConditions(meshData);
     this.validateBoundaries(meshData, boundaryConditions);
     if (this.solverConfig === "heatConduction") this.validateHeatConductionConditions(boundaryConditions);
     if (this.solverConfig === "eulerBernoulliBeam") this.validateBeamConditions(boundaryConditions, meshData);
@@ -1220,6 +1394,10 @@ export class FEAScriptModel {
       nodesXCoordinates: meshData.nodesXCoordinates,
       nodesYCoordinates: meshData.nodesYCoordinates,
     };
+
+    // With units set, the solve runs in SI on converted copies; the model and the result keep the user's units
+    let coefficientFunctions;
+    ({ meshData, boundaryConditions, coefficientFunctions } = this.inputsInSI(meshData, boundaryConditions));
 
     // Select and execute the appropriate solver based on solverConfig
     basicLog("Beginning solving process...");
@@ -1240,7 +1418,7 @@ export class FEAScriptModel {
           (elementArgs) =>
             assembleHeatConductionFront({
               ...elementArgs,
-              coefficientFunctions: this.coefficientFunctions,
+              coefficientFunctions: coefficientFunctions,
             }),
           meshData,
           thermalBoundaryConditions,
@@ -1251,7 +1429,7 @@ export class FEAScriptModel {
         ({ jacobianMatrix, residualVector } = assembleHeatConductionMat(
           meshData,
           boundaryConditions,
-          this.coefficientFunctions,
+          coefficientFunctions,
         ));
         const linearSystemResult = solveLinearSystem(
           this.solverMethod,
@@ -1340,7 +1518,7 @@ export class FEAScriptModel {
           (elementArgs) =>
             assembleGeneralFormPDEFront({
               ...elementArgs,
-              coefficientFunctions: this.coefficientFunctions,
+              coefficientFunctions: coefficientFunctions,
             }),
           meshData,
           genericBoundaryConditions,
@@ -1360,7 +1538,7 @@ export class FEAScriptModel {
           assembleFront: (elementArgs) =>
             assembleGeneralFormPDENonlinearFront({
               ...elementArgs,
-              coefficientFunctions: this.coefficientFunctions,
+              coefficientFunctions: coefficientFunctions,
             }),
           boundaryConditionsHandler: new GenericBoundaryConditions(
             boundaryConditions,
@@ -1377,7 +1555,7 @@ export class FEAScriptModel {
             assembleGeneralFormPDENonlinearMat(
               meshDataArg,
               boundaryConditionsArg,
-              this.coefficientFunctions,
+              coefficientFunctions,
               solutionVectorArg,
             ),
           context,
@@ -1399,7 +1577,7 @@ export class FEAScriptModel {
         ({ jacobianMatrix, residualVector } = assembleGeneralFormPDEMat(
           meshData,
           boundaryConditions,
-          this.coefficientFunctions,
+          coefficientFunctions,
         ));
 
         const linearSystemResult = solveLinearSystem(
@@ -1416,7 +1594,7 @@ export class FEAScriptModel {
       const creepingFlowResult = assembleCreepingFlowMatrix(
         meshData,
         boundaryConditions,
-        this.coefficientFunctions,
+        coefficientFunctions,
       );
       jacobianMatrix = creepingFlowResult.jacobianMatrix;
       residualVector = creepingFlowResult.residualVector;
@@ -1435,11 +1613,7 @@ export class FEAScriptModel {
       fields = extractCreepingFlowFields(solutionVector, meshData, creepingFlowResult.pressureNodeIndices);
     } else if (this.solverConfig === "eulerBernoulliBeam") {
       // Use regular linear solver methods for the 1D Euler-Bernoulli beam model
-      const beamResult = assembleEulerBernoulliBeamMat(
-        meshData,
-        boundaryConditions,
-        this.coefficientFunctions,
-      );
+      const beamResult = assembleEulerBernoulliBeamMat(meshData, boundaryConditions, coefficientFunctions);
       jacobianMatrix = beamResult.jacobianMatrix;
       residualVector = beamResult.residualVector;
 
@@ -1494,8 +1668,8 @@ export class FEAScriptModel {
     const report = { iterations: null, residual: null, newton: null }; // The run report of the linear solver
 
     basicLog("Preparing mesh...");
-    const meshData = prepareMesh(this);
-    const boundaryConditions = this.resolveBoundaryConditions(meshData);
+    let meshData = prepareMesh(this);
+    let boundaryConditions = this.resolveBoundaryConditions(meshData);
     this.validateBoundaries(meshData, boundaryConditions);
     if (this.solverConfig === "heatConduction") this.validateHeatConductionConditions(boundaryConditions);
     basicLog("Mesh preparation completed");
@@ -1503,6 +1677,10 @@ export class FEAScriptModel {
       nodesXCoordinates: meshData.nodesXCoordinates,
       nodesYCoordinates: meshData.nodesYCoordinates,
     };
+
+    // With units set, the solve runs in SI on converted copies; the model and the result keep the user's units
+    let coefficientFunctions;
+    ({ meshData, boundaryConditions, coefficientFunctions } = this.inputsInSI(meshData, boundaryConditions));
 
     basicLog("Beginning solving process...");
     console.time("totalSolvingTime");
@@ -1512,7 +1690,7 @@ export class FEAScriptModel {
       ({ jacobianMatrix, residualVector } = assembleHeatConductionMat(
         meshData,
         boundaryConditions,
-        this.coefficientFunctions,
+        coefficientFunctions,
       ));
 
       if (this.solverMethod !== "jacobi-gpu") {
@@ -1551,12 +1729,23 @@ export class FEAScriptModel {
    * @private
    */
   buildResult(solutionVector, nodesCoordinates, nodalFields, info) {
-    const { fields, fieldInfo } = buildResultFields(this.solverConfig, solutionVector, nodalFields);
+    const { fields, fieldInfo } = buildResultFields(
+      this.solverConfig,
+      solutionVector,
+      nodalFields,
+      (quantity) => this.unitOf(quantity),
+    );
+    const units = this.units
+      ? Object.fromEntries(
+          modelQuantities[this.solverConfig].map((quantity) => [quantity, this.unitOf(quantity).unit]),
+        )
+      : null;
     return {
       model: this.solverConfig,
       mesh: this.getMesh(),
       fields,
       fieldInfo,
+      units,
       info,
       solutionVector,
       nodesCoordinates,
