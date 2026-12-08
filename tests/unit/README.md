@@ -11,6 +11,7 @@ and utilities.
 | `model.test.js`                  | Boundary condition input checks; solution format for every model and solver method; `FEAScriptWorker` options, start |
 | `elements1D.test.js`             | Basis functions and quadrature rules of linear, quadratic and Hermite cubic line elements                            |
 | `elements2D.test.js`             | Basis functions and quadrature rules of linear and quadratic quadrilaterals and triangles                            |
+| `formula.test.js`                | Formulas as text: same values as JavaScript, precedence, functions, errors with position, no eval                    |
 | `plotInterpolation.test.js`      | Point location and solution interpolation of the contour plot, for all 2D element types                              |
 | `solutionEvaluation.test.js`     | evaluateSolution: exact values, NaN outside the domain and in holes, a solve, fields, input errors                   |
 | `gmshReader.test.js`             | Gmsh reader, including meshes with non-contiguous node tags (same nodes, connectivity, solution)                     |
