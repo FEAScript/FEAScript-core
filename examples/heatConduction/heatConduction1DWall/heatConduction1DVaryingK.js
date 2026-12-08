@@ -43,9 +43,9 @@ model.addBoundaryCondition("left", { type: "convection", h: 25, ambientTemperatu
 model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 20 }); // Right: fixed temperature
 
 // 4. Solve
-const { solutionVector, nodesCoordinates } = model.solve();
+const { fields, mesh } = model.solve();
 
 // 5. Print the results
-console.log(`Number of nodes: ${nodesCoordinates.nodesXCoordinates.length}`);
-console.log("Node coordinates (x):", nodesCoordinates.nodesXCoordinates);
-console.log("Temperature solution:", solutionVector);
+console.log(`Number of nodes: ${mesh.nodes.x.length}`);
+console.log("Node coordinates (x):", mesh.nodes.x);
+console.log("Temperature:", fields.temperature);

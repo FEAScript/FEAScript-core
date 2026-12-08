@@ -40,6 +40,13 @@
  *  - The interpolated contour plot is the same whichever solver method produced the solution
  *  - The LU solver returns a Float64Array also for a single unknown
  *
+ * Result shape, every model and every applicable solver method (#165):
+ *  - The model name, the mesh of the model, and the deprecated nodesCoordinates
+ *  - The named fields of the model, one Float64Array per field with one value per mesh node
+ *  - fieldInfo with the same keys: location "nodes", unit null, a description
+ *  - A model with one unknown per node returns a copy of the solution vector as its field
+ *  - The result survives structuredClone, as the worker sends it with postMessage
+ *
  * Run report (result.info), every model and every applicable solver method:
  *  - The method, converged and a non-negative solveTime are reported
  *  - Iterations: counted for "jacobi", null for the direct solvers
@@ -871,6 +878,15 @@ function assert(condition, message) {
     return { model, result: model.solve({ maxIterations: 200000, tolerance: 1e-10 }) };
   }
 
+  // The fields each model returns, in order
+  const expectedFields = {
+    heatConduction: ["temperature"],
+    generalFormPDE: ["u"],
+    frontPropagation: ["u"],
+    creepingFlow: ["velocityMagnitude", "u", "v", "p"],
+    eulerBernoulliBeam: ["w", "theta"],
+  };
+
   const largestDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
 
   for (const testCase of cases) {
@@ -887,6 +903,62 @@ function assert(condition, message) {
         solutionVector.length === testCase.degreesOfFreedom,
         `${label}: ${testCase.degreesOfFreedom} entries (got ${solutionVector.length})`,
       );
+
+      // Result shape
+      const modelName = testCase.modelConfig[0];
+      const { mesh, fields, fieldInfo } = result;
+      const totalNodes = mesh?.nodes?.x?.length;
+      assert(result.model === modelName, `${label}: result names the model (got ${result.model})`);
+      assert(mesh === model.getMesh() && totalNodes > 0, `${label}: result has the mesh of the model`);
+      assert(
+        result.nodesCoordinates?.nodesXCoordinates.length === totalNodes,
+        `${label}: result keeps the deprecated nodesCoordinates`,
+      );
+      const fieldNames = Object.keys(fields ?? {});
+      assert(
+        fieldNames.join() === expectedFields[modelName].join() &&
+          Object.keys(fieldInfo ?? {}).join() === fieldNames.join(),
+        `${label}: fields and fieldInfo are ${expectedFields[modelName].join(", ")} (got ${fieldNames.join(
+          ", ",
+        )})`,
+      );
+      assert(
+        fieldNames.every(
+          (name) =>
+            fields[name] instanceof Float64Array &&
+            fields[name].length === totalNodes &&
+            fieldInfo[name].location === "nodes" &&
+            fieldInfo[name].unit === null &&
+            typeof fieldInfo[name].description === "string" &&
+            fieldInfo[name].description.length > 0,
+        ),
+        `${label}: every field has one value per node, and its location, unit and description`,
+      );
+      // The worker sends the result with postMessage, which copies it as structuredClone does
+      let cloned = null;
+      try {
+        cloned = structuredClone(result);
+      } catch (error) {
+        cloned = null;
+      }
+      assert(
+        cloned !== null &&
+          cloned.model === modelName &&
+          cloned.mesh.nodes.x.length === totalNodes &&
+          fieldNames.every(
+            (name) =>
+              cloned.fields[name].every((value, i) => value === fields[name][i]) &&
+              cloned.fieldInfo[name].description === fieldInfo[name].description,
+          ),
+        `${label}: the result survives structuredClone, as sent by the worker`,
+      );
+      if (fieldNames.length === 1) {
+        const field = fields[fieldNames[0]];
+        assert(
+          field !== solutionVector && field.every((value, i) => value === solutionVector[i]),
+          `${label}: the field is a copy of the solution vector`,
+        );
+      }
 
       // Run report
       const { info } = result;
@@ -1188,6 +1260,17 @@ function assert(condition, message) {
   assert(
     isInvalidInput(
       plotFailure(() => plotSolution(heatModel, heatResult, "line", "plotDiv", { field: "u" })),
+      'Unknown field "u". Available fields: temperature',
+    ),
+    "a scalar model names its field, and an unknown field throws INVALID_INPUT",
+  );
+  const handBuiltResult = {
+    solutionVector: heatResult.solutionVector,
+    nodesCoordinates: heatResult.nodesCoordinates,
+  };
+  assert(
+    isInvalidInput(
+      plotFailure(() => plotSolution(heatModel, handBuiltResult, "line", "plotDiv", { field: "u" })),
       "has no named fields",
     ),
     "a field requested from a result without named fields throws INVALID_INPUT",

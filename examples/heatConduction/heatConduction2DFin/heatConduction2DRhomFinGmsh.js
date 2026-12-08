@@ -40,12 +40,12 @@ async function main() {
   model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 200 }); // Right
 
   // 4. Solve
-  const { solutionVector, nodesCoordinates } = model.solve();
+  const { fields } = model.solve();
 
   // 5. Print the results
-  console.log(`Number of nodes in mesh: ${nodesCoordinates.nodesXCoordinates.length}`);
-  console.log("Node coordinates:", nodesCoordinates);
-  console.log("Solution vector:", solutionVector);
+  console.log(`Number of nodes in mesh: ${mesh.nodes.x.length}`);
+  console.log("Node coordinates:", mesh.nodes);
+  console.log("Temperature:", fields.temperature);
 }
 
 // Run the main function

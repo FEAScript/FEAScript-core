@@ -175,7 +175,7 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
       model.addBoundaryCondition("top", { type: "conditionType" /* , parameters */ }); // Example boundary condition
 
       // Solve the problem
-      const { solutionVector, nodesCoordinates } = model.solve();
+      const { fields, mesh } = model.solve(); // Named fields (e.g. fields.temperature) and the mesh
     });
   </script>
   <!-- ...rest of body region... -->

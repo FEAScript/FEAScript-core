@@ -75,7 +75,7 @@ const result = model.solve();
 {
   const { header, rows, endsWithLineFeed } = parse(resultToCsv(result));
   const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
-  assert(header === "node,x,y,solution", `2D result header is node,x,y,solution (got ${header})`);
+  assert(header === "node,x,y,temperature", `2D result header is node,x,y,temperature (got ${header})`);
   assert(rows.length === nodesXCoordinates.length, "one row per node");
   assert(endsWithLineFeed, "the text ends with a line feed");
   assert(
@@ -84,9 +84,9 @@ const result = model.solve();
         row[0] === i &&
         row[1] === nodesXCoordinates[i] &&
         row[2] === nodesYCoordinates[i] &&
-        row[3] === result.solutionVector[i],
+        row[3] === result.fields.temperature[i],
     ),
-    "every row reads back to the node number, coordinates and solution of the result, exactly",
+    "every row reads back to the node number, coordinates and temperature of the result, exactly",
   );
   const temperatures = rows.map((row) => row[3]);
   assert(
@@ -105,7 +105,7 @@ const result = model.solve();
   line.setSolverMethod("lusolve");
   const lineResult = line.solve();
   const { header, rows } = parse(resultToCsv(lineResult));
-  assert(header === "node,x,solution", `1D result has no y column (got ${header})`);
+  assert(header === "node,x,temperature", `1D result has no y column (got ${header})`);
   assert(rows.length === 5 && rows.every((row) => row.length === 3), "a 1D mesh of 4 divisions has 5 rows");
   assert(
     rows.every((row) => Math.abs(row[2] - row[1]) < 1e-9),
@@ -147,13 +147,22 @@ assert(
 );
 
 {
+  // A result built by hand, without named fields, exports its solution vector as "solution"
+  const handBuilt = { solutionVector: [5, 6], nodesCoordinates: { nodesXCoordinates: [0, 1] } };
+  assert(
+    resultToCsv(handBuilt) === "node,x,solution\n0,0,5\n1,1,6\n",
+    "a result without named fields exports its solution vector as the solution column",
+  );
+}
+
+{
   const directory = mkdtempSync(join(tmpdir(), "feascript-csv-"));
   try {
     const file = join(directory, "result.csv");
     writeFileSync(file, resultToCsv(result));
     const { header, rows } = parse(readFileSync(file, "utf8"));
     assert(
-      header === "node,x,y,solution" && rows.length === result.solutionVector.length,
+      header === "node,x,y,temperature" && rows.length === result.solutionVector.length,
       "the CSV written to a file reads back with the header and one row per node",
     );
   } finally {

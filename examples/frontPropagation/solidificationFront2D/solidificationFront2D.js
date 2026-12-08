@@ -27,9 +27,9 @@ model.addBoundaryCondition("top", { type: "zeroGradient" }); // Top
 model.addBoundaryCondition("right", { type: "constantValue", value: 0 }); // Right
 
 // 4. Solve
-const { solutionVector, nodesCoordinates } = model.solve();
+const { fields, mesh } = model.solve();
 
 // 5. Print the results
-console.log(`Number of nodes in mesh: ${nodesCoordinates.nodesXCoordinates.length}`);
-console.log("Node coordinates:", nodesCoordinates);
-console.log("Solution vector:", solutionVector);
+console.log(`Number of nodes in mesh: ${mesh.nodes.x.length}`);
+console.log("Node coordinates:", mesh.nodes);
+console.log("Solution u:", fields.u);

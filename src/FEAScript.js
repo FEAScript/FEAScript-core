@@ -31,6 +31,7 @@ import {
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { FEAScriptError } from "./utilities/errors.js";
+import { buildResultFields } from "./visualization/solutionFields.js";
 import { basicLog, debugLog, warnLog, warnOnce } from "./utilities/logging.js";
 
 /**
@@ -867,10 +868,11 @@ export class FEAScriptModel {
   /**
    * Method to solve the finite element problem synchronously
    * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
-   * @returns {SolveResult} An object containing the solution vector (Float64Array, the same for every solver method) and mesh information.
-   *  Models with more than one unknown per node (creeping flow, Euler-Bernoulli beam) also return `fields`, an object of
-   *  named nodal fields (one value per mesh node) that can be plotted directly, e.g. `plotSolution(model, result, "contour", id, { field: "u" })`.
-   *  Every result has `info`, the run report: `{ method, converged, iterations, residual, newton, solveTime }`, where
+   * @returns {SolveResult} The result, the same shape for every model and solver method: the `model` name, the
+   *  `mesh`, the named `fields` (one Float64Array per field, one value per mesh node, e.g. `fields.temperature`) with
+   *  their `fieldInfo`, the run report `info`, and `solutionVector`, the raw unknowns in solver order.
+   *  `nodesCoordinates` is deprecated (use `mesh.nodes`). The run report is
+   *  `{ method, converged, iterations, residual, newton, solveTime }`, where
    *  `iterations` are those of the linear solver (null for the direct solvers), `residual` is ‖R − J u‖₂ / ‖R‖₂ of
    *  the linear system (null for the frontal solver and for nonlinear models), `newton` is `{ iterations, increment }` for nonlinear
    *  models (null otherwise), and `solveTime` is the time of the whole solve in milliseconds
@@ -1158,9 +1160,7 @@ export class FEAScriptModel {
       ...report,
       solveTime: performance.now() - startTime,
     };
-    return fields
-      ? { solutionVector, nodesCoordinates, fields, info }
-      : { solutionVector, nodesCoordinates, info };
+    return this.buildResult(solutionVector, nodesCoordinates, fields, info);
   }
 
   /**
@@ -1169,8 +1169,7 @@ export class FEAScriptModel {
    *  or null, a temporary one is created for this solve and terminated afterwards. A provided engine is not
    *  terminated, so the caller remains responsible for it
    * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
-   * @returns {Promise<SolveResult>} A promise that resolves to an object containing the solution vector (Float64Array), the
-   *  coordinates of the mesh nodes, and the run report `info` (as for solve)
+   * @returns {Promise<SolveResult>} A promise that resolves to the result, in the same shape as for solve()
    */
   async solveAsync(computeEngine, options = {}) {
     const startTime = performance.now();
@@ -1231,6 +1230,29 @@ export class FEAScriptModel {
       ...report,
       solveTime: performance.now() - startTime,
     };
-    return { solutionVector, nodesCoordinates, info };
+    return this.buildResult(solutionVector, nodesCoordinates, null, info);
+  }
+
+  /**
+   * Method to build the result of a solve, the same shape for every model and solver method
+   * @param {Float64Array} solutionVector - The solution vector
+   * @param {object} nodesCoordinates - The coordinates of the mesh nodes (deprecated in the result)
+   * @param {object | null} nodalFields - The nodal fields split from the solution vector, for models with more
+   *  than one unknown per node, or null
+   * @param {RunReport} info - The run report
+   * @returns {SolveResult} The result
+   * @private
+   */
+  buildResult(solutionVector, nodesCoordinates, nodalFields, info) {
+    const { fields, fieldInfo } = buildResultFields(this.solverConfig, solutionVector, nodalFields);
+    return {
+      model: this.solverConfig,
+      mesh: this.getMesh(),
+      fields,
+      fieldInfo,
+      info,
+      solutionVector,
+      nodesCoordinates,
+    };
   }
 }
