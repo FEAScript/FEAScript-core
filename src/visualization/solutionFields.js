@@ -19,6 +19,43 @@ const defaultFields = {
   eulerBernoulliBeamScript: "w",
 };
 
+// The fields of each model and what they hold, in the order they are returned. Every field has one value per
+// mesh node; units come with the physical units of the inputs (#156)
+const modelFields = {
+  heatConduction: { temperature: "temperature" },
+  generalFormPDE: { u: "solution u" },
+  frontPropagation: { u: "solution u" },
+  creepingFlow: {
+    velocityMagnitude: "velocity magnitude",
+    u: "x-velocity",
+    v: "y-velocity",
+    p: "pressure (solved at the corner nodes, averaged at the other nodes)",
+  },
+  eulerBernoulliBeam: { w: "deflection", theta: "rotation (dw/dx)" },
+};
+
+/**
+ * Function to build the named fields of a solve result and their descriptions
+ * @param {string} modelName - The model name, without the "Script" suffix
+ * @param {Float64Array} solutionVector - The solution vector
+ * @param {object | null} nodalFields - The nodal fields already split from the solution vector, for models with
+ *  more than one unknown per node, or null for models with one unknown per node
+ * @returns {object} An object containing:
+ *  - fields: One Float64Array per field, each with one value per mesh node
+ *  - fieldInfo: The location, unit and description of each field
+ */
+export function buildResultFields(modelName, solutionVector, nodalFields) {
+  const descriptions = modelFields[modelName];
+  const fields = {};
+  const fieldInfo = {};
+  for (const [name, description] of Object.entries(descriptions)) {
+    // A model with one unknown per node gets a copy of the solution vector, so that changing one leaves the other
+    fields[name] = nodalFields ? nodalFields[name] : Float64Array.from(solutionVector);
+    fieldInfo[name] = { location: "nodes", unit: null, description };
+  }
+  return { fields, fieldInfo };
+}
+
 /**
  * Function to select the nodal values to plot from a solve result
  * @param {object} model - Object containing model properties

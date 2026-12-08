@@ -20,6 +20,15 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `model.getMesh()` return it, and `setMesh` takes it, also built by hand or loaded from JSON, after checking it
   (`INVALID_INPUT` listing every problem, `UNSUPPORTED_MESH` for a 3D mesh or more than one element block). The
   local node orders and side numbers of each element type are documented. `y` and `z` leave room for 3D
+- One result shape for every model and solver method ([#165](https://github.com/FEAScript/FEAScript-core/issues/165)):
+  `solve()`, `solveAsync()` and `FEAScriptWorker.solve()` return the `model` name, the `mesh` in the common
+  format, and named `fields` for every model, one `Float64Array` per field with one value per mesh node:
+  `temperature` for heat conduction, `u` for the general form PDE and front propagation, as before `u`, `v`, `p`
+  and `velocityMagnitude` for creeping flow and `w` and `theta` for the beam. `fieldInfo` gives the location,
+  unit (null until units are added) and meaning of each field. The creeping flow pressure is solved at the
+  corner nodes and averaged at the others, as before, and `fieldInfo.p` says so. `solutionVector` stays: the raw
+  unknowns, in solver order. The CSV export names the column of a heat conduction result `temperature` and
+  that of the other scalar models `u`, instead of `solution`
 - Node and element sets from Gmsh: each `Physical Point` group becomes a node set and each `Physical Surface` group
   an element set, keyed by name
 
@@ -66,6 +75,8 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `boundaryElements`, `meshDimension`, `elementOrder` and `elementShape`. Every mesh still has them; use `nodes`,
   `elementBlocks` and `boundaries`. Removed in 0.7.0 at the earliest, together with the properties of 0.4 of
   `importGmshMesh`
+- `result.nodesCoordinates`: use `result.mesh.nodes`. It stays in every result, without a warning, so that
+  results sent from a worker keep it. Removed in 0.7.0 at the earliest
 
 ## [0.4.3] - 2026-12-02
 
