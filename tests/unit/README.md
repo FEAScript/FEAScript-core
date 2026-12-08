@@ -12,6 +12,7 @@ and utilities.
 | `elements1D.test.js`             | Basis functions and quadrature rules of linear, quadratic and Hermite cubic line elements                                                                         |
 | `elements2D.test.js`             | Basis functions and quadrature rules of linear and quadratic quadrilaterals and triangles                                                                         |
 | `formula.test.js`                | Formulas as text: same values as JavaScript, precedence, functions, errors with position, no eval                                                                 |
+| `units.test.js`                  | Units as text: factors to SI, forms of a unit, Celsius and Fahrenheit offsets, dimension check per quantity, errors with position                                 |
 | `plotInterpolation.test.js`      | Point location and solution interpolation of the contour plot, for all 2D element types                                                                           |
 | `solutionEvaluation.test.js`     | evaluateSolution: exact values, NaN outside the domain and in holes, a solve, fields, input errors                                                                |
 | `gmshReader.test.js`             | Gmsh reader, including meshes with non-contiguous node tags (same nodes, connectivity, solution)                                                                  |
