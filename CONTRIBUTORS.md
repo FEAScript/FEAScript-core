@@ -6,6 +6,7 @@
 - [Edoardo R](https://github.com/Ed6003)
 - [Enea Cortese](https://github.com/breachato)
 - [Felipe Ferrari](https://github.com/ferrari212)
+- [Kiran Sinha](https://github.com/KiranSinha872)
 - [Nikos Chamakos](https://www.npmjs.com/~nikoscham)
 - [Manit Roy](https://github.com/manit2004)
 - [Muhammad Haris](https://github.com/headlessNode)
