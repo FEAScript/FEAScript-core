@@ -35,10 +35,10 @@ model.addBoundaryCondition("3", [
 ]); // Spring support + point load
 
 // 4. Solve
-const { nodesCoordinates, fields } = model.solve();
+const { mesh, fields } = model.solve();
 
 // 5. Print the results
-const { nodesXCoordinates } = nodesCoordinates;
+const { x: nodesXCoordinates } = mesh.nodes;
 console.log("\nNode |    x (m) | Deflection w (m) | Rotation theta (rad)");
 console.log("-----|----------|-------------------|----------------------");
 for (let nodeIndex = 0; nodeIndex < nodesXCoordinates.length; nodeIndex++) {

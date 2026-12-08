@@ -24,7 +24,7 @@ const defaultFields = {
 const modelFields = {
   heatConduction: { temperature: "temperature" },
   generalFormPDE: { u: "solution u" },
-  frontPropagation: { u: "solution u" },
+  frontPropagation: { u: "arrival time of the front" },
   creepingFlow: {
     velocityMagnitude: "velocity magnitude",
     u: "x-velocity",

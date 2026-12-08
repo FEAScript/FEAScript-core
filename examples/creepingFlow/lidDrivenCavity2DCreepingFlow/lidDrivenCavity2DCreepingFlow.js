@@ -32,11 +32,11 @@ model.addBoundaryCondition("top", { type: "constantVelocity", u: 1, v: 0 }); // 
 model.addBoundaryCondition("right", { type: "constantVelocity", u: 0, v: 0 }); // Right
 
 // 4. Solve
-const { nodesCoordinates, fields } = model.solve();
+const { mesh, fields } = model.solve();
 
 // 5. Print the results (one value per mesh node for each field)
-console.log(`Number of nodes in mesh: ${nodesCoordinates.nodesXCoordinates.length}`);
-console.log("Node coordinates:", nodesCoordinates);
+console.log(`Number of nodes in mesh: ${mesh.nodes.x.length}`);
+console.log("Node coordinates:", mesh.nodes);
 console.log("x-velocity u:", fields.u);
 console.log("y-velocity v:", fields.v);
 console.log("Pressure p:", fields.p);
