@@ -20,6 +20,8 @@
  *  - Cantilever beam under a tip point load vs. the classical closed-form
  *    solution (w_tip = P*L^3/(3EI), theta_tip = P*L^2/(2EI))
  *
+ *  - Uniform load on simply supported and cantilever beams: nodal deflections and rotations
+ *
  * Run: node tests/verification/analytical/eulerBernoulliBeam1DCantilever/analytical.test.js (or npm test)
  */
 
@@ -120,6 +122,9 @@ assert(
   `Tip rotation matches closed form (got ${flatSolution[3]}, expected ${thetaExact})`,
 );
 
+basicLog("");
+basicLog("[3] Uniform distributed load, simply supported and cantilever");
+
 // The model defines positive q and w in the same direction.
 const q = -250;
 const distributedMesh = prepareMesh({
@@ -144,8 +149,18 @@ for (const { label, supports, deflection, rotation } of [
   const system = assembleEulerBernoulliBeamMat(distributedMesh, supports, { EI: () => EI, q: () => q });
   const { solutionVector } = solveLinearSystem("lusolve", system.jacobianMatrix, system.residualVector);
   distributedMesh.nodesXCoordinates.forEach((x, node) => {
-    assert(Math.abs(solutionVector[2 * node] - deflection(x)) < tolerance, `${label}: deflection at x=${x}`);
-    assert(Math.abs(solutionVector[2 * node + 1] - rotation(x)) < tolerance, `${label}: rotation at x=${x}`);
+    const w = solutionVector[2 * node];
+    const theta = solutionVector[2 * node + 1];
+    const expectedW = deflection(x);
+    const expectedTheta = rotation(x);
+    assert(
+      Math.abs(w - expectedW) < tolerance,
+      `${label}: deflection at x=${x} (got ${w}, expected ${expectedW})`,
+    );
+    assert(
+      Math.abs(theta - expectedTheta) < tolerance,
+      `${label}: rotation at x=${x} (got ${theta}, expected ${expectedTheta})`,
+    );
   });
 }
 
