@@ -20,6 +20,15 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `model.getMesh()` return it, and `setMesh` takes it, also built by hand or loaded from JSON, after checking it
   (`INVALID_INPUT` listing every problem, `UNSUPPORTED_MESH` for a 3D mesh or more than one element block). The
   local node orders and side numbers of each element type are documented. `y` and `z` leave room for 3D
+- A whole model as one config object ([#163](https://github.com/FEAScript/FEAScript-core/issues/163)):
+  `new FEAScriptModel(config)` or `model.setConfig(config)`, and `model.toConfig()` to get it back, also in
+  `FEAScriptWorker.setConfig(config)`. The object holds the `model`, its `coefficients`, a `geometry` with its
+  `meshConfig` or a `mesh`, the `boundaryConditions`, the `solver` and, for nonlinear models, `newton`, with a
+  `formatVersion`. Coefficients and the triangle mesh size can be formulas as text, such as `"1 + 0.1 * x"` or
+  `"if(x < 2, 10, 1)"`, so a whole model can be saved as JSON. Formulas are parsed by FEAScript and never run as
+  JavaScript, so they also work under a strict Content Security Policy and in the lite build; a formula that is
+  not valid throws `INVALID_INPUT` naming the position. `toConfig({ json: true })` refuses coefficients given as
+  JavaScript functions, which JSON cannot hold. The builder methods work as before
 - One result shape for every model and solver method ([#165](https://github.com/FEAScript/FEAScript-core/issues/165)):
   `solve()`, `solveAsync()` and `FEAScriptWorker.solve()` return the `model` name, the `mesh` in the common
   format, and named `fields` for every model, one `Float64Array` per field with one value per mesh node:

@@ -202,6 +202,10 @@ const beamConfig: ModelConfig = {
   },
 };
 
+const configModel = new FEAScriptModel(heatConfig);
+configModel.setConfig(beamConfig);
+const savedConfig: ModelConfig = configModel.toConfig({ json: true });
+
 // Errors
 try {
   model.solve();
@@ -229,9 +233,9 @@ const oldModelName: "heatConductionScript" = model.solve().model;
 // @ts-expect-error: a field location is "nodes" in this version
 const elementField: FieldInfo = { location: "elements", unit: null, description: "" };
 // @ts-expect-error: a config uses the model names without Script
-const oldNameConfig: ModelConfig = { model: "heatConductionScript", geometry: { line: 1 } };
+const oldNameConfig: ModelConfig = { model: "heatConductionScript", geometry: { line: 1 }, meshConfig: {} };
 // @ts-expect-error: units are reserved for a later version
-const unitsConfig: ModelConfig = { model: "heatConduction", geometry: { line: 1 }, units: { length: "mm" } };
+const unitsConfig: ModelConfig = { model: "heatConduction", mesh: solvedMesh, units: {} };
 // @ts-expect-error: a config takes condition objects, not the array form of FEAScript 0.3
 const arrayConditions: ModelConfig["boundaryConditions"] = { left: ["constantTemperature", 1] };
 // @ts-expect-error: a geometry or a mesh, not both

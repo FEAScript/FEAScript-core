@@ -30,11 +30,13 @@ export { FEAScriptWorker } from "./workers/worker.js";
 // Types of the public API, for TypeScript and editors (types.js has no runtime code)
 export * from "./types.js";
 
+import { version } from "./version.js";
+
 /** The version of FEAScript, as in its npm package (e.g. "0.4.0") */
-export const version = "0.4.3";
+export { version };
 
 /**
  * The version of FEAScript, as text
  * @deprecated Use `version`; printVersion will be removed in a future version
  */
-export const printVersion = "0.4.3";
+export const printVersion = version;

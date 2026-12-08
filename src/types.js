@@ -252,7 +252,7 @@
  * domain is a geometry with its mesh settings, or a mesh. Unknown keys are refused; `units` is reserved for the
  * physical units of a later version
  * @typedef {ModelConfigBase & (
- *  | { geometry: Geometry, meshConfig?: ConfigMeshConfig, mesh?: never }
+ *  | { geometry: Geometry, meshConfig: ConfigMeshConfig, mesh?: never }
  *  | { mesh: MeshInput, geometry?: never, meshConfig?: never }
  * )} ModelConfig
  */

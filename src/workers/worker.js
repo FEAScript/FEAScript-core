@@ -107,6 +107,18 @@ export class FEAScriptWorker {
   }
 
   /**
+   * Function to set the whole model in the worker from one config object, as FEAScriptModel.setConfig takes it.
+   * A coefficient given as a function is sent as its source code, so it must be self-contained (no outer
+   * variables); formulas as text have no such limit
+   * @param {ModelConfig} config - The config object
+   * @returns {Promise<boolean>} Resolves when the config is set
+   */
+  async setConfig(config) {
+    await this._ensureReady();
+    return this.feaWorker.setConfig(serializeFunctions(config));
+  }
+
+  /**
    * Function to set the geometry in the worker
    * @param {Geometry} geometry - The geometry, as in FEAScriptModel.setGeometry
    * @returns {Promise<boolean>} Resolves when the geometry is set

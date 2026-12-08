@@ -31,6 +31,8 @@ import {
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { FEAScriptError } from "./utilities/errors.js";
+import { compileFormula } from "./utilities/formula.js";
+import { version } from "./version.js";
 import { buildResultFields } from "./visualization/solutionFields.js";
 import { basicLog, debugLog, warnLog, warnOnce } from "./utilities/logging.js";
 
@@ -222,6 +224,57 @@ function conditionObjectToArray(condition, place) {
   return [type, ...values];
 }
 
+// The keys of a config object (setConfig), and the keys of its Newton-Raphson settings
+const configKeys = [
+  "formatVersion",
+  "coreVersion",
+  "model",
+  "coefficients",
+  "nonlinear",
+  "geometry",
+  "meshConfig",
+  "mesh",
+  "boundaryConditions",
+  "solver",
+  "newton",
+];
+const newtonOptionKeys = ["maxIterations", "tolerance"];
+
+/**
+ * Function to convert a boundary condition in the internal array form back to the object form
+ * @param {array} condition - The condition in the array form [type, ...values]
+ * @returns {object} The condition object { type, ...parameters }
+ */
+function arrayConditionToObject(condition) {
+  const [type, ...values] = condition;
+  const conditionObject = { type };
+  (parametersByType[type] ?? []).forEach(({ name }, valueIndex) => {
+    if (values[valueIndex] !== undefined) conditionObject[name] = values[valueIndex];
+  });
+  return conditionObject;
+}
+
+/**
+ * Function to give the boundary condition of a boundary in the object form of a config, from its internal form
+ * @param {array} condition - The condition as stored: [type, ...values], or a list of them (beam nodes)
+ * @param {string} modelName - The model name
+ * @returns {object | object[]} A condition object, or a list of them for a beam node with several conditions
+ */
+function conditionInputAsObject(condition, modelName) {
+  const conditions = Array.isArray(condition[0]) ? condition : [condition];
+  const objects = conditions.map(arrayConditionToObject);
+  return objects.length === 1 ? objects[0] : objects;
+}
+
+/**
+ * Function to tell whether a value is a plain object (not an array, null or a class instance)
+ * @param {*} value - The value
+ * @returns {boolean} Whether it is a plain object
+ */
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
+}
+
 /**
  * Class to implement finite element analysis in JavaScript
  * @param {string} solverConfig - Parameter specifying the type of solver
@@ -230,7 +283,10 @@ function conditionObjectToArray(condition, place) {
  * @returns {object} An object containifng the solution vector and mesh information
  */
 export class FEAScriptModel {
-  constructor() {
+  /**
+   * @param {ModelConfig} [config] - Optional: the whole model as one config object, as setConfig takes it
+   */
+  constructor(config) {
     this.solverConfig = null;
     this.geometry = null; // The normalized geometry of setGeometry
     this.meshConfig = null; // The mesh configuration of setMeshConfig
@@ -239,10 +295,18 @@ export class FEAScriptModel {
     this.solverMethod = "lusolve"; // Default solver method
     this.solverOptions = null; // The solver options of setModelConfig
     this.coefficientFunctions = null; // Add storage for coefficient functions
+    // The inputs as given, for toConfig: the coefficients of setConfig (numbers, formulas or functions), the
+    // geometry and mesh settings before they are normalized, and the boundary conditions as objects
+    this.coefficientInputs = null;
+    this.geometryInput = null;
+    this.meshConfigInput = null;
+    this.meshFromSetMesh = false;
+    this.boundaryConditionInputs = {};
     warnLog(
       "FEAScript is provided “as is” without any warranty. The authors are not responsible for any damages or losses that may result from using the software. See the license for more details: https://github.com/FEAScript/FEAScript-core/blob/main/LICENSE",
     );
     basicLog("FEAScriptModel instance created");
+    if (config !== undefined) this.setConfig(config);
   }
 
   /**
@@ -272,6 +336,7 @@ export class FEAScriptModel {
     // Store coefficient functions if provided
     if (options?.coefficientFunctions !== undefined) {
       this.coefficientFunctions = options.coefficientFunctions;
+      this.coefficientInputs = null;
       debugLog("coefficientFunctions set");
     }
     // Flag to solve the PDE with the Newton-Raphson method instead of a direct linear solve
@@ -301,7 +366,9 @@ export class FEAScriptModel {
    */
   setGeometry(geometry) {
     this.geometry = readGeometry(geometry);
+    this.geometryInput = geometry;
     this.mesh = null;
+    this.meshFromSetMesh = false;
     debugLog(`geometry set: ${this.geometry.kind}, boundaries ${this.geometry.boundaryNames.join(", ")}`);
   }
 
@@ -339,7 +406,9 @@ export class FEAScriptModel {
       }
     }
     this.meshConfig = readMeshConfig(meshConfig);
+    this.meshConfigInput = meshConfig ?? {};
     this.mesh = null;
+    this.meshFromSetMesh = false;
     debugLog(`meshConfig set: ${JSON.stringify(this.meshConfig)}`);
   }
 
@@ -350,6 +419,7 @@ export class FEAScriptModel {
    */
   setMesh(mesh) {
     this.mesh = readMesh(mesh);
+    this.meshFromSetMesh = true;
     basicLog(
       `Mesh set: ${this.mesh.nodesXCoordinates.length} nodes, ${this.mesh.nodalNumbering.length} ${
         this.mesh.elementOrder
@@ -515,9 +585,246 @@ export class FEAScriptModel {
     }
 
     this.boundaryConditions[boundaryKey] = condition;
+    this.boundaryConditionInputs[boundaryKey] = conditionInputAsObject(condition, this.solverConfig);
     debugLog(
       `boundaryConditions added for boundary: ${boundaryKey}, condition: ${JSON.stringify(condition)}`,
     );
+  }
+
+  /**
+   * Method to set the whole model from one config object, replacing everything set before: the model and its
+   * coefficients, the geometry with its mesh settings or a mesh, the boundary conditions and the solver.
+   * Coefficients and the triangle mesh size may be numbers, formulas as text (e.g. "1 + 0.1 * x") or functions
+   * @param {ModelConfig} config - The config object
+   * @throws {FEAScriptError} INVALID_INPUT, listing each problem (unknown keys, a missing model or domain, unknown
+   *  coefficients, formulas that are not valid, ...)
+   */
+  setConfig(config) {
+    if (!isPlainObject(config)) {
+      throw new FEAScriptError(
+        "INVALID_INPUT",
+        `The config must be an object, e.g. { model: "heatConduction", geometry: { line: 1 } }; got ${describeValue(
+          config,
+        )}.`,
+      );
+    }
+    const problems = [];
+    Object.keys(config)
+      .filter((key) => !configKeys.includes(key))
+      .forEach((key) =>
+        problems.push(
+          key === "units"
+            ? "The config key units is reserved for physical units, which come in a later version."
+            : `Unknown config key ${key}. Config keys: ${configKeys.join(", ")}.`,
+        ),
+      );
+    if (config.formatVersion !== undefined && config.formatVersion !== 1) {
+      problems.push(
+        `Config formatVersion ${describeValue(config.formatVersion)} is not supported; this version reads 1.`,
+      );
+    }
+    const modelName = config.model;
+    if (Object.prototype.hasOwnProperty.call(deprecatedModelNames, modelName)) {
+      problems.push(
+        `Config model "${modelName}" is a name of FEAScript 0.3; use "${deprecatedModelNames[modelName]}".`,
+      );
+    } else if (!Object.prototype.hasOwnProperty.call(coefficientFunctionNames, modelName)) {
+      problems.push(
+        `Config model ${describeValue(modelName)} is not known. Models: ${Object.keys(
+          coefficientFunctionNames,
+        ).join(", ")}.`,
+      );
+    }
+    if (config.geometry === undefined && config.mesh === undefined) {
+      problems.push("The config needs a domain: a geometry (with meshConfig), or a mesh.");
+    }
+    if (config.mesh !== undefined && (config.geometry !== undefined || config.meshConfig !== undefined)) {
+      problems.push(
+        "The config has a mesh and a geometry or meshConfig; give one domain: a geometry, or a mesh.",
+      );
+    }
+    if (config.nonlinear !== undefined && typeof config.nonlinear !== "boolean") {
+      problems.push(`Config nonlinear must be true or false; got ${describeValue(config.nonlinear)}.`);
+    }
+    const coefficients = config.coefficients ?? {};
+    if (!isPlainObject(coefficients)) {
+      problems.push(
+        `Config coefficients must be an object of coefficients by name; got ${describeValue(coefficients)}.`,
+      );
+    } else if (coefficientFunctionNames[modelName]) {
+      const { required, optional, nonlinear = [], functions = [] } = coefficientFunctionNames[modelName];
+      const names = [...required, ...optional, ...nonlinear, ...functions];
+      Object.entries(coefficients).forEach(([name, value]) => {
+        if (!names.includes(name)) {
+          problems.push(
+            `Unknown coefficient ${name} for ${modelName}. ${
+              names.length ? `Coefficients: ${names.join(", ")}.` : "This model has no coefficients."
+            }`,
+          );
+        } else if (!["number", "string", "function"].includes(typeof value)) {
+          problems.push(
+            `Coefficient ${name} must be a number, a formula as text or a function; got ${describeValue(
+              value,
+            )}.`,
+          );
+        }
+      });
+    }
+    if (config.newton !== undefined) {
+      if (!isPlainObject(config.newton)) {
+        problems.push(
+          `Config newton must be an object, e.g. { maxIterations: 50 }; got ${describeValue(config.newton)}.`,
+        );
+      } else {
+        Object.keys(config.newton)
+          .filter((key) => !newtonOptionKeys.includes(key))
+          .forEach((key) =>
+            problems.push(`Unknown newton option ${key}. Newton options: ${newtonOptionKeys.join(", ")}.`),
+          );
+      }
+    }
+    const boundaryConditions = config.boundaryConditions ?? {};
+    if (!isPlainObject(boundaryConditions)) {
+      problems.push(
+        `Config boundaryConditions must be an object of conditions by boundary name; got ${describeValue(
+          boundaryConditions,
+        )}.`,
+      );
+    } else {
+      Object.entries(boundaryConditions).forEach(([boundaryKey, condition]) => {
+        const conditions = Array.isArray(condition) ? condition : [condition];
+        if (conditions.length === 0 || !conditions.every(isPlainObject)) {
+          problems.push(
+            `Boundary condition for boundary ${boundaryKey} must be an object with its type and parameters (or a list of them for a beam node), e.g. { type: "constantValue", value: 0 }; got ${describeValue(
+              condition,
+            )}.`,
+          );
+        }
+      });
+    }
+    FEAScriptError.throwIfAny("INVALID_INPUT", problems);
+
+    // Start from an empty model, so that nothing set before remains
+    Object.assign(this, {
+      solverConfig: null,
+      geometry: null,
+      meshConfig: null,
+      mesh: null,
+      boundaryConditions: {},
+      solverMethod: "lusolve",
+      solverOptions: null,
+      coefficientFunctions: null,
+      nonlinear: undefined,
+      maxIterations: undefined,
+      tolerance: undefined,
+      coefficientInputs: null,
+      geometryInput: null,
+      meshConfigInput: null,
+      meshFromSetMesh: false,
+      boundaryConditionInputs: {},
+    });
+
+    // The domain first: the dimension decides the variables of the formulas
+    if (config.mesh !== undefined) {
+      this.setMesh(config.mesh);
+    } else {
+      this.setGeometry(config.geometry);
+      const meshConfig = config.meshConfig ?? {};
+      const size =
+        typeof meshConfig.size === "string"
+          ? compileFormula(meshConfig.size, ["x", "y"], "mesh size")
+          : meshConfig.size;
+      this.setMeshConfig(size === meshConfig.size ? meshConfig : { ...meshConfig, size });
+      this.meshConfigInput = meshConfig;
+    }
+    const variables = this.getMeshDimension() === "1D" ? ["x"] : ["x", "y"];
+
+    // Coefficients: formulas compiled, and numbers made functions where the model needs functions
+    const { required, nonlinear = [], functions = [] } = coefficientFunctionNames[modelName];
+    const needsFunction = [...required, ...nonlinear, ...functions];
+    const coefficientFunctions = Object.fromEntries(
+      Object.entries(coefficients).map(([name, value]) => {
+        if (typeof value === "string") {
+          const formulaVariables =
+            config.nonlinear && nonlinear.concat("D").includes(name) ? ["x", "u"] : variables;
+          return [name, compileFormula(value, formulaVariables, `coefficient ${name}`)];
+        }
+        if (typeof value === "number" && needsFunction.includes(name)) return [name, () => value];
+        return [name, value];
+      }),
+    );
+    this.setModelConfig(modelName, {
+      coefficientFunctions,
+      ...(config.nonlinear !== undefined && { nonlinear: config.nonlinear }),
+      ...(config.solver !== undefined && { solver: config.solver }),
+      ...(config.newton?.maxIterations !== undefined && { maxIterations: config.newton.maxIterations }),
+      ...(config.newton?.tolerance !== undefined && { tolerance: config.newton.tolerance }),
+    });
+    this.coefficientInputs = { ...coefficients };
+
+    Object.entries(boundaryConditions).forEach(([boundaryKey, condition]) =>
+      this.addBoundaryCondition(boundaryKey, condition),
+    );
+    debugLog(`config set: ${modelName}`);
+  }
+
+  /**
+   * Method to get the whole model as one config object, as setConfig takes it. Coefficients come back as they
+   * were given: numbers, formulas as text, or functions
+   * @param {ToConfigOptions} [options] - `json: true` to throw instead of returning a function, which
+   *  JSON.stringify would drop
+   * @returns {ModelConfig} The config object
+   * @throws {FEAScriptError} INVALID_INPUT when no model is set, or with `json: true` for each coefficient or mesh
+   *  size that is a function
+   */
+  toConfig(options = {}) {
+    if (!this.solverConfig) {
+      throw new FEAScriptError(
+        "INVALID_INPUT",
+        "The model has no model name yet; call setModelConfig() or setConfig().",
+      );
+    }
+    const config = { formatVersion: 1, coreVersion: version, model: this.solverConfig };
+
+    const coefficients = this.coefficientInputs ?? this.coefficientFunctions;
+    if (coefficients && Object.keys(coefficients).length) config.coefficients = { ...coefficients };
+    if (this.nonlinear !== undefined) config.nonlinear = this.nonlinear;
+
+    if (this.meshFromSetMesh || !this.geometryInput) {
+      if (this.mesh) config.mesh = this.mesh;
+    } else {
+      config.geometry = this.geometryInput;
+      if (this.meshConfigInput && Object.keys(this.meshConfigInput).length) {
+        config.meshConfig = { ...this.meshConfigInput };
+      }
+    }
+
+    if (Object.keys(this.boundaryConditionInputs).length) {
+      config.boundaryConditions = { ...this.boundaryConditionInputs };
+    }
+    if (this.solverOptions) config.solver = { ...this.solverOptions };
+    if (this.maxIterations !== undefined || this.tolerance !== undefined) {
+      config.newton = {
+        ...(this.maxIterations !== undefined && { maxIterations: this.maxIterations }),
+        ...(this.tolerance !== undefined && { tolerance: this.tolerance }),
+      };
+    }
+
+    if (options.json) {
+      const problems = Object.entries(config.coefficients ?? {})
+        .filter(([, value]) => typeof value === "function")
+        .map(
+          ([name]) =>
+            `Coefficient ${name} is a function, which JSON cannot hold; give it as a formula, e.g. "1 + 0.1 * x".`,
+        );
+      if (typeof config.meshConfig?.size === "function") {
+        problems.push(
+          'The mesh size is a function, which JSON cannot hold; give it as a formula, e.g. "0.05 + 0.1 * x".',
+        );
+      }
+      FEAScriptError.throwIfAny("INVALID_INPUT", problems);
+    }
+    return config;
   }
 
   /**
