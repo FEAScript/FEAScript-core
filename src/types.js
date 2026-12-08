@@ -203,6 +203,46 @@
  * @typedef {[string, ...number[]]} ArrayBoundaryCondition
  */
 
+// ─── Units ────────────────────────────────────────────────────────
+
+/**
+ * A unit as text, e.g. "mm", "kN", "W/(m*K)", "N*m^2" or "C". Units take SI prefixes (k, M, m, u, ...), multiply
+ * with *, divide with /, take powers with ^ and group with parentheses. Temperatures are K, C (also degC, °C)
+ * and F (also degF, °F); there are no electrical quantities, so C is never coulomb and F never farad
+ * @typedef {string} Unit
+ */
+
+/**
+ * The units of a model, for setUnits() and the `units` key of a config: one unit for each physical quantity,
+ * checked against the dimension of that quantity. A quantity not named stays in SI, the default given here.
+ * Inputs are read in these units and results are given back in them; the solve itself runs in SI. Only the
+ * quantities of the selected model may be named, and the general form PDE and front propagation, whose
+ * coefficients have no fixed physical meaning, take no units
+ * @typedef {object} Units
+ * @property {Unit} [length] - Coordinates, the geometry, the mesh size, the beam deflection and `w` (default "m")
+ * @property {Unit} [temperature] - Boundary temperatures and the result `temperature` (default "K"). A temperature
+ *  in C or F converts with its offset; inside another unit, e.g. "W/(m*C)", C and F are temperature differences
+ * @property {Unit} [thermalConductivity] - Thermal conductivity (default "W/(m*K)")
+ * @property {Unit} [heatTransferCoefficient] - The `h` of a convection condition (default "W/(m^2*K)")
+ * @property {Unit} [heatSource] - Volumetric heat source (default "W/m^3")
+ * @property {Unit} [velocity] - Boundary velocities and the results `u`, `v` and `velocityMagnitude` of creeping
+ *  flow (default "m/s")
+ * @property {Unit} [viscosity] - Dynamic viscosity (default "Pa*s")
+ * @property {Unit} [pressure] - The creeping flow pressure `p` (default "Pa")
+ * @property {Unit} [bendingStiffness] - The beam's `EI` (default "N*m^2")
+ * @property {Unit} [distributedLoad] - The beam's `q` (default "N/m")
+ * @property {Unit} [foundationStiffness] - The beam's `c0` (default "N/m^2")
+ * @property {Unit} [force] - Nodal forces (default "N")
+ * @property {Unit} [moment] - Nodal moments (default "N*m")
+ * @property {Unit} [springStiffness] - The `stiffness` of a spring condition (default "N/m")
+ * @property {Unit} [angle] - The beam's `rotation` condition and the result `theta` (default "rad")
+ */
+
+/**
+ * The name of a physical quantity of Units, e.g. "thermalConductivity"
+ * @typedef {keyof Units} Quantity
+ */
+
 // ─── Config object ────────────────────────────────────────────────
 
 /**
@@ -245,12 +285,13 @@
  *  conditions by boundary name (for the Euler-Bernoulli beam, by 1-based node number, one condition or a list)
  * @property {SolverOptions} [solver] - The linear solver
  * @property {NewtonOptions} [newton] - The Newton-Raphson method, for the nonlinear models
+ * @property {Units} [units] - The units of the inputs and results, as setUnits() takes them; without it, every
+ *  number is used as given and no unit is reported
  */
 
 /**
  * A whole model as one object, for new FEAScriptModel(config) and setConfig(), and returned by toConfig(). The
- * domain is a geometry with its mesh settings, or a mesh. Unknown keys are refused; `units` is reserved for the
- * physical units of a later version
+ * domain is a geometry with its mesh settings, or a mesh. Unknown keys are refused
  * @typedef {ModelConfigBase & (
  *  | { geometry: Geometry, meshConfig: ConfigMeshConfig, mesh?: never }
  *  | { mesh: MeshInput, geometry?: never, meshConfig?: never }
@@ -296,7 +337,8 @@
  * What a field of a result holds, `result.fieldInfo[name]`
  * @typedef {object} FieldInfo
  * @property {FieldLocation} location - Where the values live
- * @property {string | null} unit - The unit of the values; null until physical units are added (#156)
+ * @property {string | null} unit - The unit of the values, as set with setUnits() or the SI default of the
+ *  quantity, e.g. "C" or "m/s"; null when the model has no units set
  * @property {string} description - The meaning of the field in plain words, e.g. "x-velocity", for labels.
  *  Mentions values that are interpolated rather than solved, such as the creeping flow pressure at the
  *  midside nodes
