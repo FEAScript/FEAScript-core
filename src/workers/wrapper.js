@@ -51,6 +51,22 @@ class workerWrapper {
   }
 
   /**
+   * Function to set the whole model from one config object
+   * @param {object} config - The config object, with its functions replaced by their source code
+   * @returns {boolean} Returns true if the config is set successfully
+   * @throws Will throw an error if the config is not valid
+   */
+  setConfig(config) {
+    try {
+      this.model.setConfig(deserializeFunctions(config));
+      return true;
+    } catch (error) {
+      console.error("FEA Worker: Error in setConfig", error);
+      throw error;
+    }
+  }
+
+  /**
    * Function to set the mesh configuration in the FEAScriptModel
    * @param {object} meshConfig - The mesh configuration to set
    * @returns {boolean} Returns true if the configuration is set successfully

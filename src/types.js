@@ -203,6 +203,67 @@
  * @typedef {[string, ...number[]]} ArrayBoundaryCondition
  */
 
+// ─── Config object ────────────────────────────────────────────────
+
+/**
+ * A formula as text, e.g. "1 + 0.1 * x" or "if(x < 2, 10, 1)". It may use + - * / ^, the comparisons < > <= >=,
+ * if(condition, a, b), the functions sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, exp, log, sqrt, abs,
+ * floor, ceil, pow, min and max, the constants pi and e, and the variables x and y (and u where the model allows
+ * it). It is parsed by FEAScript, never run as JavaScript
+ * @typedef {string} Formula
+ */
+
+/**
+ * A coefficient in a config object: a constant, a formula, or a JavaScript function. Only constants and
+ * formulas can be saved as JSON
+ * @typedef {number | Formula | ((...values: number[]) => number)} ConfigCoefficient
+ */
+
+/**
+ * The mesh settings of a config object: those of setMeshConfig, without the deprecated settings of FEAScript 0.3
+ * @typedef {Pick<MeshConfig, "elements" | "elementOrder" | "divisions" | "minAngle" | "maxNodes"> & {
+ *  size?: number | Formula | ((x: number, y: number) => number),
+ * }} ConfigMeshConfig
+ */
+
+/**
+ * The settings of the Newton-Raphson method, for the nonlinear models
+ * @typedef {object} NewtonOptions
+ * @property {number} [maxIterations] - Iteration limit
+ * @property {number} [tolerance] - Tolerance on the norm of the increment
+ */
+
+/**
+ * The parts of a config object common to every model
+ * @typedef {object} ModelConfigBase
+ * @property {1} [formatVersion] - The version of the config format (1); toConfig() always writes it
+ * @property {string} [coreVersion] - The FEAScript version that wrote the config, for information only
+ * @property {Exclude<ModelName, `${string}Script`>} model - The model
+ * @property {Record<string, ConfigCoefficient>} [coefficients] - The coefficients of the model, by name
+ * @property {boolean} [nonlinear] - Solve the general form PDE with the Newton-Raphson method (default false)
+ * @property {Record<string, BoundaryCondition | BoundaryCondition[]>} [boundaryConditions] - The boundary
+ *  conditions by boundary name (for the Euler-Bernoulli beam, by 1-based node number, one condition or a list)
+ * @property {SolverOptions} [solver] - The linear solver
+ * @property {NewtonOptions} [newton] - The Newton-Raphson method, for the nonlinear models
+ */
+
+/**
+ * A whole model as one object, for new FEAScriptModel(config) and setConfig(), and returned by toConfig(). The
+ * domain is a geometry with its mesh settings, or a mesh. Unknown keys are refused; `units` is reserved for the
+ * physical units of a later version
+ * @typedef {ModelConfigBase & (
+ *  | { geometry: Geometry, meshConfig: ConfigMeshConfig, mesh?: never }
+ *  | { mesh: MeshInput, geometry?: never, meshConfig?: never }
+ * )} ModelConfig
+ */
+
+/**
+ * The options of toConfig()
+ * @typedef {object} ToConfigOptions
+ * @property {boolean} [json] - Throw INVALID_INPUT, naming each coefficient or mesh size that is a JavaScript
+ *  function, instead of returning it: JSON.stringify would drop it without a word (default false)
+ */
+
 // ─── Results ──────────────────────────────────────────────────────
 
 /**
