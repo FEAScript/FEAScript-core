@@ -227,14 +227,39 @@
  */
 
 /**
- * The result of solve() and solveAsync()
+ * Where the values of a field live. Every field of this version has one value per mesh node
+ * @typedef {"nodes"} FieldLocation
+ */
+
+/**
+ * What a field of a result holds, `result.fieldInfo[name]`
+ * @typedef {object} FieldInfo
+ * @property {FieldLocation} location - Where the values live
+ * @property {string | null} unit - The unit of the values; null until physical units are added (#156)
+ * @property {string} description - The meaning of the field in plain words, e.g. "x-velocity", for labels.
+ *  Mentions values that are interpolated rather than solved, such as the creeping flow pressure at the
+ *  midside nodes
+ */
+
+/**
+ * The coordinates of the mesh nodes, as returned by FEAScript 0.4
+ * @typedef {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates?: ArrayLike<number> }} NodesCoordinates
+ */
+
+/**
+ * The result of solve() and solveAsync(), the same shape for every model and solver method
  * @typedef {object} SolveResult
- * @property {Float64Array} solutionVector - The computed unknowns, in the order of the mesh nodes
- * @property {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates?: ArrayLike<number> }} nodesCoordinates -
- *  The coordinates of the mesh nodes
- * @property {Record<string, Float64Array>} [fields] - Named fields, one value per node, for models with more
- *  than one unknown per node (creeping flow: velocityMagnitude, u, v, p; Euler-Bernoulli beam: w, theta)
+ * @property {Exclude<ModelName, `${string}Script`>} model - The model that was solved
+ * @property {Mesh} mesh - The mesh that was solved on, in the common mesh structure (as getMesh() returns it)
+ * @property {Record<string, Float64Array>} fields - The named fields, one value per mesh node, for every model:
+ *  heat conduction `temperature`; general form PDE and front propagation `u`; creeping flow `u`, `v`, `p` and
+ *  `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`
+ * @property {Record<string, FieldInfo>} fieldInfo - What each field holds, with the same keys as `fields`
  * @property {RunReport} info - The run report
+ * @property {Float64Array} solutionVector - The raw unknowns of the linear system, in solver order: one value
+ *  per node for heat conduction, the general form PDE and front propagation; `[u, v, p]` with `p` at the corner
+ *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam. Use `fields` for values per node
+ * @property {NodesCoordinates} nodesCoordinates - Deprecated: use `mesh.nodes`. Kept until 0.7.0 at the earliest
  */
 
 /**

@@ -28,7 +28,7 @@ import {
   logSystem,
   version,
 } from "feascript";
-import type { BoundaryCondition, Geometry, RunReport, SolveResult } from "feascript";
+import type { BoundaryCondition, FieldInfo, Geometry, Mesh, RunReport, SolveResult } from "feascript";
 
 logSystem("basic");
 const versionText: string = version;
@@ -47,7 +47,17 @@ model.addBoundaryCondition("left", { type: "symmetry" });
 
 const result: SolveResult = model.solve({ tolerance: 1e-8 });
 const solution: Float64Array = result.solutionVector;
-const x: ArrayLike<number> = result.nodesCoordinates.nodesXCoordinates;
+const temperature: Float64Array = result.fields.temperature;
+const temperatureInfo: FieldInfo = result.fieldInfo.temperature;
+const temperatureUnit: string | null = temperatureInfo.unit;
+const solvedMesh: Mesh = result.mesh;
+const solvedModel:
+  | "heatConduction"
+  | "generalFormPDE"
+  | "frontPropagation"
+  | "creepingFlow"
+  | "eulerBernoulliBeam" = result.model;
+const x: ArrayLike<number> = result.nodesCoordinates.nodesXCoordinates; // Deprecated, still typed
 const info: RunReport = result.info;
 const iterations: number | null = info.iterations;
 const residual: number | null = info.residual;
@@ -171,6 +181,10 @@ model.setMeshConfig({ elements: "hexahedra" });
 model.setGeometry({ rectangle: [1, 2, 3] });
 // @ts-expect-error: the result has no "solution" property
 model.solve().solution;
+// @ts-expect-error: the model of a result has no Script suffix
+const oldModelName: "heatConductionScript" = model.solve().model;
+// @ts-expect-error: a field location is "nodes" in this version
+const elementField: FieldInfo = { location: "elements", unit: null, description: "" };
 // @ts-expect-error: iterations may be null (direct solvers)
 const alwaysNumber: number = model.solve().info.iterations;
 // @ts-expect-error: unknown error code
