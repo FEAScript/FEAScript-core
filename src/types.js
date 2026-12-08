@@ -358,10 +358,14 @@
  *  heat conduction `temperature`; general form PDE and front propagation `u`; creeping flow `u`, `v`, `p` and
  *  `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`
  * @property {Record<string, FieldInfo>} fieldInfo - What each field holds, with the same keys as `fields`
+ * @property {Partial<Record<Quantity, string>> | null} units - With units set, the unit of every quantity of the
+ *  model: the unit set, or the SI unit. The fields, the mesh and the coordinates are in these units. Null
+ *  without units
  * @property {RunReport} info - The run report
  * @property {Float64Array} solutionVector - The raw unknowns of the linear system, in solver order: one value
  *  per node for heat conduction, the general form PDE and front propagation; `[u, v, p]` with `p` at the corner
- *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam. Use `fields` for values per node
+ *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam. With units set, they are in SI, as solved.
+ *  Use `fields` for values per node
  * @property {NodesCoordinates} nodesCoordinates - Deprecated: use `mesh.nodes`. Kept until 0.7.0 at the earliest
  */
 
@@ -390,8 +394,11 @@
 /**
  * A result to plot: the result of solve(), solveAsync() or FEAScriptWorker.solve(), or an object with its
  * solution vector and node coordinates
- * @typedef {Pick<SolveResult, "solutionVector" | "nodesCoordinates"> & { fields?: Record<string, Float64Array> }}
- *  PlotResult
+ * @typedef {Pick<SolveResult, "solutionVector" | "nodesCoordinates"> & {
+ *  fields?: Record<string, Float64Array>,
+ *  fieldInfo?: Record<string, FieldInfo>,
+ *  units?: SolveResult["units"],
+ * }} PlotResult
  */
 
 /**

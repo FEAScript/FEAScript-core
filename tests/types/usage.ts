@@ -214,6 +214,14 @@ const beamUnits: Units = {
   angle: "deg",
 };
 const unitsConfig: ModelConfig = { ...heatConfig, units: heatUnits };
+const unitsModel = new FEAScriptModel(unitsConfig);
+unitsModel.setUnits({ length: "m", temperature: "F" });
+unitsModel.setUnits(null);
+const resultUnits: Partial<Record<keyof Units, string>> | null = unitsModel.solve().units;
+async function unitsInWorker() {
+  const worker = new FEAScriptWorker();
+  await worker.setUnits(heatUnits);
+}
 const fahrenheitConfig: ModelConfig = { ...heatConfig, units: { temperature: "F" } };
 
 const conductivity: (...values: number[]) => number = compileFormula(
@@ -258,6 +266,8 @@ const oldNameConfig: ModelConfig = { model: "heatConductionScript", geometry: { 
 const coefficientUnits: Units = { k: "W/(m*K)" };
 // @ts-expect-error: a unit is text, not a conversion factor
 const factorUnits: Units = { length: 0.001 };
+// @ts-expect-error: setUnits takes units by quantity, not one unit system
+model.setUnits("mm");
 // @ts-expect-error: a config takes condition objects, not the array form of FEAScript 0.3
 const arrayConditions: ModelConfig["boundaryConditions"] = { left: ["constantTemperature", 1] };
 // @ts-expect-error: a geometry or a mesh, not both

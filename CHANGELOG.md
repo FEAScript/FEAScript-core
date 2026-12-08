@@ -20,6 +20,14 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `model.getMesh()` return it, and `setMesh` takes it, also built by hand or loaded from JSON, after checking it
   (`INVALID_INPUT` listing every problem, `UNSUPPORTED_MESH` for a 3D mesh or more than one element block). The
   local node orders and side numbers of each element type are documented. `y` and `z` leave room for 3D
+- Physical units with a dimension check ([#156](https://github.com/FEAScript/FEAScript-core/issues/156)):
+  `model.setUnits({ length: "mm", temperature: "C" })`, also as the `units` key of a config and in
+  `FEAScriptWorker.setUnits`. Each physical quantity of a model takes its own unit, such as `"W/(m*K)"`,
+  `"kN*m"` or `"psi"`, checked against the dimension of the quantity before anything is solved; a quantity not
+  named stays in SI. Inputs are read in these units, the solve runs in SI, and the fields and the mesh of the
+  result come back in them, with `fieldInfo.unit` and `result.units` giving the units, and the units in the
+  plot titles and CSV headers. Temperatures in °C and °F convert with their offset. Without `setUnits` every
+  number is used as before and no unit is reported. The general form PDE and front propagation take no units
 - A whole model as one config object ([#163](https://github.com/FEAScript/FEAScript-core/issues/163)):
   `new FEAScriptModel(config)` or `model.setConfig(config)`, and `model.toConfig()` to get it back, also in
   `FEAScriptWorker.setConfig(config)`. The object holds the `model`, its `coefficients`, a `geometry` with its

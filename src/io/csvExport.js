@@ -26,8 +26,9 @@ function csvCell(text) {
  *   FEAScriptWorker.solve()
  * @returns {string} The CSV text, to write to a file in Node.js with
  *   `fs.writeFileSync(path, resultToCsv(result))`. The header row is `node`, `x`, `y` (2D meshes only),
- *   then one column per named field, or `solution` for a result without named fields. Rows end with a line
- *   feed, nodes are numbered from 0
+ *   then one column per named field, or `solution` for a result without named fields. With units set, each
+ *   header gives its unit, e.g. `x [mm]` and `temperature [C]`. Rows end with a line feed, nodes are numbered
+ *   from 0
  */
 export function resultToCsv(result) {
   const coordinates = result?.nodesCoordinates;
@@ -46,10 +47,15 @@ export function resultToCsv(result) {
     );
   }
 
-  const columns = [["x", x]];
-  if (hasY) columns.push(["y", y]);
+  // With units, each header gives its unit, e.g. "x [mm]" and "temperature [C]"
+  const withUnit = (name, unit) => (unit ? `${name} [${unit}]` : name);
+  const lengthUnit = result.units?.length;
+  const columns = [[withUnit("x", lengthUnit), x]];
+  if (hasY) columns.push([withUnit("y", lengthUnit), y]);
   if (result.fields) {
-    for (const [name, values] of Object.entries(result.fields)) columns.push([name, values]);
+    for (const [name, values] of Object.entries(result.fields)) {
+      columns.push([withUnit(name, result.fieldInfo?.[name]?.unit), values]);
+    }
   } else {
     columns.push(["solution", result.solutionVector]);
   }

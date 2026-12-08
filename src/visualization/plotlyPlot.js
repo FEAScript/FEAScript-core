@@ -12,6 +12,7 @@ import { getModelMeshDimension } from "../mesh/meshUtils.js";
 import { selectSolutionField } from "./solutionFields.js";
 import { createSolutionLocator } from "./solutionEvaluation.js";
 import { FEAScriptError } from "../utilities/errors.js";
+import { parseUnit } from "../utilities/units.js";
 
 /** @import { PlotModel, PlotResult } from "../types.js" */
 /**
@@ -57,15 +58,34 @@ function fittedPlotSize(lengthX, lengthY, { l, r, t, b }, box) {
 }
 
 /**
+ * Function to write a label with its unit, e.g. "temperature [C]", or the name alone when there is no unit
+ * @param {string} name - The name, e.g. "x" or "temperature"
+ * @param {string | null | undefined} unit - The unit, e.g. "mm"
+ * @returns {string} The label
+ */
+function withUnit(name, unit) {
+  return unit ? `${name} [${unit}]` : name;
+}
+
+/**
  * Function to draw a 2D contour plot that fills the width of its container, with one scale for x and y
  * @param {string} plotDivId - The id of the div where the plot will be rendered
  * @param {object} contourData - The Plotly contour trace
  * @param {string} title - The title of the plot
  * @param {number[]} xCoordinates - The x-coordinates of the points
  * @param {number[]} yCoordinates - The y-coordinates of the points
- * @param {string} colorbarTitle - The name of the plotted field
+ * @param {string} colorbarTitle - The name of the plotted field, with its unit
+ * @param {string | null} [lengthUnit] - The unit of the coordinates, for the axis titles
  */
-function drawContourPlot(plotDivId, contourData, title, xCoordinates, yCoordinates, colorbarTitle) {
+function drawContourPlot(
+  plotDivId,
+  contourData,
+  title,
+  xCoordinates,
+  yCoordinates,
+  colorbarTitle,
+  lengthUnit,
+) {
   const minX = Math.min(...xCoordinates);
   const maxX = Math.max(...xCoordinates);
   const minY = Math.min(...yCoordinates);
@@ -75,8 +95,8 @@ function drawContourPlot(plotDivId, contourData, title, xCoordinates, yCoordinat
   const layout = {
     title,
     ...fittedPlotSize(maxX - minX, maxY - minY, contourMargin, box),
-    xaxis: { title: "x", range: [minX, maxX] },
-    yaxis: { title: "y", range: [minY, maxY], scaleanchor: "x", scaleratio: 1 },
+    xaxis: { title: withUnit("x", lengthUnit), range: [minX, maxX] },
+    yaxis: { title: withUnit("y", lengthUnit), range: [minY, maxY], scaleanchor: "x", scaleratio: 1 },
     margin: contourMargin,
     hovermode: "closest",
   };
@@ -108,7 +128,8 @@ export function plotSolution(model, result, plotType, plotDivId, options = {}) {
   console.time("plottingTime");
   const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
   const { values: solutionVector, fieldName } = selectSolutionField(model, result, options.field);
-  const solutionLabel = fieldName ?? "Solution";
+  const solutionLabel = withUnit(fieldName ?? "Solution", fieldName && result.fieldInfo?.[fieldName]?.unit);
+  const lengthUnit = result.units?.length ?? null;
   const solverConfig = model.solverConfig;
   const meshDimension = getModelMeshDimension(model);
 
@@ -128,7 +149,7 @@ export function plotSolution(model, result, plotType, plotDivId, options = {}) {
       title: `line plot - ${solverConfig}`,
       width: availablePlotWidth(plotDivId),
       height: linePlotHeight,
-      xaxis: { title: "x" },
+      xaxis: { title: withUnit("x", lengthUnit) },
       yaxis: { title: solutionLabel },
       margin: { l: 50, r: 50, t: 50, b: 50 },
     };
@@ -162,6 +183,7 @@ export function plotSolution(model, result, plotType, plotDivId, options = {}) {
       nodesXCoordinates,
       nodesYCoordinates,
       solutionLabel,
+      lengthUnit,
     );
     console.timeEnd("plottingTime");
   } else {
@@ -194,7 +216,9 @@ export function plotInterpolatedSolution(model, result, plotType, plotDivId, opt
     const visNodeYCoordinates = [];
     const lengthX = Math.max(...nodesXCoordinates) - Math.min(...nodesXCoordinates);
     const lengthY = Math.max(...nodesYCoordinates) - Math.min(...nodesYCoordinates);
-    const visPoinsPerUnit = 50; // Number of nodes per one length unit of the visualization grid
+    // Nodes of the visualization grid per metre, so that a model in mm gets the same grid as in m
+    const lengthUnit = result.units?.length ?? null;
+    const visPoinsPerUnit = 50 * (lengthUnit ? parseUnit(lengthUnit).factor : 1); // Per length unit of the coordinates
     const visNodesX = Math.round(lengthX * visPoinsPerUnit); // Number of nodes along the x-axis of the visualization grid
     const visNodesY = Math.round(lengthY * visPoinsPerUnit); // Number of nodes along the y-axis of the visualization grid
     const deltavisX = lengthX / (visNodesX - 1);
@@ -251,7 +275,8 @@ export function plotInterpolatedSolution(model, result, plotType, plotDivId, opt
       `${plotType} plot (interpolated) - ${model.solverConfig}`,
       visNodeXCoordinates,
       visNodeYCoordinates,
-      fieldName ?? "Solution",
+      withUnit(fieldName ?? "Solution", fieldName && result.fieldInfo?.[fieldName]?.unit),
+      lengthUnit,
     );
     console.timeEnd("plottingTime");
   } else {
