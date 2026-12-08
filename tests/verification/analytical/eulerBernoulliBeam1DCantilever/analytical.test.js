@@ -120,6 +120,35 @@ assert(
   `Tip rotation matches closed form (got ${flatSolution[3]}, expected ${thetaExact})`,
 );
 
+// The model defines positive q and w in the same direction.
+const q = -250;
+const distributedMesh = prepareMesh({
+  getMesh: () => generateLineMesh(L, { elementOrder: "linear", divisions: 4 }),
+});
+const lastNode = distributedMesh.totalNodesX;
+
+for (const { label, supports, deflection, rotation } of [
+  {
+    label: "Simply supported",
+    supports: { 1: [["pinned"]], [lastNode]: [["pinned"]] },
+    deflection: (x) => (q * x * (L ** 3 - 2 * L * x ** 2 + x ** 3)) / (24 * EI),
+    rotation: (x) => (q * (L ** 3 - 6 * L * x ** 2 + 4 * x ** 3)) / (24 * EI),
+  },
+  {
+    label: "Cantilever",
+    supports: { 1: [["fixed"]] },
+    deflection: (x) => (q * x ** 2 * (6 * L ** 2 - 4 * L * x + x ** 2)) / (24 * EI),
+    rotation: (x) => (q * x * (3 * L ** 2 - 3 * L * x + x ** 2)) / (6 * EI),
+  },
+]) {
+  const system = assembleEulerBernoulliBeamMat(distributedMesh, supports, { EI: () => EI, q: () => q });
+  const { solutionVector } = solveLinearSystem("lusolve", system.jacobianMatrix, system.residualVector);
+  distributedMesh.nodesXCoordinates.forEach((x, node) => {
+    assert(Math.abs(solutionVector[2 * node] - deflection(x)) < tolerance, `${label}: deflection at x=${x}`);
+    assert(Math.abs(solutionVector[2 * node + 1] - rotation(x)) < tolerance, `${label}: rotation at x=${x}`);
+  });
+}
+
 basicLog("");
 if (failed > 0) {
   errorLog(`${passed} passed, ${failed} failed.`);
