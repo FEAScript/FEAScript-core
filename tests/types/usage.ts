@@ -14,6 +14,7 @@
  */
 
 import {
+  compileFormula,
   FEAScriptModel,
   FEAScriptWorker,
   FEAScriptError,
@@ -202,6 +203,12 @@ const beamConfig: ModelConfig = {
   },
 };
 
+const conductivity: (...values: number[]) => number = compileFormula(
+  "1 + 0.1 * x",
+  ["x", "y"],
+  "conductivity",
+);
+const conductivityAt: number = conductivity(0.5, 0.2);
 const configModel = new FEAScriptModel(heatConfig);
 configModel.setConfig(beamConfig);
 const savedConfig: ModelConfig = configModel.toConfig({ json: true });

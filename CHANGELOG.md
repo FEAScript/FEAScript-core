@@ -27,8 +27,9 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `formatVersion`. Coefficients and the triangle mesh size can be formulas as text, such as `"1 + 0.1 * x"` or
   `"if(x < 2, 10, 1)"`, so a whole model can be saved as JSON. Formulas are parsed by FEAScript and never run as
   JavaScript, so they also work under a strict Content Security Policy and in the lite build; a formula that is
-  not valid throws `INVALID_INPUT` naming the position. `toConfig({ json: true })` refuses coefficients given as
-  JavaScript functions, which JSON cannot hold. The builder methods work as before
+  not valid throws `INVALID_INPUT` naming the position. The parser is exported as `compileFormula(text,
+  variables)`, which returns a function of the variables. `toConfig({ json: true })` refuses coefficients given
+  as JavaScript functions, which JSON cannot hold. The builder methods work as before
 - One result shape for every model and solver method ([#165](https://github.com/FEAScript/FEAScript-core/issues/165)):
   `solve()`, `solveAsync()` and `FEAScriptWorker.solve()` return the `model` name, the `mesh` in the common
   format, and named `fields` for every model, one `Float64Array` per field with one value per mesh node:

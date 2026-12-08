@@ -80,7 +80,7 @@ function tokenize(text, fail) {
  * @param {string[]} variables - The names of the variables, in the order of the arguments of the returned
  *  function, e.g. ["x", "y"]
  * @param {string} [label] - What the formula is for, e.g. "coefficient thermalConductivity", for the messages
- * @returns {function} A function of the variables that returns a number
+ * @returns {(...values: number[]) => number} A function of the variables, in their order, that returns a number
  * @throws {FEAScriptError} INVALID_INPUT for a formula that is not valid, naming the position in the text
  */
 export function compileFormula(text, variables, label = "formula") {

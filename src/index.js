@@ -13,6 +13,7 @@ export { resultToCsv, downloadResultCsv } from "./io/csvExport.js";
 export { generateTriangleMesh } from "./mesh/triangleMesh.js";
 export { generateQuadrilateralMesh } from "./mesh/structuredMesh.js";
 export { FEAScriptError } from "./utilities/errors.js";
+export { compileFormula } from "./utilities/formula.js";
 export { logSystem } from "./utilities/logging.js";
 export { plotSolution, plotInterpolatedSolution } from "./visualization/plotlyPlot.js";
 export { evaluateSolution } from "./visualization/solutionEvaluation.js";
