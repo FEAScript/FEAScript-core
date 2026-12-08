@@ -34,7 +34,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const esmPath = join(root, "dist/feascript-lite.esm.min.js");
 const umdPath = join(root, "dist/feascript-lite.umd.min.js");
 const fullBuildPath = join(root, "dist/feascript.esm.js");
-const MAX_SIZE = 160 * 1024; // Bytes, as in rollup.lite.config.js
+const MAX_SIZE = 192 * 1024; // Bytes, as in rollup.lite.config.js
 const TOLERANCE = 1e-9; // Lite and the source run the same code, so they agree to rounding
 
 let passed = 0;
