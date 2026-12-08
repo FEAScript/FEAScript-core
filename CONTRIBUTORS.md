@@ -9,6 +9,7 @@
 - [Kiran Sinha](https://github.com/KiranSinha872)
 - [Nikos Chamakos](https://www.npmjs.com/~nikoscham)
 - [Manit Roy](https://github.com/manit2004)
+- [Mehmet Ali Kaner](https://github.com/mehmetalikaner)
 - [Muhammad Haris](https://github.com/headlessNode)
 - [Omar Elshamy](https://github.com/omarelshamy25x)
 - [Priyank Bansal](https://github.com/Stu-ops)
