@@ -21,7 +21,7 @@ import { FEAScriptError } from "./errors.js";
 //   atom    = symbol | "1" | "(" product ")"
 //
 // After a "/", a further "*", "/" or space at the same level is refused, as the SI Brochure asks (BIPM, 9th ed.,
-// 2019, section 5.4.6): "W/m K" could mean W/(m*K) or (W/m)*K, which differ by a factor of K^2. Write W/(m*K).
+// 2019, chapter 5): "W/m K" could mean W/(m*K) or (W/m)*K, which differ by a factor of K^2. Write W/(m*K).
 
 // The base dimensions, in the order of the exponents: length, mass, time, temperature and plane angle. SI counts
 // the angle as dimensionless; a dimension of its own lets the check refuse a length given for an angle
@@ -222,7 +222,8 @@ export function parseUnit(text, label = "unit") {
       let sign;
       if (token?.kind === "*" || token?.kind === "·") sign = 1;
       else if (token?.kind === "/") sign = -1;
-      else if (startsAtom(token)) sign = 0; // A space between two units multiplies them
+      else if (startsAtom(token))
+        sign = 0; // A space between two units multiplies them
       else break;
       if (afterDivision) {
         const operator = sign === 0 ? "a space" : `"${token.value}"`;
@@ -310,7 +311,7 @@ export function parseUnit(text, label = "unit") {
   const value = product();
   if (index < tokens.length) fail(`"${peek().value}" is not expected here`, peek().position);
 
-  const offset = value.alone !== null ? temperatureOffsets[value.alone] ?? 0 : 0;
+  const offset = value.alone !== null ? (temperatureOffsets[value.alone] ?? 0) : 0;
   return { factor: value.factor, offset, dimension: value.dimension };
 }
 
