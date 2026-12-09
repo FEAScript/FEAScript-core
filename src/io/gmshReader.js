@@ -42,8 +42,8 @@ const gmshTypeNames = {
 };
 
 /**
- * Function to import a Gmsh mesh (.msh v4.1) of quadrilateral or triangular elements, in the common mesh format
- * (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
+ * Function to read a Gmsh mesh (.msh v2.2 or v4.1 ASCII) into the raw import of FEAScript 0.4:
+ * the Gmsh node order and the boundary lines as node pairs by physical tag. setMesh still takes this form
  *
  * The fields of the raw import of FEAScript 0.4 (nodalNumbering.quadElements and .triangleElements in the Gmsh
  * node order, boundaryNodePairs, physicalPropMap, boundaryConditions, elementTypes, gmshV, ascii, fltBytes) can
@@ -55,6 +55,11 @@ const gmshTypeNames = {
  *  method that resolves to the file contents
  * @returns {Promise<Mesh>} The mesh, for `model.setMesh(mesh)`
  */
+/**
+ * Function to import a Gmsh mesh (.msh v2.2 or v4.1 ASCII) of quadrilateral or triangular elements,
+ * in the common mesh format (see mesh/meshFormat.js): the boundaries are keyed by the names of the
+ * 1D physical groups.
+*/
 const importGmshMesh = async (file) => {
   const parsedMesh = await parseGmshMesh(file);
   return addDeprecatedRawFields(toMeshObject(parsedMesh), parsedMesh);
@@ -66,6 +71,10 @@ const importGmshMesh = async (file) => {
  * @param {Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
  * @returns {Promise<object>} The raw import
  */
+/**
+ * Function to read a Gmsh mesh (.msh v2.2 or v4.1 ASCII) into the raw import of FEAScript 0.4:
+ * the Gmsh node order and the boundary lines as node pairs by physical tag. setMesh still takes this form
+ * */
 const parseGmshMesh = async (file) => {
   let result = {
     nodesXCoordinates: [],
@@ -99,6 +108,24 @@ const parseGmshMesh = async (file) => {
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l !== "");
+    // Validate the Gmsh file format before parsing its contents
+  const formatIndex = lines.indexOf("$MeshFormat");
+  const format = lines[formatIndex + 1]?.split(/\s+/);
+  const version = Number(format?.[0]);
+  const isAscii = format?.[1] === "0";
+
+  if (![2.2, 4.1].includes(version) || !isAscii) {
+    throw new FEAScriptError(
+      "UNSUPPORTED_MESH",
+      `Gmsh format ${format?.[0] ?? "unknown"} ${
+        isAscii ? "" : "binary "
+      }is not supported. Save the mesh as Gmsh MSH 4.1 ASCII: set Mesh.MshFileVersion = 4.1 and Mesh.Binary = 0 in Gmsh.`,
+    );
+  }
+
+  result.gmshV = version;
+  result.ascii = isAscii;
+  result.fltBytes = format[2];
 
   let section = "";
   let lineIndex = 0;
@@ -111,7 +138,8 @@ const parseGmshMesh = async (file) => {
   let nodeTags = [];
   let nodeTagsCollected = 0;
   let nodeCoordinatesCollected = 0;
-
+  let legacyNodeCountRead = false;
+  let legacyNodesProcessed = 0;
   // Node tags with gaps are mapped to compact 1-based indices (null when tags are contiguous)
   let nodeTagToIndex = null;
 
@@ -121,7 +149,9 @@ const parseGmshMesh = async (file) => {
   let currentElementBlock = { numElements: 0 };
   let elementsProcessedInBlock = 0;
   let maxElementDimension = 0;
-
+  let legacyElementCountRead = false;
+  let legacyElementCount = 0;
+  let legacyElementsProcessed = 0;
   // The elements of types that the reader does not use, by Gmsh type
   const skippedElements = {};
 
@@ -246,7 +276,31 @@ const parseGmshMesh = async (file) => {
 
     // Nodes
     else if (section === "nodes") {
-      if (nodeEntityBlocks === 0) {
+      if (version === 2.2) {
+        if (!legacyNodeCountRead) {
+          totalNodes = Number(parts[0]);
+
+          result.nodesXCoordinates = new Array(totalNodes).fill(0);
+          result.nodesYCoordinates = new Array(totalNodes).fill(0);
+          result.nodesZCoordinates = new Array(totalNodes).fill(0);
+
+          nodeTagToIndex = new Map();
+          legacyNodeCountRead = true;
+        } else if (legacyNodesProcessed < totalNodes) {
+          const nodeTag = Number(parts[0]);
+          const nodeIndex = legacyNodesProcessed;
+
+          nodeTagToIndex.set(nodeTag, nodeIndex + 1);
+
+          result.nodesXCoordinates[nodeIndex] = Number(parts[1]);
+          result.nodesYCoordinates[nodeIndex] = Number(parts[2]);
+          result.nodesZCoordinates[nodeIndex] = Number(parts[3]) || 0;
+
+          result.totalNodesX++;
+          result.totalNodesY++;
+          legacyNodesProcessed++;
+        }
+      } else if (nodeEntityBlocks === 0) {
         nodeEntityBlocks = parseInt(parts[0], 10);
         totalNodes = parseInt(parts[1], 10);
         const maxNodeTag = parseInt(parts[3], 10);
@@ -296,7 +350,58 @@ const parseGmshMesh = async (file) => {
 
     // Elements
     else if (section === "elements") {
-      if (elementEntityBlocks === 0) {
+      if (version === 2.2) {
+        if (!legacyElementCountRead) {
+          legacyElementCount = Number(parts[0]);
+          legacyElementCountRead = true;
+        } else if (legacyElementsProcessed < legacyElementCount) {
+          const elementType = Number(parts[1]);
+          const numTags = Number(parts[2]);
+          const physicalTag = numTags > 0 ? Number(parts[3]) : 0;
+
+          const nodeTags = parts.slice(3 + numTags).map(Number);
+          const nodeIndices = nodeTags.map((tag) => nodeTagToIndex.get(tag));
+
+          result.elementTypes[elementType] =
+            (result.elementTypes[elementType] || 0) + 1;
+
+          if (elementType in usedGmshTypes) {
+            maxElementDimension = Math.max(
+              maxElementDimension,
+              usedGmshTypes[elementType],
+            );
+          } else {
+            skippedElements[elementType] ??= {
+              dimension: usedGmshTypes[elementType] ?? 0,
+              count: 0,
+            };
+            skippedElements[elementType].count++;
+          }
+
+          if (elementType === 1 || elementType === 8) {
+            (boundaryElementsByTag[physicalTag] ??= []).push(nodeIndices);
+            (result.boundaryNodePairs[physicalTag] ??= []).push(nodeIndices);
+          } else if (elementType === 15) {
+            (result.physicalNodes[physicalTag] ??= []).push(
+              nodeIndices[0] - 1,
+            );
+          } else if ([2, 9, 3, 10].includes(elementType)) {
+            const kind = [2, 9].includes(elementType)
+              ? "triangleElements"
+              : "quadElements";
+
+            (result.physicalElements[physicalTag] ??= []).push([
+              kind,
+              result.nodalNumbering[kind].length,
+            ]);
+
+            result.nodalNumbering[kind].push(nodeIndices);
+          }
+
+          legacyElementsProcessed++;
+        }
+      } else {
+        if (elementEntityBlocks === 0) {
         elementEntityBlocks = parseInt(parts[0], 10);
       } else if (elementBlocksProcessed < elementEntityBlocks && currentElementBlock.numElements === 0) {
         currentElementBlock = {
@@ -356,7 +461,7 @@ const parseGmshMesh = async (file) => {
         }
       }
     }
-
+  }
     lineIndex++;
   }
 

@@ -178,7 +178,73 @@ for (const { meshFile, elementOrder } of meshCases) {
     `${meshFile}: same solution with the deprecated numeric boundary keys (largest difference ${solutionDifference})`,
   );
 }
+// ─── Gmsh 2.2 ASCII support ──────────────────────────────────────
 
+{
+  basicLog("");
+  basicLog("[Gmsh 2.2 ASCII support]");
+
+  const legacy = await parseMesh(readMeshFile("rect_quad_linear_2.2.msh"));
+  const current = await parseMesh(readMeshFile("rect_quad_linear.msh"));
+
+  assert(legacy.gmshV === 2.2, "Gmsh 2.2 version detected");
+
+  assert(
+    JSON.stringify(legacy.nodesXCoordinates) === JSON.stringify(current.nodesXCoordinates) &&
+      JSON.stringify(legacy.nodesYCoordinates) === JSON.stringify(current.nodesYCoordinates),
+    "Gmsh 2.2 and 4.1 have identical node coordinates",
+  );
+
+  assert(
+    JSON.stringify(legacy.nodalNumbering.quadElements) ===
+      JSON.stringify(current.nodalNumbering.quadElements),
+    "Gmsh 2.2 and 4.1 have identical element connectivity",
+  );
+
+  assert(
+    JSON.stringify(legacy.boundaryNodePairs) === JSON.stringify(current.boundaryNodePairs),
+    "Gmsh 2.2 and 4.1 have identical boundary node pairs",
+  );
+
+  const legacySolution = runSimulation(legacy, "lusolve").solutionVector;
+  const currentSolution = runSimulation(current, "lusolve").solutionVector;
+  const difference = largestDifference(Array.from(legacySolution), Array.from(currentSolution));
+
+  assert(
+    difference < TOLERANCE,
+    `Gmsh 2.2 and 4.1 produce the same solution (difference ${difference})`,
+  );
+}
+// ─── Unsupported Gmsh formats ────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[Unsupported Gmsh formats]");
+
+  const mesh41 = readMeshFile("rect_quad_linear.msh");
+
+  const binaryMesh = mesh41.replace("4.1 0 8", "4.1 1 8");
+  const unsupportedVersionMesh = mesh41.replace("4.1 0 8", "3.0 0 8");
+
+  for (const [name, content] of [
+    ["binary Gmsh format", binaryMesh],
+    ["unsupported Gmsh version", unsupportedVersionMesh],
+  ]) {
+    let caughtError;
+
+    try {
+      await parseMesh(content);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    assert(
+      caughtError instanceof FEAScriptError &&
+        caughtError.code === "UNSUPPORTED_MESH",
+      `${name} throws UNSUPPORTED_MESH`,
+    );
+  }
+}
 // ─── Non-contiguous node tags ───────────────────────────────────
 
 // Node tags above TAG_GAP_START are shifted by TAG_GAP, leaving tags that no node uses
