@@ -8,6 +8,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- Gmsh MSH 2.2 ASCII support ([#176](https://github.com/FEAScript/FEAScript-core/issues/176)): import triangular and quadrilateral meshes, including linear and quadratic elements, while preserving physical groups and avoiding duplicate elements.
 - CSV export of a result ([#154](https://github.com/FEAScript/FEAScript-core/issues/154)): `resultToCsv(result)`
   returns the CSV text (write it to a file in Node.js with `fs.writeFileSync(path, resultToCsv(result))`) and
   `downloadResultCsv(result, fileName)` downloads it in the browser. One row per node, with its coordinates (`x`,
@@ -36,7 +37,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `"if(x < 2, 10, 1)"`, so a whole model can be saved as JSON. Formulas are parsed by FEAScript and never run as
   JavaScript, so they also work under a strict Content Security Policy and in the lite build; a formula that is
   not valid throws `INVALID_INPUT` naming the position. The parser is exported as `compileFormula(text,
-  variables)`, which returns a function of the variables. `toConfig({ json: true })` refuses coefficients given
+variables)`, which returns a function of the variables. `toConfig({ json: true })` refuses coefficients given
   as JavaScript functions, which JSON cannot hold. The builder methods work as before
 - One result shape for every model and solver method ([#165](https://github.com/FEAScript/FEAScript-core/issues/165)):
   `solve()`, `solveAsync()` and `FEAScriptWorker.solve()` return the `model` name, the `mesh` in the common
@@ -151,7 +152,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `{ shape, holes, points }`, where a polygon is a path `{ start, boundaries: [{ name, to }] }` (each boundary runs
   from where the previous one ended to `to`, a point or a polyline, and the last may leave out `to` to close the
   shape), a polygon `{ name, points }` with one name, or a plain list of points; `setMeshConfig()` then takes how to mesh it, `{ elements, elementOrder,
-  size, divisions, minAngle, maxNodes }`, with `elements: "quadrilaterals"` (a rectangle or a convex four-sided
+size, divisions, minAngle, maxNodes }`, with `elements: "quadrilaterals"` (a rectangle or a convex four-sided
   shape, mapped from a grid) or `"triangles"` (any shape with holes). The `size` is the length of an element side,
   for triangles also a function of position for a graded mesh; `divisions` is the number of elements of a line or
   `[nx, ny]` of a quadrilateral, for an exact element count. The boundary conditions are keyed by the boundary
@@ -198,6 +199,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
   ([#123](https://github.com/FEAScript/FEAScript-core/issues/123)), e.g.
   `addBoundaryCondition("top", { type: "convection", h: 1, ambientTemperature: 20 })` instead of
   `["convection", 1, 20]`. The parameters of each type:
+
   - Heat conduction: `{ type: "constantTemperature", temperature }`,
     `{ type: "convection", h, ambientTemperature }` and `{ type: "symmetry" }`
   - General form PDE and front propagation: `{ type: "constantValue", value }` and `{ type: "zeroGradient" }`
@@ -211,6 +213,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
   A condition object with no type, an unknown type, or a missing or unknown (e.g. misspelled) parameter throws
   `FEAScriptError` `"INVALID_INPUT"` when it is added, listing every problem. A value that is not a number is
   reported with the name of its parameter
+
 - Solver options in `setModelConfig` ([#122](https://github.com/FEAScript/FEAScript-core/issues/122)):
   `setModelConfig("heatConduction", { solver: { method: "jacobi", maxIterations: 20000, tolerance: 1e-10 } })`.
   The `method` is `"lusolve"` (the default), `"jacobi"`, `"frontal"` or `"jacobi-gpu"` (with `solveAsync()`), and
@@ -224,7 +227,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
   ([#128](https://github.com/FEAScript/FEAScript-core/issues/128))
 - A run report, `result.info`, from `solve()`, `solveAsync()` and `FEAScriptWorker.solve()`
   ([#127](https://github.com/FEAScript/FEAScript-core/issues/127)): `{ method, converged, iterations, residual,
-  newton, solveTime }`, with the same properties for every model and solver method. `iterations` are those of the
+newton, solveTime }`, with the same properties for every model and solver method. `iterations` are those of the
   linear solver (`null` for the direct solvers), `residual` is ‖R − J u‖₂ / ‖R‖₂ of the linear system computed
   in 64-bit floats for every method (`null` for `"frontal"`, which assembles no system matrix, and for nonlinear
   models), `newton` is `{ iterations, increment }` for the nonlinear models, and `solveTime` is the time of the
@@ -311,7 +314,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 - `setMeshConfig({ meshDimension, numElementsX, maxX, numElementsY, maxY, angleLeft, angleRight })`: use
   `setGeometry()` with `{ line }`, `{ rectangle }` or a four-point shape, and `setMeshConfig({ elements,
-  elementOrder, divisions })`. The old form keeps working with a warning, and is removed in 0.7.0 at the earliest
+elementOrder, divisions })`. The old form keeps working with a warning, and is removed in 0.7.0 at the earliest
 - `setMeshConfig({ parsedMesh })`: use `setMesh(mesh)`
 - The numeric boundary keys: `"0"` to `"3"` of the structured meshes (bottom, left, top, right), `"0"` and `"1"`
   of 1D meshes (left, right), and the Gmsh physical tag minus one. They keep working as aliases of the boundary
@@ -370,23 +373,26 @@ All notable changes to FEAScript-core are documented in this file. The format is
 - Sparse LU (`lusolve`) speed ([#136](https://github.com/FEAScript/FEAScript-core/issues/136)). The inner loop of
   the mathjs sparse LU called mathjs's generic divide, multiply and subtract functions for every entry. The bundles
   now use plain arithmetic there, with the same solution bit for bit:
+
   - In Node.js and Chromium, every solve after the first in a process, including every Newton-Raphson iteration
     after the first, ran 2 to 3 times slower than the first, because V8 stopped inlining those functions. Every
     solve now runs at the speed of the first.
   - In Firefox, every solve was slow. It is now 3 to 12 times faster.
   - On one core of an AMD Ryzen 5 9600X:
 
-    | Case | Before | After |
-    |---|---|---|
-    | Lid-driven cavity 64×64, repeated solve in Node.js | 26.4 s | 8.7 s |
-    | Lid-driven cavity 64×64, repeated solve in Chromium | 21.9 s | 7.4 s |
-    | Lid-driven cavity 64×64, first solve in Firefox | 217.6 s | 18.1 s |
-    | Heat conduction, 51,681 nodes, first solve in Firefox | 21.0 s | 3.9 s |
-    | Heat conduction, Gmsh quadratic triangles, first solve in Firefox | 60.3 s | 6.9 s |
+    | Case                                                              | Before  | After  |
+    | ----------------------------------------------------------------- | ------- | ------ |
+    | Lid-driven cavity 64×64, repeated solve in Node.js                | 26.4 s  | 8.7 s  |
+    | Lid-driven cavity 64×64, repeated solve in Chromium               | 21.9 s  | 7.4 s  |
+    | Lid-driven cavity 64×64, first solve in Firefox                   | 217.6 s | 18.1 s |
+    | Heat conduction, 51,681 nodes, first solve in Firefox             | 21.0 s  | 3.9 s  |
+    | Heat conduction, Gmsh quadratic triangles, first solve in Firefox | 60.3 s  | 6.9 s  |
 
     First solves in Node.js and Chromium are unchanged or slightly faster.
+
   - Loading FEAScript from `src/` with mathjs from npm keeps the old speed until mathjs fixes it
     ([josdejong/mathjs#3792](https://github.com/josdejong/mathjs/issues/3792))
+
 - Contour plot values in quadratic elements with curved edges, such as the elements along the hole of the homepage
   fin example ([#134](https://github.com/FEAScript/FEAScript-core/issues/134)). `plotInterpolatedSolution` and the
   VTK plot located a grid point in a 9-node quadrilateral by inverting the bilinear map of its four corners, and in

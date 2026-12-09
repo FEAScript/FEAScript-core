@@ -184,37 +184,80 @@ for (const { meshFile, elementOrder } of meshCases) {
   basicLog("");
   basicLog("[Gmsh 2.2 ASCII support]");
 
-  const legacy = await parseMesh(readMeshFile("rect_quad_linear_2.2.msh"));
-  const current = await parseMesh(readMeshFile("rect_quad_linear.msh"));
+  const meshCases = [
+    ["rect_quad_linear", "quadElements"],
+    ["rect_quad_quadratic", "quadElements"],
+    ["rect_triang_linear", "triangleElements"],
+  ];
 
-  assert(legacy.gmshV === 2.2, "Gmsh 2.2 version detected");
+  for (const [name, elementKind] of meshCases) {
+    const legacy = await parseMesh(readMeshFile(`${name}_2.2.msh`));
+    const current = await parseMesh(readMeshFile(`${name}.msh`));
 
-  assert(
-    JSON.stringify(legacy.nodesXCoordinates) === JSON.stringify(current.nodesXCoordinates) &&
-      JSON.stringify(legacy.nodesYCoordinates) === JSON.stringify(current.nodesYCoordinates),
-    "Gmsh 2.2 and 4.1 have identical node coordinates",
-  );
+    assert(legacy.gmshV === 2.2, `${name}: Gmsh 2.2 version detected`);
 
-  assert(
-    JSON.stringify(legacy.nodalNumbering.quadElements) ===
-      JSON.stringify(current.nodalNumbering.quadElements),
-    "Gmsh 2.2 and 4.1 have identical element connectivity",
-  );
+    assert(
+      JSON.stringify(legacy.nodesXCoordinates) === JSON.stringify(current.nodesXCoordinates) &&
+        JSON.stringify(legacy.nodesYCoordinates) === JSON.stringify(current.nodesYCoordinates),
+      `${name}: identical node coordinates`,
+    );
 
-  assert(
-    JSON.stringify(legacy.boundaryNodePairs) === JSON.stringify(current.boundaryNodePairs),
-    "Gmsh 2.2 and 4.1 have identical boundary node pairs",
-  );
+    assert(
+      JSON.stringify(legacy.nodalNumbering[elementKind]) ===
+        JSON.stringify(current.nodalNumbering[elementKind]),
+      `${name}: identical element connectivity`,
+    );
 
-  const legacySolution = runSimulation(legacy, "lusolve").solutionVector;
-  const currentSolution = runSimulation(current, "lusolve").solutionVector;
-  const difference = largestDifference(Array.from(legacySolution), Array.from(currentSolution));
+    assert(
+      JSON.stringify(legacy.boundaryNodePairs) === JSON.stringify(current.boundaryNodePairs),
+      `${name}: identical boundary node pairs`,
+    );
 
-  assert(
-    difference < TOLERANCE,
-    `Gmsh 2.2 and 4.1 produce the same solution (difference ${difference})`,
-  );
+    const legacySolution = runSimulation(legacy, "lusolve").solutionVector;
+    const currentSolution = runSimulation(current, "lusolve").solutionVector;
+    const difference = largestDifference(Array.from(legacySolution), Array.from(currentSolution));
+
+    assert(difference < TOLERANCE, `${name}: identical simulation results (difference ${difference})`);
+  }
 }
+// An element belonging to multiple physical groups must only be
+// added once to the mesh connectivity.
+const originalMesh = readMeshFile("rect_quad_linear_2.2.msh").replace(/\r\n/g, "\n");
+
+const duplicateSurfaceMesh = originalMesh
+  .replace("$PhysicalNames\n5\n", '$PhysicalNames\n6\n2 6 "domain_copy"\n')
+  .replace("$Elements\n50\n", "$Elements\n80\n")
+  .replace("$EndElements", (match, offset, content) => {
+    const elementSection = content.slice(content.indexOf("$Elements\n") + "$Elements\n".length, offset);
+
+    const duplicateElements = elementSection
+      .split("\n")
+      .filter((line) => {
+        const parts = line.trim().split(/\s+/);
+        return parts.length > 1 && parts[1] === "3";
+      })
+      .map((line) => {
+        const parts = line.trim().split(/\s+/);
+        parts[3] = "6";
+        return parts.join(" ");
+      })
+      .join("\n");
+
+    return `${duplicateElements}\n${match}`;
+  });
+const duplicated = await parseMesh(duplicateSurfaceMesh);
+const original = await parseMesh(originalMesh);
+
+assert(
+  duplicated.nodalNumbering.quadElements.length === original.nodalNumbering.quadElements.length,
+  "Elements shared by multiple physical groups are not duplicated",
+);
+
+assert(
+  JSON.stringify(duplicated.physicalElements[5]) === JSON.stringify(duplicated.physicalElements[6]),
+  "Shared elements are associated with both physical groups",
+);
+
 // ─── Unsupported Gmsh formats ────────────────────────────────────
 
 {
@@ -225,23 +268,43 @@ for (const { meshFile, elementOrder } of meshCases) {
 
   const binaryMesh = mesh41.replace("4.1 0 8", "4.1 1 8");
   const unsupportedVersionMesh = mesh41.replace("4.1 0 8", "3.0 0 8");
+  const missingFormatMesh = mesh41.replace(/\$MeshFormat\s*\n[^\n]*\n\$EndMeshFormat\s*/, "");
 
-  for (const [name, content] of [
-    ["binary Gmsh format", binaryMesh],
-    ["unsupported Gmsh version", unsupportedVersionMesh],
-  ]) {
+  const cases = [
+    {
+      name: "binary Gmsh format",
+      content: binaryMesh,
+      messageIncludes: ["4.1", "binary", "Mesh.MshFileVersion"],
+    },
+    {
+      name: "unsupported Gmsh version",
+      content: unsupportedVersionMesh,
+      messageIncludes: ["3.0", "Mesh.MshFileVersion"],
+    },
+    {
+      name: "missing Gmsh format header",
+      content: missingFormatMesh,
+      messageIncludes: ["Missing", "$MeshFormat"],
+    },
+  ];
+
+  for (const testCase of cases) {
     let caughtError;
 
     try {
-      await parseMesh(content);
+      await parseMesh(testCase.content);
     } catch (error) {
       caughtError = error;
     }
 
     assert(
-      caughtError instanceof FEAScriptError &&
-        caughtError.code === "UNSUPPORTED_MESH",
-      `${name} throws UNSUPPORTED_MESH`,
+      caughtError instanceof FEAScriptError && caughtError.code === "UNSUPPORTED_MESH",
+      `${testCase.name} throws UNSUPPORTED_MESH`,
+    );
+
+    assert(
+      testCase.messageIncludes.every((text) => caughtError?.message?.includes(text)),
+      `${testCase.name} has the expected error message`,
     );
   }
 }
