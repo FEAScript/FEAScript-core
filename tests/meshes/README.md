@@ -2,7 +2,7 @@
 
 # Test Meshes
 
-Gmsh meshes (`.msh` version 4.1, ASCII) shared by the tests, generated from
+Gmsh meshes (`.msh` version 4.1, ASCII, unless the name ends in `_2.2`) shared by the tests, generated from
 [`rect.geo`](rect.geo) (rectangle x ∈ [0, 4], y ∈ [0, 2], characteristic length 0.7) and
 [`lshape.geo`](lshape.geo) (L-shaped domain, see [below](#l-shaped-domain-meshes)).
 
@@ -45,6 +45,10 @@ Then run (Gmsh 4.12.1 was used):
 gmsh rect.geo -save -format msh41 -o <mesh file>
 ```
 
+`rect_quad_linear_2.2.msh`, `rect_quad_quadratic_2.2.msh` and `rect_triang_linear_2.2.msh` are the same meshes
+in the MSH 2.2 format, for the tests of the 2.2 reader. Generate them with `-format msh22` instead of
+`-format msh41`.
+
 `rect_quad_quadratic.msh` has the same nodes and elements as `rect_quad.msh` used by the
 [`heatConduction2DFinGmsh.js`](../../examples/heatConduction/heatConduction2DFin/heatConduction2DFinGmsh.js) example,
 but its physical groups are tagged bottom, right, top, left; the example mesh tags them bottom, left, top, right,
@@ -58,6 +62,7 @@ like the sides of FEAScript structured meshes.
 - [`verification/analytical/creepingFlow2DCouette`](../verification/analytical/creepingFlow2DCouette/README.md)
 - [`verification/analytical/frontPropagation2DPlanarFront`](../verification/analytical/frontPropagation2DPlanarFront/README.md)
 - [`unit/plotInterpolation.test.js`](../unit/plotInterpolation.test.js)
+- [`unit/gmshReader.test.js`](../unit/gmshReader.test.js), with the 2.2 meshes
 
 ## L-shaped domain meshes
 

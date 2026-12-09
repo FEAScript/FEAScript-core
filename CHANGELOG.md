@@ -13,6 +13,11 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `downloadResultCsv(result, fileName)` downloads it in the browser. One row per node, with its coordinates (`x`,
   plus `y` on 2D meshes) and every named result field, or `solution` for a result without named fields, under a
   header row. Column units are not included yet
+- Gmsh MSH 2.2 meshes ([#176](https://github.com/FEAScript/FEAScript-core/issues/176)): `importGmshMesh` reads
+  the 2.2 text format as well as 4.1, and gives the same mesh as the 4.1 file of the same model. An element that
+  Gmsh writes once for each of its physical groups is added once and put in every group. Any other version, and
+  the binary format, throws `UNSUPPORTED_MESH` naming the version and saying how to save a 4.1 text file; before,
+  such a file gave a broken mesh with no error
 - A common mesh format ([#149](https://github.com/FEAScript/FEAScript-core/issues/149)), the same for every mesher
   and reader: `version`, `dimension`, `nodes: { x, y, z }`, `elementBlocks` (each with its `type`, `order`,
   `dimension` and `connectivity`), `boundaries` keyed by name (the element `sides` and the `nodes` of each), and

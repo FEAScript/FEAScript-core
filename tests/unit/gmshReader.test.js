@@ -178,7 +178,142 @@ for (const { meshFile, elementOrder } of meshCases) {
     `${meshFile}: same solution with the deprecated numeric boundary keys (largest difference ${solutionDifference})`,
   );
 }
+// ─── Gmsh 2.2 ASCII support ──────────────────────────────────────
 
+{
+  basicLog("");
+  basicLog("[Gmsh 2.2 ASCII support]");
+
+  const meshCases = [
+    ["rect_quad_linear", "quadElements"],
+    ["rect_quad_quadratic", "quadElements"],
+    ["rect_triang_linear", "triangleElements"],
+  ];
+
+  for (const [name, elementKind] of meshCases) {
+    const legacy = await parseMesh(readMeshFile(`${name}_2.2.msh`));
+    const current = await parseMesh(readMeshFile(`${name}.msh`));
+
+    assert(legacy.gmshV === 2.2, `${name}: Gmsh 2.2 version detected`);
+
+    assert(
+      JSON.stringify(legacy.nodesXCoordinates) === JSON.stringify(current.nodesXCoordinates) &&
+        JSON.stringify(legacy.nodesYCoordinates) === JSON.stringify(current.nodesYCoordinates),
+      `${name}: identical node coordinates`,
+    );
+
+    assert(
+      JSON.stringify(legacy.nodalNumbering[elementKind]) ===
+        JSON.stringify(current.nodalNumbering[elementKind]),
+      `${name}: identical element connectivity`,
+    );
+
+    assert(
+      JSON.stringify(legacy.boundaryNodePairs) === JSON.stringify(current.boundaryNodePairs),
+      `${name}: identical boundary node pairs`,
+    );
+
+    const legacySolution = runSimulation(legacy, "lusolve").solutionVector;
+    const currentSolution = runSimulation(current, "lusolve").solutionVector;
+    const difference = largestDifference(Array.from(legacySolution), Array.from(currentSolution));
+
+    assert(difference < TOLERANCE, `${name}: identical simulation results (difference ${difference})`);
+  }
+}
+// ─── Gmsh 2.2: a surface in two physical groups ─────────────────
+
+{
+  basicLog("");
+  basicLog("[Gmsh 2.2: a surface in two physical groups]");
+
+  // Gmsh 2.2 writes an element once per physical group, and gives each copy a new element tag. Here the 30
+  // quadrilaterals of "domain" (tag 5) are written again for a second group "domain_copy" (tag 6), with the
+  // tags 51 to 80
+  const originalMesh = readMeshFile("rect_quad_linear_2.2.msh").replace(/\r\n/g, "\n");
+  const elementLines = originalMesh
+    .slice(originalMesh.indexOf("$Elements\n") + "$Elements\n".length, originalMesh.indexOf("$EndElements"))
+    .trim()
+    .split("\n")
+    .slice(1);
+  const copies = elementLines
+    .map((line) => line.split(/\s+/))
+    .filter((parts) => parts[1] === "3")
+    .map((parts, i) =>
+      [String(elementLines.length + i + 1), ...parts.slice(1, 3), "6", ...parts.slice(4)].join(" "),
+    );
+  const twoGroupsMesh = originalMesh
+    .replace("$PhysicalNames\n5\n", '$PhysicalNames\n6\n2 6 "domain_copy"\n')
+    .replace(`$Elements\n${elementLines.length}\n`, `$Elements\n${elementLines.length + copies.length}\n`)
+    .replace("$EndElements", `${copies.join("\n")}\n$EndElements`);
+
+  const twoGroups = await parseMesh(twoGroupsMesh);
+  const original = await parseMesh(originalMesh);
+
+  assert(
+    copies.length > 0 &&
+      twoGroups.nodalNumbering.quadElements.length === original.nodalNumbering.quadElements.length,
+    `the ${copies.length} copies with new element tags are not added again (${twoGroups.nodalNumbering.quadElements.length} quadrilaterals)`,
+  );
+  assert(
+    twoGroups.elementTypes[3] === original.elementTypes[3],
+    "the copies are not counted again in elementTypes",
+  );
+  assert(
+    JSON.stringify(twoGroups.physicalElements[5]) === JSON.stringify(twoGroups.physicalElements[6]),
+    "the elements are in both physical groups",
+  );
+}
+
+// ─── Unsupported Gmsh formats ────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[Unsupported Gmsh formats]");
+
+  const mesh41 = readMeshFile("rect_quad_linear.msh");
+
+  const binaryMesh = mesh41.replace("4.1 0 8", "4.1 1 8");
+  const unsupportedVersionMesh = mesh41.replace("4.1 0 8", "3.0 0 8");
+  const missingFormatMesh = mesh41.replace(/\$MeshFormat\s*\n[^\n]*\n\$EndMeshFormat\s*/, "");
+
+  const cases = [
+    {
+      name: "binary Gmsh format",
+      content: binaryMesh,
+      messageIncludes: ["4.1", "binary", "Mesh.MshFileVersion"],
+    },
+    {
+      name: "unsupported Gmsh version",
+      content: unsupportedVersionMesh,
+      messageIncludes: ["3.0", "Mesh.MshFileVersion"],
+    },
+    {
+      name: "missing Gmsh format header",
+      content: missingFormatMesh,
+      messageIncludes: ["Missing", "$MeshFormat"],
+    },
+  ];
+
+  for (const testCase of cases) {
+    let caughtError;
+
+    try {
+      await parseMesh(testCase.content);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    assert(
+      caughtError instanceof FEAScriptError && caughtError.code === "UNSUPPORTED_MESH",
+      `${testCase.name} throws UNSUPPORTED_MESH`,
+    );
+
+    assert(
+      testCase.messageIncludes.every((text) => caughtError?.message?.includes(text)),
+      `${testCase.name} has the expected error message`,
+    );
+  }
+}
 // ─── Non-contiguous node tags ───────────────────────────────────
 
 // Node tags above TAG_GAP_START are shifted by TAG_GAP, leaving tags that no node uses
