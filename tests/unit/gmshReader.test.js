@@ -220,43 +220,49 @@ for (const { meshFile, elementOrder } of meshCases) {
     assert(difference < TOLERANCE, `${name}: identical simulation results (difference ${difference})`);
   }
 }
-// An element belonging to multiple physical groups must only be
-// added once to the mesh connectivity.
-const originalMesh = readMeshFile("rect_quad_linear_2.2.msh").replace(/\r\n/g, "\n");
+// ─── Gmsh 2.2: a surface in two physical groups ─────────────────
 
-const duplicateSurfaceMesh = originalMesh
-  .replace("$PhysicalNames\n5\n", '$PhysicalNames\n6\n2 6 "domain_copy"\n')
-  .replace("$Elements\n50\n", "$Elements\n80\n")
-  .replace("$EndElements", (match, offset, content) => {
-    const elementSection = content.slice(content.indexOf("$Elements\n") + "$Elements\n".length, offset);
+{
+  basicLog("");
+  basicLog("[Gmsh 2.2: a surface in two physical groups]");
 
-    const duplicateElements = elementSection
-      .split("\n")
-      .filter((line) => {
-        const parts = line.trim().split(/\s+/);
-        return parts.length > 1 && parts[1] === "3";
-      })
-      .map((line) => {
-        const parts = line.trim().split(/\s+/);
-        parts[3] = "6";
-        return parts.join(" ");
-      })
-      .join("\n");
+  // Gmsh 2.2 writes an element once per physical group, and gives each copy a new element tag. Here the 30
+  // quadrilaterals of "domain" (tag 5) are written again for a second group "domain_copy" (tag 6), with the
+  // tags 51 to 80
+  const originalMesh = readMeshFile("rect_quad_linear_2.2.msh").replace(/\r\n/g, "\n");
+  const elementLines = originalMesh
+    .slice(originalMesh.indexOf("$Elements\n") + "$Elements\n".length, originalMesh.indexOf("$EndElements"))
+    .trim()
+    .split("\n")
+    .slice(1);
+  const copies = elementLines
+    .map((line) => line.split(/\s+/))
+    .filter((parts) => parts[1] === "3")
+    .map((parts, i) =>
+      [String(elementLines.length + i + 1), ...parts.slice(1, 3), "6", ...parts.slice(4)].join(" "),
+    );
+  const twoGroupsMesh = originalMesh
+    .replace("$PhysicalNames\n5\n", '$PhysicalNames\n6\n2 6 "domain_copy"\n')
+    .replace(`$Elements\n${elementLines.length}\n`, `$Elements\n${elementLines.length + copies.length}\n`)
+    .replace("$EndElements", `${copies.join("\n")}\n$EndElements`);
 
-    return `${duplicateElements}\n${match}`;
-  });
-const duplicated = await parseMesh(duplicateSurfaceMesh);
-const original = await parseMesh(originalMesh);
+  const twoGroups = await parseMesh(twoGroupsMesh);
+  const original = await parseMesh(originalMesh);
 
-assert(
-  duplicated.nodalNumbering.quadElements.length === original.nodalNumbering.quadElements.length,
-  "Elements shared by multiple physical groups are not duplicated",
-);
-
-assert(
-  JSON.stringify(duplicated.physicalElements[5]) === JSON.stringify(duplicated.physicalElements[6]),
-  "Shared elements are associated with both physical groups",
-);
+  assert(
+    copies.length > 0 &&
+      twoGroups.nodalNumbering.quadElements.length === original.nodalNumbering.quadElements.length,
+    `the ${copies.length} copies with new element tags are not added again (${twoGroups.nodalNumbering.quadElements.length} quadrilaterals)`,
+  );
+  assert(
+    twoGroups.elementTypes[3] === original.elementTypes[3],
+    "the copies are not counted again in elementTypes",
+  );
+  assert(
+    JSON.stringify(twoGroups.physicalElements[5]) === JSON.stringify(twoGroups.physicalElements[6]),
+    "the elements are in both physical groups",
+  );
+}
 
 // ─── Unsupported Gmsh formats ────────────────────────────────────
 

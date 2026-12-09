@@ -17,7 +17,7 @@ and utilities.
 | `modelUnits.test.js`             | Units of a model: same results in m and mm, K, °C and °F, beam and flow units; mesh, fields and CSV headers in the user's units; refusals                         |
 | `plotInterpolation.test.js`      | Point location and solution interpolation of the contour plot, for all 2D element types                                                                           |
 | `solutionEvaluation.test.js`     | evaluateSolution: exact values, NaN outside the domain and in holes, a solve, fields, input errors                                                                |
-| `gmshReader.test.js`             | Gmsh reader, including meshes with non-contiguous node tags (same nodes, connectivity, solution)                                                                  |
+| `gmshReader.test.js`             | Gmsh reader, including meshes with non-contiguous node tags and MSH 2.2 meshes (same nodes, connectivity, solution), and the unsupported formats                  |
 | `triangleMesh.test.js`           | Triangle mesh generator: angles, areas, boundaries, holes, embedded points, quadratic nodes, small angles, a solve                                                |
 | `config.test.js`                 | Config object: same result as the builders (heat conduction, nonlinear PDE, beam), toConfig round trip through JSON, json option, every config error, worker path |
 | `deprecatedMeshSettings.test.js` | Mesh settings and boundary keys of 0.3: same solution as the new form; each deprecation warning printed once                                                      |

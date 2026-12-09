@@ -65,18 +65,8 @@ const gmshTypeNames = {
 };
 
 /**
- * Function to import a Gmsh mesh (.msh v2.2 or v4.1 ASCII) of quadrilateral or triangular elements,
- * in the common mesh format (see mesh/meshFormat.js): the boundaries are keyed by the names of the
- * 1D physical groups.
- */
-const importGmshMesh = async (file) => {
-  const parsedMesh = await parseGmshMesh(file);
-  return addDeprecatedRawFields(toMeshObject(parsedMesh), parsedMesh);
-};
-
-/**
- * Function to read a Gmsh mesh (.msh v2.2 or v4.1 ASCII) into the raw import of FEAScript 0.4: the Gmsh node order and the
- * boundary lines as node pairs by physical tag. setMesh still takes this form
+ * Function to import a Gmsh mesh (.msh v2.2 or v4.1 ASCII) of quadrilateral or triangular elements, in the common
+ * mesh format (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
  *
  * The fields of the raw import of FEAScript 0.4 (nodalNumbering.quadElements and .triangleElements in the Gmsh
  * node order, boundaryNodePairs, physicalPropMap, boundaryConditions, elementTypes, gmshV, ascii, fltBytes) can
@@ -87,6 +77,17 @@ const importGmshMesh = async (file) => {
  * @param {Blob | { text(): Promise<string> }} file - The .msh file: a File or Blob, or any object with a text()
  *  method that resolves to the file contents
  * @returns {Promise<Mesh>} The mesh, for `model.setMesh(mesh)`
+ */
+const importGmshMesh = async (file) => {
+  const parsedMesh = await parseGmshMesh(file);
+  return addDeprecatedRawFields(toMeshObject(parsedMesh), parsedMesh);
+};
+
+/**
+ * Function to read a Gmsh mesh (.msh v2.2 or v4.1 ASCII) into the raw import of FEAScript 0.4: the Gmsh node order and the
+ * boundary lines as node pairs by physical tag. setMesh still takes this form
+ * @param {Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
+ * @returns {Promise<object>} The raw import
  */
 const parseGmshMesh = async (file) => {
   let result = {
@@ -121,7 +122,6 @@ const parseGmshMesh = async (file) => {
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l !== "");
-  // Validate the Gmsh file format before parsing its contents
   // Validate the Gmsh file format before parsing its contents
   const formatIndex = lines.indexOf("$MeshFormat");
 
@@ -174,7 +174,9 @@ const parseGmshMesh = async (file) => {
   let legacyElementCountRead = false;
   let legacyElementCount = 0;
   let legacyElementsProcessed = 0;
-  const legacyElementTagToData = new Map();
+  // A 2.2 file writes an element once per physical group, each time with a new element tag: the copies are
+  // found by their type and nodes
+  const legacyElements = new Map();
   // The elements of types that the reader does not use, by Gmsh type
   const skippedElements = {};
 
@@ -371,7 +373,6 @@ const parseGmshMesh = async (file) => {
           legacyElementCount = Number(parts[0]);
           legacyElementCountRead = true;
         } else if (legacyElementsProcessed < legacyElementCount) {
-          const elementTag = Number(parts[0]);
           const elementType = Number(parts[1]);
           const numTags = Number(parts[2]);
           const physicalTag = numTags > 0 ? Number(parts[3]) : 0;
@@ -379,7 +380,8 @@ const parseGmshMesh = async (file) => {
           const nodeTags = parts.slice(3 + numTags).map(Number);
           const nodeIndices = nodeTags.map((tag) => nodeTagToIndex.get(tag));
 
-          let elementData = legacyElementTagToData.get(elementTag);
+          const elementKey = `${elementType} ${nodeTags.join(" ")}`;
+          let elementData = legacyElements.get(elementKey);
 
           if (!elementData) {
             result.elementTypes[elementType] = (result.elementTypes[elementType] || 0) + 1;
@@ -410,7 +412,7 @@ const parseGmshMesh = async (file) => {
               result.nodalNumbering[kind].push(nodeIndices);
             }
 
-            legacyElementTagToData.set(elementTag, elementData);
+            legacyElements.set(elementKey, elementData);
           }
 
           const { kind, index } = elementData;
