@@ -18,8 +18,6 @@ All notable changes to FEAScript-core are documented in this file. The format is
   Gmsh writes once for each of its physical groups is added once and put in every group. Any other version, and
   the binary format, throws `UNSUPPORTED_MESH` naming the version and saying how to save a 4.1 text file; before,
   such a file gave a broken mesh with no error
-- Gmsh MSH 4.1 multiple physical groups ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)): boundary elements
-  belonging to a curve are now included in every physical group assigned to that curve, instead of only the first group.
 - A common mesh format ([#149](https://github.com/FEAScript/FEAScript-core/issues/149)), the same for every mesher
   and reader: `version`, `dimension`, `nodes: { x, y, z }`, `elementBlocks` (each with its `type`, `order`,
   `dimension` and `connectivity`), `boundaries` keyed by name (the element `sides` and the `nodes` of each), and
@@ -93,6 +91,9 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `"rotation"`); a `"fixed"` support holds both. A beam with an elastic foundation (`c0` non-zero at a Gauss
   point of an element) is not checked, since the foundation can hold it. The message says which supports are
   missing
+- A boundary line of a Gmsh 4.1 mesh goes into every physical group of its curve
+  ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)). It was put only in the first, so a condition on
+  another group of the same curve had no effect
 
 ### Deprecated
 
