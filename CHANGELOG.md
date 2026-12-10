@@ -18,6 +18,8 @@ All notable changes to FEAScript-core are documented in this file. The format is
   Gmsh writes once for each of its physical groups is added once and put in every group. Any other version, and
   the binary format, throws `UNSUPPORTED_MESH` naming the version and saying how to save a 4.1 text file; before,
   such a file gave a broken mesh with no error
+- Gmsh MSH 4.1 multiple physical groups ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)): boundary elements
+  belonging to a curve are now included in every physical group assigned to that curve, instead of only the first group.
 - A common mesh format ([#149](https://github.com/FEAScript/FEAScript-core/issues/149)), the same for every mesher
   and reader: `version`, `dimension`, `nodes: { x, y, z }`, `elementBlocks` (each with its `type`, `order`,
   `dimension` and `connectivity`), `boundaries` keyed by name (the element `sides` and the `nodes` of each), and
