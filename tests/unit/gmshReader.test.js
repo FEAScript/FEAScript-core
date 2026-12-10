@@ -263,7 +263,27 @@ for (const { meshFile, elementOrder } of meshCases) {
     "the elements are in both physical groups",
   );
 }
+// ─── Gmsh 4.1: a curve in multiple physical groups ──────────────
 
+{
+  basicLog("");
+  basicLog("[Gmsh 4.1: a curve in multiple physical groups]");
+
+  const mesh = await parseMesh(readMeshFile("rect_multi_physical_lines_4.1.msh"));
+  const allTag = mesh.physicalPropMap.find((prop) => prop.name === "all")?.tag;
+
+  const allBoundaryPairs = mesh.boundaryNodePairs[allTag] ?? [];
+  const individualBoundaryPairs = [1, 2, 3, 4].flatMap((tag) => mesh.boundaryNodePairs[tag] ?? []);
+
+  const normalizePairs = (pairs) => pairs.map((pair) => [...pair].sort((a, b) => a - b).join(",")).sort();
+
+  assert(
+    allTag !== undefined &&
+      JSON.stringify(normalizePairs(allBoundaryPairs)) ===
+        JSON.stringify(normalizePairs(individualBoundaryPairs)),
+    "the boundary lines belong to both their individual groups and the all group",
+  );
+}
 // ─── Unsupported Gmsh formats ────────────────────────────────────
 
 {

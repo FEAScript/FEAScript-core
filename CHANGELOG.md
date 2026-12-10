@@ -91,6 +91,9 @@ All notable changes to FEAScript-core are documented in this file. The format is
   `"rotation"`); a `"fixed"` support holds both. A beam with an elastic foundation (`c0` non-zero at a Gauss
   point of an element) is not checked, since the foundation can hold it. The message says which supports are
   missing
+- A boundary line of a Gmsh 4.1 mesh goes into every physical group of its curve
+  ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)). It was put only in the first, so a condition on
+  another group of the same curve had no effect
 
 ### Deprecated
 

@@ -460,19 +460,19 @@ const parseGmshMesh = async (file) => {
           let nodeIndices = parts.slice(1).map((n) => parseInt(n, 10));
           if (nodeTagToIndex) nodeIndices = nodeIndices.map((tag) => nodeTagToIndex.get(tag));
 
-          // Resolve physical tag via entity → physical map
-          let physicalTag = currentElementBlock.tag;
-          if (currentElementBlock.dim === 1) {
-            const mapped = entityPhysicalMap.curves[currentElementBlock.tag];
-            if (mapped && mapped.length > 0) physicalTag = mapped[0];
-          }
-
           if (currentElementBlock.elementType === 1 || currentElementBlock.elementType === 8) {
-            if (!boundaryElementsByTag[physicalTag]) boundaryElementsByTag[physicalTag] = [];
-            boundaryElementsByTag[physicalTag].push(nodeIndices);
+            const physicalTags =
+              currentElementBlock.dim === 1
+                ? entityPhysicalMap.curves[currentElementBlock.tag] ?? [currentElementBlock.tag]
+                : [currentElementBlock.tag];
 
-            if (!result.boundaryNodePairs[physicalTag]) result.boundaryNodePairs[physicalTag] = [];
-            result.boundaryNodePairs[physicalTag].push(nodeIndices);
+            physicalTags.forEach((physicalTag) => {
+              if (!boundaryElementsByTag[physicalTag]) boundaryElementsByTag[physicalTag] = [];
+              boundaryElementsByTag[physicalTag].push(nodeIndices);
+
+              if (!result.boundaryNodePairs[physicalTag]) result.boundaryNodePairs[physicalTag] = [];
+              result.boundaryNodePairs[physicalTag].push(nodeIndices);
+            });
           } else if (currentElementBlock.elementType === 15) {
             // A point element: its node belongs to the physical groups of its point entity
             (entityPhysicalMap.points[currentElementBlock.tag] ?? []).forEach((tag) => {
