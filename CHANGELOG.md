@@ -94,6 +94,9 @@ All notable changes to FEAScript-core are documented in this file. The format is
 - A boundary line of a Gmsh 4.1 mesh goes into every physical group of its curve
   ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)). It was put only in the first, so a condition on
   another group of the same curve had no effect
+- A point, curve or surface of a Gmsh 4.1 mesh that is reversed in its physical group, such as
+  `Physical Line("left") = {-4};`, belongs to that group
+  ([#217](https://github.com/FEAScript/FEAScript-core/issues/217)). The group came out empty with no warning
 
 ### Deprecated
 

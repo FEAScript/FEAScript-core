@@ -49,6 +49,10 @@ gmsh rect.geo -save -format msh41 -o <mesh file>
 in the MSH 2.2 format, for the tests of the 2.2 reader. Generate them with `-format msh22` instead of
 `-format msh41`.
 
+`rect_reversed_groups_4.1.msh` is the linear triangle mesh with some entities reversed in their physical groups:
+`"bottom"` is `{-1}`, `"left"` is `{-4}` and `"domain"` is `{-1}`, and a `Physical Point("corner") = {-1};` is
+added ([#217](https://github.com/FEAScript/FEAScript-core/issues/217)).
+
 `rect_quad_quadratic.msh` has the same nodes and elements as `rect_quad.msh` used by the
 [`heatConduction2DFinGmsh.js`](../../examples/heatConduction/heatConduction2DFin/heatConduction2DFinGmsh.js) example,
 but its physical groups are tagged bottom, right, top, left; the example mesh tags them bottom, left, top, right,

@@ -270,23 +270,18 @@ const parseGmshMesh = async (file) => {
         entitiesPhase = "points";
       } else if (entitiesPhase === "points") {
         const numPhysical = parseInt(parts[4], 10);
-        entityPhysicalMap.points[parseInt(parts[0], 10)] = parts
-          .slice(5, 5 + numPhysical)
-          .map((p) => parseInt(p, 10));
+        entityPhysicalMap.points[parseInt(parts[0], 10)] = readPhysicalTags(parts, 5, numPhysical);
         processedPoints++;
         if (processedPoints === entityCounts.points) entitiesPhase = "curves";
       } else if (entitiesPhase === "curves") {
         const tag = parseInt(parts[0], 10);
         const numPhysical = parseInt(parts[7], 10);
-        const physTags = parts.slice(8, 8 + numPhysical).map((p) => parseInt(p, 10));
-        entityPhysicalMap.curves[tag] = physTags;
+        entityPhysicalMap.curves[tag] = readPhysicalTags(parts, 8, numPhysical);
         processedCurves++;
         if (processedCurves === entityCounts.curves) entitiesPhase = "surfaces";
       } else if (entitiesPhase === "surfaces") {
         const numPhysical = parseInt(parts[7], 10);
-        entityPhysicalMap.surfaces[parseInt(parts[0], 10)] = parts
-          .slice(8, 8 + numPhysical)
-          .map((p) => parseInt(p, 10));
+        entityPhysicalMap.surfaces[parseInt(parts[0], 10)] = readPhysicalTags(parts, 8, numPhysical);
         processedSurfaces++;
         if (processedSurfaces === entityCounts.surfaces) entitiesPhase = "volumes";
       }
@@ -589,6 +584,18 @@ const parseGmshMesh = async (file) => {
 };
 
 export { importGmshMesh, parseGmshMesh };
+
+/**
+ * Function to read the physical tags of an entity from its line in the $Entities section. Gmsh writes a negative
+ * tag when the entity is reversed in its group, e.g. Physical Line("left") = {-4}; the sign is not part of the tag
+ * @param {string[]} parts - The line, split at the spaces
+ * @param {number} start - The position of the first tag
+ * @param {number} count - The number of tags
+ * @returns {number[]} The physical tags, each once
+ */
+function readPhysicalTags(parts, start, count) {
+  return [...new Set(parts.slice(start, start + count).map((part) => Math.abs(parseInt(part, 10))))];
+}
 
 /**
  * Function to remove from a raw import the nodes that no 2D element uses, renumbering the elements, the boundary

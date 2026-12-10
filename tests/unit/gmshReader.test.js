@@ -284,6 +284,57 @@ for (const { meshFile, elementOrder } of meshCases) {
     "the boundary lines belong to both their individual groups and the all group",
   );
 }
+
+// ─── Gmsh 4.1: reversed entities in physical groups ─────────────
+
+{
+  basicLog("");
+  basicLog("[Gmsh 4.1: reversed entities in physical groups]");
+
+  // Curves 1 and 4, the surface and a point are reversed in their groups, so their tags are negative in $Entities
+  const reversedContent = readMeshFile("rect_reversed_groups_4.1.msh");
+  const replaceLine = (content, line, newLine) => {
+    if (!content.includes(`\n${line}`)) throw new Error(`The mesh file has no line "${line}"`);
+    return content.replace(`\n${line}`, `\n${newLine}`);
+  };
+  const plainContent = [
+    ["1 0 0 0 1 -6", "1 0 0 0 1 6"],
+    ["1 0 0 0 4 0 0 1 -1 2", "1 0 0 0 4 0 0 1 1 2"],
+    ["4 0 0 0 0 2 0 1 -4 2", "4 0 0 0 0 2 0 1 4 2"],
+    ["1 0 0 0 4 2 0 1 -5 4", "1 0 0 0 4 2 0 1 5 4"],
+  ].reduce((content, [line, newLine]) => replaceLine(content, line, newLine), reversedContent);
+
+  const plain = await importMesh(plainContent);
+  const reversed = await importMesh(reversedContent);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  assert(
+    reversed.boundaries.left.sides.length > 0 && same(reversed.boundaries, plain.boundaries),
+    "reversed curves give the same boundaries",
+  );
+  assert(
+    reversed.elementSets.domain?.length > 0 && same(reversed.elementSets, plain.elementSets),
+    "a reversed surface gives the same element set",
+  );
+  assert(
+    reversed.nodeSets.corner?.length === 1 && same(reversed.nodeSets, plain.nodeSets),
+    "a reversed point gives the same node set",
+  );
+  assert(
+    same(
+      Array.from(runSimulation(reversed, "lusolve").solutionVector),
+      Array.from(runSimulation(plain, "lusolve").solutionVector),
+    ),
+    "reversed entities give the same solution",
+  );
+
+  const twiceContent = replaceLine(plainContent, "4 0 0 0 0 2 0 1 4 2", "4 0 0 0 0 2 0 2 4 -4 2");
+  assert(
+    same((await importMesh(twiceContent)).boundaries, plain.boundaries),
+    "a curve listed in both directions, {4, -4}, adds its sides once",
+  );
+}
+
 // ─── Unsupported Gmsh formats ────────────────────────────────────
 
 {
