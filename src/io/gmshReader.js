@@ -172,7 +172,8 @@ const importGmshMesh = async (file) => {
       } else if (entitiesPhase === "curves") {
         const tag = parseInt(parts[0], 10);
         const numPhysical = parseInt(parts[7], 10);
-        const physTags = parts.slice(8, 8 + numPhysical).map((p) => parseInt(p, 10));
+        // Gmsh writes negative physical tags when an entity is reversed in a Physical Line (e.g. {-4})
+        const physTags = parts.slice(8, 8 + numPhysical).map((p) => Math.abs(parseInt(p, 10)));
         entityPhysicalMap.curves[tag] = physTags;
         processedCurves++;
         if (processedCurves === entityCounts.curves) entitiesPhase = "surfaces";
