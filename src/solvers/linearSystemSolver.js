@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -150,8 +150,8 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
 // Helper to lazily create a default WebGPU compute engine (Comlink + worker)
 async function createDefaultComputeEngine() {
   await assertWebGPUAvailable();
-  // The WebGPU worker always runs from source, never bundled: Taichi.js compiles kernels from their source
-  // text, and bundling renames the fields and ti.* calls in it. Source mode (loaded from src/solvers/) finds
+  // The WebGPU worker always runs from source, never bundled: it imports the browser modules of wgblas from
+  // src/vendor/ by relative path. Source mode (loaded from src/solvers/) finds
   // it in src/workers/; bundle mode (dist/) reaches the src/ folder that the package ships beside dist/.
   // Its imports are all relative, so it needs no import map
   const base = import.meta.url;
@@ -189,21 +189,17 @@ async function createDefaultComputeEngine() {
  * @throws {FEAScriptError} If the method is unknown, or if it does not converge
  */
 export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, residualVector, options = {}) {
-  // Extract options. The tolerance applies to the residual relative to the right-hand side, as for "jacobi", but
-  // the GPU works in 32-bit floats: the relative residual stops falling at about 1e-7 to 1e-5, depending on the
-  // size of the system, hence a looser default than the 1e-8 of "jacobi"
-  const { maxIterations = 10000, tolerance = 1e-4 } = options;
+  // Extract options. The tolerance applies to the residual relative to the right-hand side, as for "jacobi"
+  const { maxIterations = 10000, tolerance = 1e-8 } = options;
 
   basicLog(`Solving system using ${solverMethod}...`);
   console.time("systemSolving");
 
-  // Normalize inputs (the WebGPU Jacobi kernel works on a dense matrix)
+  // Normalize inputs (the WebGPU Jacobi solver works on the matrix in CSR format)
   const systemMatrix =
     jacobianMatrix instanceof SparseMatrix
-      ? jacobianMatrix.toDense()
-      : Array.isArray(jacobianMatrix)
       ? jacobianMatrix
-      : jacobianMatrix?.toArray?.() ?? jacobianMatrix;
+      : SparseMatrix.fromDense(Array.isArray(jacobianMatrix) ? jacobianMatrix : jacobianMatrix?.toArray?.());
   const rightHandSideVector = Array.isArray(residualVector)
     ? residualVector
     : residualVector?.toArray?.() ?? residualVector;
@@ -229,7 +225,7 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
     const initialGuess = new Array(rightHandSideVector.length).fill(0);
     let result;
 
-    result = await computeEngine.webgpuJacobiSolver(systemMatrix, rightHandSideVector, initialGuess, {
+    result = await computeEngine.webgpuJacobiSolver(systemMatrix.toCSR(), rightHandSideVector, initialGuess, {
       maxIterations,
       tolerance,
     });

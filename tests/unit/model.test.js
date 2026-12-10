@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -40,6 +40,13 @@
  *  - The interpolated contour plot is the same whichever solver method produced the solution
  *  - The LU solver returns a Float64Array also for a single unknown
  *
+ * Result shape, every model and every applicable solver method (#165):
+ *  - The model name, the mesh of the model, and the deprecated nodesCoordinates
+ *  - The named fields of the model, one Float64Array per field with one value per mesh node
+ *  - fieldInfo with the same keys: location "nodes", unit null, a description
+ *  - A model with one unknown per node returns a copy of the solution vector as its field
+ *  - The result survives structuredClone, as the worker sends it with postMessage
+ *
  * Run report (result.info), every model and every applicable solver method:
  *  - The method, converged and a non-negative solveTime are reported
  *  - Iterations: counted for "jacobi", null for the direct solvers
@@ -76,7 +83,7 @@ import { serializeFunctions, deserializeFunctions } from "../../src/workers/func
 import { FEAScriptWorker } from "../../src/workers/worker.js";
 import * as Comlink from "../../src/vendor/comlink.mjs";
 import { FEAScriptError } from "../../src/utilities/errors.js";
-import { basicLog, errorLog } from "../../src/utilities/logging.js";
+import { basicLog, errorLog, resetWarnOnce } from "../../src/utilities/logging.js";
 import { version, printVersion } from "../../src/index.js";
 import { readFileSync } from "fs";
 
@@ -121,6 +128,8 @@ function assert(condition, message) {
   // Run a function and return what it threw (null if nothing) and the [ERROR] and [WARN] messages it logged,
   // together with its result
   function attempt(run) {
+    // Deprecation warnings are printed once per process: forget them, so that each call logs its own
+    resetWarnOnce();
     const messages = [];
     const { log, time, timeEnd } = console;
     Object.assign(console, {
@@ -869,6 +878,15 @@ function assert(condition, message) {
     return { model, result: model.solve({ maxIterations: 200000, tolerance: 1e-10 }) };
   }
 
+  // The fields each model returns, in order
+  const expectedFields = {
+    heatConduction: ["temperature"],
+    generalFormPDE: ["u"],
+    frontPropagation: ["u"],
+    creepingFlow: ["velocityMagnitude", "u", "v", "p"],
+    eulerBernoulliBeam: ["w", "theta"],
+  };
+
   const largestDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
 
   for (const testCase of cases) {
@@ -885,6 +903,62 @@ function assert(condition, message) {
         solutionVector.length === testCase.degreesOfFreedom,
         `${label}: ${testCase.degreesOfFreedom} entries (got ${solutionVector.length})`,
       );
+
+      // Result shape
+      const modelName = testCase.modelConfig[0];
+      const { mesh, fields, fieldInfo } = result;
+      const totalNodes = mesh?.nodes?.x?.length;
+      assert(result.model === modelName, `${label}: result names the model (got ${result.model})`);
+      assert(mesh === model.getMesh() && totalNodes > 0, `${label}: result has the mesh of the model`);
+      assert(
+        result.nodesCoordinates?.nodesXCoordinates.length === totalNodes,
+        `${label}: result keeps the deprecated nodesCoordinates`,
+      );
+      const fieldNames = Object.keys(fields ?? {});
+      assert(
+        fieldNames.join() === expectedFields[modelName].join() &&
+          Object.keys(fieldInfo ?? {}).join() === fieldNames.join(),
+        `${label}: fields and fieldInfo are ${expectedFields[modelName].join(", ")} (got ${fieldNames.join(
+          ", ",
+        )})`,
+      );
+      assert(
+        fieldNames.every(
+          (name) =>
+            fields[name] instanceof Float64Array &&
+            fields[name].length === totalNodes &&
+            fieldInfo[name].location === "nodes" &&
+            fieldInfo[name].unit === null &&
+            typeof fieldInfo[name].description === "string" &&
+            fieldInfo[name].description.length > 0,
+        ),
+        `${label}: every field has one value per node, and its location, unit and description`,
+      );
+      // The worker sends the result with postMessage, which copies it as structuredClone does
+      let cloned = null;
+      try {
+        cloned = structuredClone(result);
+      } catch (error) {
+        cloned = null;
+      }
+      assert(
+        cloned !== null &&
+          cloned.model === modelName &&
+          cloned.mesh.nodes.x.length === totalNodes &&
+          fieldNames.every(
+            (name) =>
+              cloned.fields[name].every((value, i) => value === fields[name][i]) &&
+              cloned.fieldInfo[name].description === fieldInfo[name].description,
+          ),
+        `${label}: the result survives structuredClone, as sent by the worker`,
+      );
+      if (fieldNames.length === 1) {
+        const field = fields[fieldNames[0]];
+        assert(
+          field !== solutionVector && field.every((value, i) => value === solutionVector[i]),
+          `${label}: the field is a copy of the solution vector`,
+        );
+      }
 
       // Run report
       const { info } = result;
@@ -1186,6 +1260,17 @@ function assert(condition, message) {
   assert(
     isInvalidInput(
       plotFailure(() => plotSolution(heatModel, heatResult, "line", "plotDiv", { field: "u" })),
+      'Unknown field "u". Available fields: temperature',
+    ),
+    "a scalar model names its field, and an unknown field throws INVALID_INPUT",
+  );
+  const handBuiltResult = {
+    solutionVector: heatResult.solutionVector,
+    nodesCoordinates: heatResult.nodesCoordinates,
+  };
+  assert(
+    isInvalidInput(
+      plotFailure(() => plotSolution(heatModel, handBuiltResult, "line", "plotDiv", { field: "u" })),
       "has no named fields",
     ),
     "a field requested from a result without named fields throws INVALID_INPUT",
@@ -1376,6 +1461,142 @@ function assert(condition, message) {
     model.setMeshConfig({ elements: "quadrilaterals", divisions: [4, 2] });
     model.addBoundaryCondition("top", { type: "convection", h: 2, ambientTemperature: 20 });
     assert(failureOf(() => model.solve()) === null, "One convection boundary with h > 0 solves");
+  }
+
+  // A beam whose supports leave a rigid motion (w = a + b x) free is a mechanism, for every solver method
+  const beamWith = (solverMethod, conditions, extraCoefficients = {}) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("eulerBernoulliBeam", {
+      solver: { method: solverMethod },
+      coefficientFunctions: { EI: () => 1e5, ...extraCoefficients },
+    });
+    model.setGeometry({ line: 4 });
+    model.setMeshConfig({ elementOrder: "linear", divisions: 4 });
+    conditions.forEach(([node, condition]) => model.addBoundaryCondition(node, condition));
+    return model;
+  };
+  const tipForce = ["5", { type: "force", force: -1000 }];
+  const mechanismCases = [
+    { label: "no supports", conditions: [tipForce] },
+    { label: "a single pin", conditions: [["1", { type: "pinned" }], tipForce] },
+    { label: "a single spring", conditions: [["1", { type: "spring", stiffness: 100 }], tipForce] },
+    {
+      label: "a pin and a spring at the same node",
+      conditions: [["1", [{ type: "pinned" }, { type: "spring", stiffness: 100 }]], tipForce],
+    },
+    {
+      label: "only rotations held",
+      conditions: [["1", { type: "rotationFixed" }], ["3", { type: "rotation", rotation: 0 }], tipForce],
+    },
+    {
+      label: "a pin and a spring with zero stiffness",
+      conditions: [["1", { type: "pinned" }], ["3", { type: "spring", stiffness: 0 }], tipForce],
+    },
+  ];
+  for (const { label, conditions } of mechanismCases) {
+    for (const solverMethod of ["lusolve", "jacobi"]) {
+      const failure = failureOf(() => beamWith(solverMethod, conditions).solve());
+      assert(
+        failure?.code === "SINGULAR_MATRIX" && failure.message.includes("support"),
+        `A beam with ${label} with ${solverMethod} throws SINGULAR_MATRIX`,
+      );
+    }
+  }
+  const supportedCases = [
+    { label: "a fixed end", conditions: [["1", { type: "fixed" }], tipForce] },
+    { label: "two pins", conditions: [["1", { type: "pinned" }], ["3", { type: "pinned" }], tipForce] },
+    {
+      label: "a pin and a rotation held at another node",
+      conditions: [["1", { type: "pinned" }], ["3", { type: "rotationFixed" }], tipForce],
+    },
+    {
+      label: "a pin and a spring",
+      conditions: [
+        ["1", { type: "pinned" }],
+        ["5", [{ type: "spring", stiffness: 100 }, tipForce[1]]],
+      ],
+    },
+    {
+      label: "a prescribed deflection and a pin",
+      conditions: [
+        ["1", { type: "deflection", deflection: 0.01 }],
+        ["5", { type: "pinned" }],
+      ],
+    },
+  ];
+  for (const { label, conditions } of supportedCases) {
+    assert(failureOf(() => beamWith("lusolve", conditions).solve()) === null, `A beam with ${label} solves`);
+  }
+
+  // An elastic foundation c0 can hold a beam with no supports or a single pin; c0 = 0 cannot
+  const foundationCases = [
+    { label: "no supports and a tip force", conditions: [tipForce], coefficients: {} },
+    { label: "no supports and a distributed load", conditions: [], coefficients: { q: () => -100 } },
+    { label: "a single pin", conditions: [["1", { type: "pinned" }], tipForce], coefficients: {} },
+  ];
+  // A foundation that is zero at every node and element midpoint, but not at the Gauss points of the assembly
+  const stripFoundation = (x) => ((x > 0.05 && x < 0.45) || (x > 2.05 && x < 2.45) ? 1e4 : 0);
+  {
+    let result = null;
+    const failure = failureOf(() => {
+      result = beamWith("lusolve", [tipForce], { c0: stripFoundation }).solve();
+    });
+    const maxDeflection = result ? Math.max(...Array.from(result.solutionVector, Math.abs)) : NaN;
+    assert(
+      failure === null && maxDeflection > 0 && maxDeflection < 10,
+      "A beam on a foundation that is non-zero only between nodes and midpoints, with no supports, solves",
+    );
+  }
+  for (const { label, conditions, coefficients } of foundationCases) {
+    let result = null;
+    const failure = failureOf(() => {
+      result = beamWith("lusolve", conditions, { c0: () => 1e4, ...coefficients }).solve();
+    });
+    const maxDeflection = result ? Math.max(...Array.from(result.solutionVector, Math.abs)) : NaN;
+    assert(
+      failure === null && maxDeflection > 0 && maxDeflection < 1,
+      `A beam on an elastic foundation with ${label} solves`,
+    );
+  }
+  {
+    const failure = failureOf(() => beamWith("lusolve", [tipForce], { c0: () => 0 }).solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("support"),
+      "A beam with c0 = 0 and no supports throws SINGULAR_MATRIX",
+    );
+  }
+
+  // Creeping flow with no "constantVelocity" condition: the velocity is not determined
+  const noVelocityCases = [
+    { label: "no conditions", conditions: [] },
+    {
+      label: '"stressFree" on every side',
+      conditions: ["bottom", "right", "top", "left"].map((name) => [name, { type: "stressFree" }]),
+    },
+  ];
+  for (const { label, conditions } of noVelocityCases) {
+    const model = new FEAScriptModel();
+    model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+    model.setGeometry({ rectangle: [1, 1] });
+    model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+    conditions.forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+    const failure = failureOf(() => model.solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("constantVelocity"),
+      `Creeping flow with ${label} throws SINGULAR_MATRIX`,
+    );
+  }
+  {
+    // One velocity boundary is enough
+    const model = new FEAScriptModel();
+    model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+    model.setGeometry({ rectangle: [1, 1] });
+    model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+    model.addBoundaryCondition("left", { type: "constantVelocity", u: 1, v: 0 });
+    assert(
+      failureOf(() => model.solve()) === null,
+      "Creeping flow with one constantVelocity boundary solves",
+    );
   }
 
   assert(failureOf(() => flowModel("lusolve").solve()) === null, "Creeping flow still solves with lusolve");

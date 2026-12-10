@@ -4,7 +4,7 @@
 // Euler-Bernoulli beam need the LU solver (Jacobi diverges on the beam), so they are left out with it.
 // Left out, each replaced by a stub that throws a FEAScriptError naming what to use instead:
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
-//  - the WebGPU Jacobi solver ("jacobi-gpu", Taichi.js) and the web worker (FEAScriptWorker)
+//  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker)
 //  - the VTK.js plots (plotSolution and plotInterpolatedSolution with Plotly stay)
 // The files carry no "http://" or "https://" link, so pages with link checks (such as kidvo.eu games) can ship them
 // as they are; the build fails if one is left.
@@ -15,8 +15,11 @@ import commonjs from "@rollup/plugin-commonjs";
 import { minify } from "terser";
 import { readFileSync } from "node:fs";
 
-const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
-const maxSize = 160 * 1024; // Bytes. The lite files are about 144 KB; a much larger file means a dependency got in
+// The version of the banner of src/index.js, as in the full build's banner (rollup.config.js)
+const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
+const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
+if (!version) throw new Error("The version in the banner of src/index.js was not found");
+const maxSize = 192 * 1024; // Bytes. The lite files are about 168 KB; a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
@@ -135,7 +138,7 @@ const liteOutput = {
       const checks = [
         [/https?:\/\//, "a link with http:// or https://"],
         [/csAmd|typed-function/, "mathjs code"],
-        [/ti\.init|wgpuSupport/, "Taichi.js code"],
+        [/wgblas/, "wgblas code"],
         [/\bimport\s*\(/, "a dynamic import"],
         [/\bnew Worker\b/, "a web worker"],
         [/\.\.\//, 'a "../" path'],

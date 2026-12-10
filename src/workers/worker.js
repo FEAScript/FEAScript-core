@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -15,8 +15,8 @@ import { serializeFunctions } from "./functionSerialization.js";
 import "./errorTransfer.js"; // Keeps the code of a FEAScriptError thrown in the worker
 
 /**
- * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, SolverMethod, BoundaryCondition,
- *  ArrayBoundaryCondition, SolveOptions, WorkerSolveResult, ModelInfo } from "../types.js"
+ * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverMethod, BoundaryCondition,
+ *  ArrayBoundaryCondition, SolveOptions, WorkerSolveResult, ModelInfo, ModelConfig, Units } from "../types.js"
  */
 
 const readyTimeout = 50000; // Milliseconds. A slow connection can take a while to load the worker bundle
@@ -107,6 +107,28 @@ export class FEAScriptWorker {
   }
 
   /**
+   * Function to set the whole model in the worker from one config object, as FEAScriptModel.setConfig takes it.
+   * A coefficient given as a function is sent as its source code, so it must be self-contained (no outer
+   * variables); formulas as text have no such limit
+   * @param {ModelConfig} config - The config object
+   * @returns {Promise<boolean>} Resolves when the config is set
+   */
+  async setConfig(config) {
+    await this._ensureReady();
+    return this.feaWorker.setConfig(serializeFunctions(config));
+  }
+
+  /**
+   * Function to set the units of the inputs and results in the worker, as FEAScriptModel.setUnits takes them
+   * @param {Units | null} units - The units by quantity, or null to remove them
+   * @returns {Promise<boolean>} Resolves when the units are set
+   */
+  async setUnits(units) {
+    await this._ensureReady();
+    return this.feaWorker.setUnits(units);
+  }
+
+  /**
    * Function to set the geometry in the worker
    * @param {Geometry} geometry - The geometry, as in FEAScriptModel.setGeometry
    * @returns {Promise<boolean>} Resolves when the geometry is set
@@ -119,7 +141,7 @@ export class FEAScriptWorker {
   /**
    * Function to set the mesh in the worker directly (a mesh of importGmshMesh, generateTriangleMesh or
    * generateQuadrilateralMesh)
-   * @param {Mesh} mesh - The mesh object, as in FEAScriptModel.setMesh
+   * @param {MeshInput} mesh - The mesh, as in FEAScriptModel.setMesh
    * @returns {Promise<boolean>} Resolves when the mesh is set
    */
   async setMesh(mesh) {

@@ -26,7 +26,7 @@ so a worker that looked beside the page would fail here.
 | Main-thread solve                | The 1D wall of `examples/heatConduction/heatConduction1DWall` solves with `lusolve` (T = 5 °C on the right)            |
 | Plotly plot                      | `plotSolution` draws with the Plotly global                                                                                  |
 | Worker solve matches main thread | `FEAScriptWorker` loads `dist/feascript-worker.esm.js` beside the bundle and gives the same solution                         |
-| WebGPU solve matches LU          | `jacobi-gpu` loads its worker from `src/workers/` beside `dist/` and matches `lusolve` within `1e-3`, or SKIP without WebGPU |
+| WebGPU solve matches LU          | `jacobi-gpu` loads its worker from `src/workers/` beside `dist/` and matches `lusolve` within `1e-6`, or SKIP without WebGPU |
 
 A second page, [`lite.test.html`](lite.test.html), loads the lite bundle `dist/feascript-lite.umd.min.js` the
 same way, on a page with a strict Content Security Policy (scripts from the page's own origin only, no network, no
@@ -41,9 +41,8 @@ workers), as on sites that embed games or tools:
 | No Content Security Policy violation        | The bundle loads nothing the policy blocks                                            |
 | No request beyond the page and the bundle   | Checked by `runBrowserTests.js`: lite makes no network request                        |
 
-The WebGPU check uses 4 elements with both temperatures fixed and a tolerance of `1e-3`. The GPU solver uses
-32-bit floats and plain Jacobi, which converges slowly on the 10-element wall, whose convection node is weakly
-coupled.
+The WebGPU check uses 4 elements with both temperatures fixed and the default tolerance of `1e-8`. The GPU solver
+uses plain Jacobi, which converges slowly on the 10-element wall, whose convection node is weakly coupled.
 
 ## How to run
 

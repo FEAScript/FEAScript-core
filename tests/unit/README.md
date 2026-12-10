@@ -5,15 +5,22 @@
 This folder contains unit tests for individual FEAScript modules, including solvers, assemblers,
 and utilities.
 
-| Test file                    | Covers                                                                                                               |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `solvers.test.js`            | Jacobi solver convergence; sparse matrix assembly and CSR/CSC/dense conversion; sparse solver input; WebGPU check    |
-| `model.test.js`              | Boundary condition input checks; solution format for every model and solver method; `FEAScriptWorker` options, start |
-| `elements2D.test.js`         | Basis functions and quadrature rules of linear and quadratic quadrilaterals and triangles                            |
-| `plotInterpolation.test.js`  | Point location and solution interpolation of the contour plot, for all 2D element types                              |
-| `solutionEvaluation.test.js` | evaluateSolution: exact values, NaN outside the domain and in holes, a solve, fields, input errors                   |
-| `gmshReader.test.js`         | Gmsh reader, including meshes with non-contiguous node tags (same nodes, connectivity, solution)                     |
-| `triangleMesh.test.js`       | Triangle mesh generator: angles, areas, boundaries, holes, embedded points, quadratic nodes, small angles, a solve   |
+| Test file                        | Covers                                                                                                                                                            |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `solvers.test.js`                | Jacobi solver convergence; sparse matrix assembly and CSR/CSC/dense conversion; sparse solver input; WebGPU check                                                 |
+| `model.test.js`                  | Boundary condition input checks; solution format for every model and solver method; `FEAScriptWorker` options, start                                              |
+| `elements1D.test.js`             | Basis functions and quadrature rules of linear, quadratic and Hermite cubic line elements                                                                         |
+| `elements2D.test.js`             | Basis functions and quadrature rules of linear and quadratic quadrilaterals and triangles                                                                         |
+| `isoparametricMapping.test.js`   | 1D and 2D isoparametric mapping: element length and area integration, mapped coordinates, physical basis derivatives, and constant Jacobian                       |
+| `formula.test.js`                | Formulas as text: same values as JavaScript, precedence, functions, errors with position, no eval                                                                 |
+| `units.test.js`                  | Units as text: factors to SI, forms of a unit, Celsius and Fahrenheit offsets, dimension check per quantity, errors with position                                 |
+| `modelUnits.test.js`             | Units of a model: same results in m and mm, K, °C and °F, beam and flow units; mesh, fields and CSV headers in the user's units; refusals                         |
+| `plotInterpolation.test.js`      | Point location and solution interpolation of the contour plot, for all 2D element types                                                                           |
+| `solutionEvaluation.test.js`     | evaluateSolution: exact values, NaN outside the domain and in holes, a solve, fields, input errors                                                                |
+| `gmshReader.test.js`             | Gmsh reader, including meshes with non-contiguous node tags and MSH 2.2 meshes (same nodes, connectivity, solution), reversed entities, and the unsupported formats |
+| `triangleMesh.test.js`           | Triangle mesh generator: angles, areas, boundaries, holes, embedded points, quadratic nodes, small angles, a solve                                                |
+| `config.test.js`                 | Config object: same result as the builders (heat conduction, nonlinear PDE, beam), toConfig round trip through JSON, json option, every config error, worker path |
+| `deprecatedMeshSettings.test.js` | Mesh settings and boundary keys of 0.3: same solution as the new form; each deprecation warning printed once                                                      |
 
 Run all unit, regression, and verification tests from the repository root with:
 

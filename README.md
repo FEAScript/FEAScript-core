@@ -117,7 +117,7 @@ When running examples from within this repository, this step isn’t needed as t
 
 ### FEAScript lite
 
-FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 144 KB (44 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 168 KB (52 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
 
 | In lite                                               | Not in lite (use the full build)                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------- |
@@ -175,7 +175,7 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
       model.addBoundaryCondition("top", { type: "conditionType" /* , parameters */ }); // Example boundary condition
 
       // Solve the problem
-      const { solutionVector, nodesCoordinates } = model.solve();
+      const { fields, mesh } = model.solve(); // Named fields (e.g. fields.temperature) and the mesh
     });
   </script>
   <!-- ...rest of body region... -->

@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -13,7 +13,8 @@
  * two must agree: heat conduction (default solver, quadrilaterals and triangles), the general-form PDE and front
  * propagation. It also checks that lite stops what it leaves out (creeping flow, the Euler-Bernoulli beam,
  * "lusolve", "jacobi-gpu", FEAScriptWorker, VTK.js plots) with an UNSUPPORTED_SOLVER error, that the UMD file
- * defines the FEAScript global, that the files have the same exports as the full build, and that they have no
+ * defines the FEAScript global, that the files have the same exports and version as the full build in dist/ (built
+ * with them, so a new export in src/ waits for the next build instead of failing the test), and that they have no
  * "http://" or "https://" link, no worker and no "../" path, and stay small. Skips when the lite files are not built.
  *
  * Run: node tests/lite/lite.test.js (or npm test)
@@ -32,7 +33,8 @@ import { basicLog, errorLog } from "../../src/utilities/logging.js";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const esmPath = join(root, "dist/feascript-lite.esm.min.js");
 const umdPath = join(root, "dist/feascript-lite.umd.min.js");
-const MAX_SIZE = 160 * 1024; // Bytes, as in rollup.lite.config.js
+const fullBuildPath = join(root, "dist/feascript.esm.js");
+const MAX_SIZE = 192 * 1024; // Bytes, as in rollup.lite.config.js
 const TOLERANCE = 1e-9; // Lite and the source run the same code, so they agree to rounding
 
 let passed = 0;
@@ -213,11 +215,13 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
   quiet("basic");
   for (const [label, ok] of refused) assert(ok, `lite stops ${label} with UNSUPPORTED_SOLVER`);
 
-  // The same exports as the full build, and the same version
+  // The same exports and version as the full build. The bundles in dist/ are rebuilt together at a release, so
+  // compare with the full bundle rather than src/, where a new export or version comes first
+  const fullBuild = existsSync(fullBuildPath) ? await import(pathToFileURL(fullBuildPath).href) : full;
   const names = (lib) => Object.keys(lib).sort().join(", ");
-  assert(names(lite) === names(full), "the ES module has the same exports as the full build");
-  assert(names(umd) === names(full), "the UMD global has the same exports as the full build");
-  assert(lite.version === full.version, `lite reports version ${full.version}`);
+  assert(names(lite) === names(fullBuild), "the ES module has the same exports as the full build");
+  assert(names(umd) === names(fullBuild), "the UMD global has the same exports as the full build");
+  assert(lite.version === fullBuild.version, `lite reports version ${fullBuild.version}`);
 
   // No links with a scheme, and a small size
   for (const path of [esmPath, umdPath]) {

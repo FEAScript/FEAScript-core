@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -33,6 +33,8 @@ import { basicLog, debugLog } from "../utilities/logging.js";
  *  - At a small angle between two input segments, the segments are split at concentric shells (lengths in powers
  *    of two from the corner), and a skinny triangle whose short edge joins two shell vertices at the same distance
  *    from the corner is kept (Miller, Pav and Walkington), so that the refinement stops
+ *  - A triangle with two or three sides on the boundary, as at a corner of the domain, is split, and the halves
+ *    are refined again (see splitCornerTriangles)
  * The vertices are inserted in passes, each rebuilding the triangulation. In a pass, a bad triangle gets its vertex
  * only if no vertex accepted earlier in the pass lies in its circumcircle, i.e. only if the triangle would still
  * exist after those vertices; the pass is then the same as inserting the vertices one by one in that order
@@ -59,7 +61,8 @@ const MAX_PASSES = 10000;
  *  of the element center for a mesh size that varies; the largest element area is that of the equilateral
  *  triangle of this side. Without it, only the angles are refined
  * @param {number} [options.minAngle=20] - The smallest angle of the elements, in degrees. Ruppert's refinement
- *  always stops below 20.7 degrees, and usually up to about 33; above that, it may reach maxNodes
+ *  always stops below 20.7 degrees, and usually up to about 33; above that, it may reach maxNodes. Every element
+ *  has at most one side on the boundary, except at a corner of less than twice minAngle
  * @param {"linear" | "quadratic"} [options.elementOrder="linear"] - "linear" (3-node) or "quadratic" (6-node)
  *  triangles
  * @param {number} [options.maxNodes=100000] - The limit on the number of vertices (the corner nodes of the
@@ -94,7 +97,11 @@ export function generateTriangleMesh(
     maxArea = areaOf(size);
   }
   const input = readInput(normalized, { maxArea, minAngle, elementOrder, maxNodes });
-  const triangulation = refine(input);
+  // Refine, split the triangles with two or three sides on the boundary, and refine the halves again
+  let triangulation = refine(input);
+  for (let round = 0; round < 10 && splitCornerTriangles(input, triangulation) > 0; round++) {
+    triangulation = refine(input);
+  }
   const parsedMesh = toParsedMesh(input, triangulation);
   const mesh = toMeshObject(parsedMesh);
   mesh.aliases = { ...normalized.aliases };
@@ -648,6 +655,60 @@ function refinePass(input, triangulation, { cosMinAngle, offConstant, areaLimit 
   }
 
   return accepted.length + toSplit.size;
+}
+
+/**
+ * Function to split the triangles with two or three sides on the boundary (#147). At a corner of the domain, the
+ * refinement can leave one triangle whose two sides lie on the two walls. With velocity set on the walls, five of
+ * the six velocity nodes of a quadratic (Taylor-Hood) triangle are then fixed, and the flow near the corner is
+ * wrong. A vertex at the middle of the side inside the domain splits it: the vertex lies inside the circumcircle of
+ * the triangle, so the Delaunay triangulation joins it to the corner, and each half has one side on the boundary.
+ * A triangle with all three sides on the boundary gets a vertex at its centroid. This is done for every element
+ * order, so that the mesh does not depend on it (FreeFem++'s splitpbedge is similar).
+ * The split roughly halves the angle at the corner, so a corner of less than twice minAngle is left as it is: its
+ * halves would have angles below minAngle, and refining them would never end
+ * @returns {number} The number of vertices added; the caller refines the triangulation again
+ */
+function splitCornerTriangles(input, triangulation) {
+  const { vertices, options } = input;
+  const { coords, triangles, halfedges, triangleCount, segmentOfHalfedge, inside } = triangulation;
+  const x = (v) => coords[2 * v];
+  const y = (v) => coords[2 * v + 1];
+  // Whether the angle at vertex c, between the sides to a and b, is at least twice minAngle
+  const cosLimit = Math.cos((2 * options.minAngle * Math.PI) / 180);
+  const wideAngle = (c, a, b) => {
+    const [ux, uy, vx, vy] = [x(a) - x(c), y(a) - y(c), x(b) - x(c), y(b) - y(c)];
+    return (ux * vx + uy * vy) / Math.sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy)) <= cosLimit;
+  };
+
+  const added = new Set();
+  const addVertex = (key, px, py) => {
+    if (added.has(key)) return;
+    added.add(key);
+    vertices.x.push(px);
+    vertices.y.push(py);
+    vertices.kind.push(FREE);
+    vertices.parent.push(-1);
+  };
+  for (let t = 0; t < triangleCount; t++) {
+    if (!inside[t]) continue;
+    const free = [0, 1, 2].map((k) => 3 * t + k).filter((e) => segmentOfHalfedge[e] === -1);
+    if (free.length === 1) {
+      const e = free[0];
+      const a = triangles[e];
+      const b = triangles[nextHalfedge(e)];
+      const corner = triangles[prevHalfedge(e)];
+      if (!wideAngle(corner, a, b)) continue;
+      // The triangles on both sides of the edge may be corner triangles: one vertex for the edge
+      addVertex(Math.min(e, halfedges[e] === -1 ? e : halfedges[e]), (x(a) + x(b)) / 2, (y(a) + y(b)) / 2);
+    } else if (free.length === 0) {
+      const [a, b, c] = [triangles[3 * t], triangles[3 * t + 1], triangles[3 * t + 2]];
+      if (!(wideAngle(a, b, c) && wideAngle(b, c, a) && wideAngle(c, a, b))) continue;
+      addVertex(-1 - t, (x(a) + x(b) + x(c)) / 3, (y(a) + y(b) + y(c)) / 3);
+    }
+  }
+  if (added.size > 0) debugLog(`Split ${added.size} triangles with two or three sides on the boundary`);
+  return added.size;
 }
 
 // ───────────────────────────────── Output ─────────────────────────────────

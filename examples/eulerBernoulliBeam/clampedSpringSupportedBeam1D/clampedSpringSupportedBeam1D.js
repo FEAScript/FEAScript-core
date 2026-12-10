@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -35,10 +35,10 @@ model.addBoundaryCondition("3", [
 ]); // Spring support + point load
 
 // 4. Solve
-const { nodesCoordinates, fields } = model.solve();
+const { mesh, fields } = model.solve();
 
 // 5. Print the results
-const { nodesXCoordinates } = nodesCoordinates;
+const { x: nodesXCoordinates } = mesh.nodes;
 console.log("\nNode |    x (m) | Deflection w (m) | Rotation theta (rad)");
 console.log("-----|----------|-------------------|----------------------");
 for (let nodeIndex = 0; nodeIndex < nodesXCoordinates.length; nodeIndex++) {

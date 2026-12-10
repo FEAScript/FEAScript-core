@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -43,9 +43,9 @@ model.addBoundaryCondition("left", { type: "convection", h: 25, ambientTemperatu
 model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 20 }); // Right: fixed temperature
 
 // 4. Solve
-const { solutionVector, nodesCoordinates } = model.solve();
+const { fields, mesh } = model.solve();
 
 // 5. Print the results
-console.log(`Number of nodes: ${nodesCoordinates.nodesXCoordinates.length}`);
-console.log("Node coordinates (x):", nodesCoordinates.nodesXCoordinates);
-console.log("Temperature solution:", solutionVector);
+console.log(`Number of nodes: ${mesh.nodes.x.length}`);
+console.log("Node coordinates (x):", mesh.nodes.x);
+console.log("Temperature:", fields.temperature);

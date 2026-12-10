@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -14,10 +14,13 @@
  */
 
 import {
+  compileFormula,
   FEAScriptModel,
   FEAScriptWorker,
   FEAScriptError,
   importGmshMesh,
+  resultToCsv,
+  downloadResultCsv,
   generateTriangleMesh,
   generateQuadrilateralMesh,
   plotSolution,
@@ -26,7 +29,16 @@ import {
   logSystem,
   version,
 } from "feascript";
-import type { BoundaryCondition, Geometry, RunReport, SolveResult } from "feascript";
+import type {
+  BoundaryCondition,
+  FieldInfo,
+  Geometry,
+  Mesh,
+  ModelConfig,
+  RunReport,
+  SolveResult,
+  Units,
+} from "feascript";
 
 logSystem("basic");
 const versionText: string = version;
@@ -45,7 +57,17 @@ model.addBoundaryCondition("left", { type: "symmetry" });
 
 const result: SolveResult = model.solve({ tolerance: 1e-8 });
 const solution: Float64Array = result.solutionVector;
-const x: ArrayLike<number> = result.nodesCoordinates.nodesXCoordinates;
+const temperature: Float64Array = result.fields.temperature;
+const temperatureInfo: FieldInfo = result.fieldInfo.temperature;
+const temperatureUnit: string | null = temperatureInfo.unit;
+const solvedMesh: Mesh = result.mesh;
+const solvedModel:
+  | "heatConduction"
+  | "generalFormPDE"
+  | "frontPropagation"
+  | "creepingFlow"
+  | "eulerBernoulliBeam" = result.model;
+const x: ArrayLike<number> = result.nodesCoordinates.nodesXCoordinates; // Deprecated, still typed
 const info: RunReport = result.info;
 const iterations: number | null = info.iterations;
 const residual: number | null = info.residual;
@@ -59,6 +81,9 @@ const probed: Float64Array = evaluateSolution(model, result, [
 ]);
 // @ts-expect-error: points are [x, y] pairs, not separate coordinate arrays
 evaluateSolution(model, result, { x: [1], y: [0.5] });
+
+const csvText: string = resultToCsv(result);
+downloadResultCsv(result, "result.csv");
 
 // A polygon with a hole, meshed with triangles, and a generated mesh
 const geometry: Geometry = {
@@ -144,6 +169,71 @@ async function solveOnGpu() {
   const gpuResult: SolveResult = await model.solveAsync(null, { maxIterations: 5000 });
 }
 
+// A whole model as one config object: a geometry with mesh settings, or a mesh
+const heatConfig: ModelConfig = {
+  formatVersion: 1,
+  model: "heatConduction",
+  coefficients: { thermalConductivity: "1 + 0.1 * x", heatSource: (x, y) => x * y },
+  geometry: { rectangle: [1, 0.5] },
+  meshConfig: { elements: "triangles", elementOrder: "quadratic", size: "0.05 + 0.1 * x" },
+  boundaryConditions: {
+    left: { type: "constantTemperature", temperature: 200 },
+    right: { type: "convection", h: 1, ambientTemperature: 20 },
+  },
+  solver: { method: "lusolve" },
+};
+const nonlinearConfig: ModelConfig = {
+  model: "generalFormPDE",
+  nonlinear: true,
+  coefficients: { A: 1, B: 0, C: 0, D: "u * u", dDdu: "2 * u" },
+  mesh: solvedMesh,
+  boundaryConditions: { left: { type: "constantValue", value: 1 }, right: { type: "zeroGradient" } },
+  newton: { maxIterations: 50, tolerance: 1e-8 },
+};
+const beamConfig: ModelConfig = {
+  model: "eulerBernoulliBeam",
+  coefficients: { EI: 2e6, q: "-1000" },
+  geometry: { line: 4 },
+  meshConfig: { divisions: 4 },
+  boundaryConditions: {
+    1: { type: "fixed" },
+    5: [
+      { type: "force", force: -1000 },
+      { type: "moment", moment: 0 },
+    ],
+  },
+};
+
+// Units: one unit for each quantity, the others in SI
+const heatUnits: Units = { length: "mm", temperature: "C", thermalConductivity: "W/(m*K)" };
+const beamUnits: Units = {
+  length: "mm",
+  force: "kN",
+  moment: "kN*m",
+  bendingStiffness: "N*mm^2",
+  angle: "deg",
+};
+const unitsConfig: ModelConfig = { ...heatConfig, units: heatUnits };
+const unitsModel = new FEAScriptModel(unitsConfig);
+unitsModel.setUnits({ length: "m", temperature: "F" });
+unitsModel.setUnits(null);
+const resultUnits: Partial<Record<keyof Units, string>> | null = unitsModel.solve().units;
+async function unitsInWorker() {
+  const worker = new FEAScriptWorker();
+  await worker.setUnits(heatUnits);
+}
+const fahrenheitConfig: ModelConfig = { ...heatConfig, units: { temperature: "F" } };
+
+const conductivity: (...values: number[]) => number = compileFormula(
+  "1 + 0.1 * x",
+  ["x", "y"],
+  "conductivity",
+);
+const conductivityAt: number = conductivity(0.5, 0.2);
+const configModel = new FEAScriptModel(heatConfig);
+configModel.setConfig(beamConfig);
+const savedConfig: ModelConfig = configModel.toConfig({ json: true });
+
 // Errors
 try {
   model.solve();
@@ -166,6 +256,24 @@ model.setMeshConfig({ elements: "hexahedra" });
 model.setGeometry({ rectangle: [1, 2, 3] });
 // @ts-expect-error: the result has no "solution" property
 model.solve().solution;
+// @ts-expect-error: the model of a result has no Script suffix
+const oldModelName: "heatConductionScript" = model.solve().model;
+// @ts-expect-error: a field location is "nodes" in this version
+const elementField: FieldInfo = { location: "elements", unit: null, description: "" };
+// @ts-expect-error: a config uses the model names without Script
+const oldNameConfig: ModelConfig = { model: "heatConductionScript", geometry: { line: 1 }, meshConfig: {} };
+// @ts-expect-error: units are named by quantity, not by coefficient
+const coefficientUnits: Units = { k: "W/(m*K)" };
+// @ts-expect-error: a unit is text, not a conversion factor
+const factorUnits: Units = { length: 0.001 };
+// @ts-expect-error: setUnits takes units by quantity, not one unit system
+model.setUnits("mm");
+// @ts-expect-error: a config takes condition objects, not the array form of FEAScript 0.3
+const arrayConditions: ModelConfig["boundaryConditions"] = { left: ["constantTemperature", 1] };
+// @ts-expect-error: a geometry or a mesh, not both
+const bothConfig: ModelConfig = { model: "heatConduction", geometry: { line: 1 }, mesh: solvedMesh };
+// @ts-expect-error: the deprecated mesh settings of FEAScript 0.3 are not part of a config
+const oldMeshSettings: ModelConfig["meshConfig"] = { numElementsX: 10 };
 // @ts-expect-error: iterations may be null (direct solvers)
 const alwaysNumber: number = model.solve().info.iterations;
 // @ts-expect-error: unknown error code
@@ -174,3 +282,28 @@ if (new FEAScriptError("INVALID_INPUT", "").code === "NOT_FOUND") console.log();
 logSystem("verbose");
 // @ts-expect-error: internal methods are private
 model.validateModel();
+
+// The common mesh structure (#149): read a mesh, and set one built by hand
+const generatedMesh = generateQuadrilateralMesh({ rectangle: [1, 1] }, { divisions: [2, 2] });
+const meshVersion: number = generatedMesh.version;
+const meshDimension: 1 | 2 = generatedMesh.dimension;
+const firstX: number = generatedMesh.nodes.x[0];
+const firstConnectivity: number[] = generatedMesh.elementBlocks[0].connectivity[0];
+const leftNodes: number[] = generatedMesh.boundaries.left.nodes;
+model.setMesh({
+  version: 1,
+  dimension: 2,
+  nodes: { x: [0, 1, 1, 0], y: [0, 0, 1, 1], z: null },
+  elementBlocks: [
+    {
+      type: "triangle",
+      order: "linear",
+      dimension: 2,
+      connectivity: [
+        [0, 2, 1],
+        [0, 3, 2],
+      ],
+    },
+  ],
+  boundaries: { left: { sides: [[1, 1]] } },
+});

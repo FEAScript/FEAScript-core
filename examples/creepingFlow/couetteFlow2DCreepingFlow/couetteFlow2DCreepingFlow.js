@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -39,16 +39,16 @@ model.addBoundaryCondition("top", { type: "constantVelocity", u: wallVelocity, v
 model.addBoundaryCondition("right", { type: "stressFree" }); // Right: open end
 
 // 4. Solve
-const { nodesCoordinates, fields } = model.solve();
+const { mesh, fields } = model.solve();
 
 // 5. Print the results
-const { nodesYCoordinates } = nodesCoordinates;
+const { y: nodesYCoordinates } = mesh.nodes;
 const largestDeviation = Math.max(
   ...nodesYCoordinates.map((y, i) => Math.abs(fields.u[i] - (wallVelocity * y) / channelHeight)),
 );
 console.log("Velocity u along the left end (x = 0):");
 nodesYCoordinates.forEach((y, i) => {
-  if (nodesCoordinates.nodesXCoordinates[i] === 0) {
+  if (mesh.nodes.x[i] === 0) {
     console.log(
       `  y = ${y.toFixed(2)}: u = ${fields.u[i].toFixed(4)} (exact ${(wallVelocity * y) / channelHeight})`,
     );

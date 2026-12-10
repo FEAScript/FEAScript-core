@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -177,31 +177,145 @@ export type MeshConfig = {
     parsedMesh?: Mesh | undefined;
 };
 /**
- * A mesh, as returned by importGmshMesh, generateTriangleMesh, generateQuadrilateralMesh and getMesh, and taken
- * by setMesh. The properties listed are those for reading the mesh; the other ones are used by FEAScript
+ * An element type. Tetrahedra and hexahedra will follow with 3D
  */
-export type Mesh = {
+export type ElementType = "line" | "triangle" | "quadrilateral";
+/**
+ * The coordinates of the nodes: y is null in 1D, z is null in 1D and 2D
+ */
+export type MeshNodes = {
     /**
-     * - The x coordinates of the nodes
+     * - The x coordinates
      */
-    nodesXCoordinates: ArrayLike<number>;
+    x: ArrayLike<number>;
     /**
-     * - The y coordinates of the nodes (2D meshes)
+     * - The y coordinates
      */
-    nodesYCoordinates?: ArrayLike<number> | undefined;
+    y: ArrayLike<number> | null;
     /**
-     * - The dimension of the mesh
+     * - The z coordinates
      */
-    meshDimension?: "1D" | "2D" | undefined;
+    z: ArrayLike<number> | null;
+};
+/**
+ * A block of elements of one type and order. The local node orders and side numbers of each type are listed in
+ * the docs (and in src/mesh/meshFormat.js)
+ */
+export type ElementBlock = {
+    /**
+     * - The element type
+     */
+    type: ElementType;
     /**
      * - The element order
      */
+    order: "linear" | "quadratic";
+    /**
+     * - The dimension of the elements
+     */
+    dimension: 1 | 2;
+    /**
+     * - For each element, its nodes (from 0)
+     */
+    connectivity: number[][];
+};
+/**
+ * A named boundary: the element sides on it, and their nodes
+ */
+export type MeshBoundary = {
+    /**
+     * - The dimension of a side: 0 (points of 1D elements), 1 (edges of 2D
+     * elements), later 2 (faces of 3D elements)
+     */
+    dimension: 0 | 1 | 2;
+    /**
+     * - The [element, side] pairs (elements from 0)
+     */
+    sides: Array<[number, number]>;
+    /**
+     * - The nodes of the sides (from 0), in increasing order
+     */
+    nodes: number[];
+};
+/**
+ * A mesh, as returned by generateQuadrilateralMesh and getMesh, and taken by setMesh: the common mesh structure
+ * of every mesher and reader. All indices start at 0, and an element is its position in the element blocks taken
+ * one after another. The fields of FEAScript 0.4 (nodesXCoordinates, nodesYCoordinates, nodalNumbering numbered
+ * from 1, boundaryElements, meshDimension, elementOrder, elementShape) are still there and deprecated, until
+ * 0.7.0 at the earliest
+ */
+export type Mesh = {
+    /**
+     * - The version of the mesh format (1), kept in saved meshes
+     */
+    version: number;
+    /**
+     * - The dimension of the mesh
+     */
+    dimension: 1 | 2;
+    /**
+     * - The coordinates of the nodes
+     */
+    nodes: MeshNodes;
+    /**
+     * - The elements, one block per type (one block in this version)
+     */
+    elementBlocks: ElementBlock[];
+    /**
+     * - The boundaries by name, the keys of the boundary
+     * conditions
+     */
+    boundaries: Record<string, MeshBoundary>;
+    /**
+     * - Named sets of nodes (from 0)
+     */
+    nodeSets: Record<string, number[]>;
+    /**
+     * - Named sets of elements (from 0)
+     */
+    elementSets: Record<string, number[]>;
+    /**
+     * - Imported meshes: the elements of types that this version cannot use, left out
+     */
+    importReport?: {
+        skippedElements: Array<{
+            gmshType: number;
+            name: string;
+            dimension: number;
+            count: number;
+        }>;
+    } | undefined;
+    /**
+     * - Deprecated: use nodes.x
+     */
+    nodesXCoordinates: ArrayLike<number>;
+    /**
+     * - Deprecated: use nodes.y
+     */
+    nodesYCoordinates?: ArrayLike<number> | undefined;
+    /**
+     * - Deprecated: use dimension
+     */
+    meshDimension?: "1D" | "2D" | undefined;
+    /**
+     * - Deprecated: use elementBlocks[0].order
+     */
     elementOrder?: "linear" | "quadratic" | undefined;
     /**
-     * - The element shape
+     * - Deprecated: use elementBlocks[0].type
      */
     elementShape?: string | undefined;
 };
+/**
+ * A mesh to give setMesh: a mesh in the common structure (built by hand, or loaded from JSON), a mesh of a
+ * mesher or importGmshMesh, or a mesh object of FEAScript 0.4
+ */
+export type MeshInput = Mesh | (Pick<Mesh, "dimension" | "nodes" | "elementBlocks"> & {
+    version?: number;
+    boundaries?: Record<string, Partial<MeshBoundary> & Pick<MeshBoundary, "sides">>;
+    nodeSets?: Record<string, number[]>;
+    elementSets?: Record<string, number[]>;
+}) | object;
 /**
  * A boundary condition, as a type and its named parameters
  */

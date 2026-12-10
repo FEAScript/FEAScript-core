@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -26,8 +26,8 @@ const meshContent = fs.readFileSync(meshFilePath, "utf8");
 
 // Volume flow rate per unit depth through the vertical line x = xLine, from the nodes on that line
 // (trapezoidal rule over the boundary nodes, which is enough for a check of mass conservation)
-function flowRate(nodesCoordinates, u, xLine) {
-  const { nodesXCoordinates: x, nodesYCoordinates: y } = nodesCoordinates;
+function flowRate(nodes, u, xLine) {
+  const { x, y } = nodes;
   const points = [];
   for (let i = 0; i < x.length; i++) {
     if (Math.abs(x[i] - xLine) < 1e-9) points.push([y[i], u[i]]);
@@ -61,13 +61,13 @@ async function main() {
   model.addBoundaryCondition("pillars", { type: "constantVelocity", u: 0, v: 0 }); // Pillars (no-slip)
 
   // 4. Solve
-  const { nodesCoordinates, fields } = model.solve();
+  const { fields } = model.solve();
 
   // 5. Print the results
-  console.log(`Number of nodes in mesh: ${nodesCoordinates.nodesXCoordinates.length}`);
+  console.log(`Number of nodes in mesh: ${mesh.nodes.x.length}`);
   console.log(`Largest velocity magnitude: ${Math.max(...fields.velocityMagnitude).toFixed(3)}`);
-  console.log(`Flow rate at the inlet:  ${flowRate(nodesCoordinates, fields.u, 0).toFixed(4)}`);
-  console.log(`Flow rate at the outlet: ${flowRate(nodesCoordinates, fields.u, 8).toFixed(4)}`);
+  console.log(`Flow rate at the inlet:  ${flowRate(mesh.nodes, fields.u, 0).toFixed(4)}`);
+  console.log(`Flow rate at the outlet: ${flowRate(mesh.nodes, fields.u, 8).toFixed(4)}`);
 }
 
 // Run the main function

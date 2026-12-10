@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -23,7 +23,9 @@ export function readMeshConfig(meshConfig: object): object;
  */
 export function generateMesh(geometry: object, meshConfig: object): object;
 /**
- * Function to check that a value is a mesh object, and to convert a mesh of importGmshMesh to it
+ * Function to check that a value is a mesh object in the common structure (see meshFormat.js), and to
+ * convert to it a mesh of importGmshMesh, a mesh object of FEAScript 0.4, or a mesh in the common structure
+ * alone (adding the fields of 0.4 that the solvers use)
  * @param {object} mesh - A mesh object, or the result of importGmshMesh
  * @returns {object} The mesh object
  * @throws {FEAScriptError} "INVALID_INPUT" for anything else

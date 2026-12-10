@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -11,10 +11,11 @@
 import { getBoundarySides } from "../elements/basisFunctions.js";
 import { toMeshObject } from "../io/gmshReader.js";
 import { readGeometry, shown, translateOldMeshConfig } from "./geometry.js";
+import { addCommonStructure, completeCommonStructure, hasCommonStructure } from "./meshFormat.js";
 import { generateLineMesh, generateQuadrilateralMesh } from "./structuredMesh.js";
 import { generateTriangleMesh } from "./triangleMesh.js";
 import { FEAScriptError } from "../utilities/errors.js";
-import { debugLog, warnLog } from "../utilities/logging.js";
+import { debugLog, warnOnce } from "../utilities/logging.js";
 
 /**
  * Function to check the mesh configuration of setMeshConfig: the kind of elements, their order, and their
@@ -94,7 +95,9 @@ export function generateMesh(geometry, meshConfig) {
 }
 
 /**
- * Function to check that a value is a mesh object, and to convert a mesh of importGmshMesh to it
+ * Function to check that a value is a mesh object in the common structure (see meshFormat.js), and to
+ * convert to it a mesh of importGmshMesh, a mesh object of FEAScript 0.4, or a mesh in the common structure
+ * alone (adding the fields of 0.4 that the solvers use)
  * @param {object} mesh - A mesh object, or the result of importGmshMesh
  * @returns {object} The mesh object
  * @throws {FEAScriptError} "INVALID_INPUT" for anything else
@@ -108,7 +111,14 @@ export function readMesh(mesh) {
       )}.`,
     );
   }
-  if (mesh.gmshV !== undefined || mesh.boundaryNodePairs !== undefined) return toMeshObject(mesh);
+  // The raw import of FEAScript 0.4 (a mesh in the common format, from importGmshMesh, only has its fields as
+  // deprecated getters, so it is not read through them)
+  if (!hasCommonStructure(mesh) && (mesh.gmshV !== undefined || mesh.boundaryNodePairs !== undefined)) {
+    return toMeshObject(mesh);
+  }
+  // A mesh in the common structure without the fields of FEAScript 0.4, e.g. built by hand or loaded from JSON
+  if (hasCommonStructure(mesh) && mesh.nodalNumbering === undefined)
+    return completeCommonStructure({ ...mesh });
   const problems = [];
   if (!Array.isArray(mesh.nodesXCoordinates)) problems.push("nodesXCoordinates is missing.");
   if (!Array.isArray(mesh.nodalNumbering)) problems.push("nodalNumbering is missing.");
@@ -127,7 +137,8 @@ export function readMesh(mesh) {
       problems,
     );
   }
-  return mesh;
+  // A mesh object in the form of FEAScript 0.4, built by hand: add the common structure to a copy
+  return hasCommonStructure(mesh) ? mesh : addCommonStructure({ ...mesh });
 }
 
 /**
@@ -179,7 +190,8 @@ export function getModelMeshDimension(model) {
  * Function to warn that model information in the form of FEAScript 0.3 is deprecated
  */
 function warnOldModelInformation() {
-  warnLog(
+  warnOnce(
+    "oldModelInformation",
     "Model information with the mesh settings of FEAScript 0.3 in meshConfig (meshDimension, numElementsX, parsedMesh) is deprecated and will be removed in a future version. Pass the model itself, the information of FEAScriptWorker.getModelInfo(), or { solverConfig, mesh } with the mesh object.",
   );
 }

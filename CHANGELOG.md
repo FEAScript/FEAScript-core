@@ -4,6 +4,109 @@ All notable changes to FEAScript-core are documented in this file. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/) (while in 0.x, minor versions may contain breaking changes).
 
+## [Unreleased]
+
+### Added
+
+- CSV export of a result ([#154](https://github.com/FEAScript/FEAScript-core/issues/154)): `resultToCsv(result)`
+  returns the CSV text (write it to a file in Node.js with `fs.writeFileSync(path, resultToCsv(result))`) and
+  `downloadResultCsv(result, fileName)` downloads it in the browser. One row per node, with its coordinates (`x`,
+  plus `y` on 2D meshes) and every named result field, or `solution` for a result without named fields, under a
+  header row. Column units are not included yet
+- Gmsh MSH 2.2 meshes ([#176](https://github.com/FEAScript/FEAScript-core/issues/176)): `importGmshMesh` reads
+  the 2.2 text format as well as 4.1, and gives the same mesh as the 4.1 file of the same model. An element that
+  Gmsh writes once for each of its physical groups is added once and put in every group. Any other version, and
+  the binary format, throws `UNSUPPORTED_MESH` naming the version and saying how to save a 4.1 text file; before,
+  such a file gave a broken mesh with no error
+- A common mesh format ([#149](https://github.com/FEAScript/FEAScript-core/issues/149)), the same for every mesher
+  and reader: `version`, `dimension`, `nodes: { x, y, z }`, `elementBlocks` (each with its `type`, `order`,
+  `dimension` and `connectivity`), `boundaries` keyed by name (the element `sides` and the `nodes` of each), and
+  named `nodeSets` and `elementSets`. All indices start at 0. The generators, `importGmshMesh` and
+  `model.getMesh()` return it, and `setMesh` takes it, also built by hand or loaded from JSON, after checking it
+  (`INVALID_INPUT` listing every problem, `UNSUPPORTED_MESH` for a 3D mesh or more than one element block). The
+  local node orders and side numbers of each element type are documented. `y` and `z` leave room for 3D
+- Physical units with a dimension check ([#156](https://github.com/FEAScript/FEAScript-core/issues/156)):
+  `model.setUnits({ length: "mm", temperature: "C" })`, also as the `units` key of a config and in
+  `FEAScriptWorker.setUnits`. Each physical quantity of a model takes its own unit, such as `"W/(m*K)"`,
+  `"kN*m"` or `"psi"`, checked against the dimension of the quantity before anything is solved; a quantity not
+  named stays in SI. Inputs are read in these units, the solve runs in SI, and the fields and the mesh of the
+  result come back in them, with `fieldInfo.unit` and `result.units` giving the units, and the units in the
+  plot titles and CSV headers. Temperatures in °C and °F convert with their offset. Without `setUnits` every
+  number is used as before and no unit is reported. The general form PDE and front propagation take no units
+- A whole model as one config object ([#163](https://github.com/FEAScript/FEAScript-core/issues/163)):
+  `new FEAScriptModel(config)` or `model.setConfig(config)`, and `model.toConfig()` to get it back, also in
+  `FEAScriptWorker.setConfig(config)`. The object holds the `model`, its `coefficients`, a `geometry` with its
+  `meshConfig` or a `mesh`, the `boundaryConditions`, the `solver` and, for nonlinear models, `newton`, with a
+  `formatVersion`. Coefficients and the triangle mesh size can be formulas as text, such as `"1 + 0.1 * x"` or
+  `"if(x < 2, 10, 1)"`, so a whole model can be saved as JSON. Formulas are parsed by FEAScript and never run as
+  JavaScript, so they also work under a strict Content Security Policy and in the lite build; a formula that is
+  not valid throws `INVALID_INPUT` naming the position. The parser is exported as `compileFormula(text,
+  variables)`, which returns a function of the variables. `toConfig({ json: true })` refuses coefficients given
+  as JavaScript functions, which JSON cannot hold. The builder methods work as before
+- One result shape for every model and solver method ([#165](https://github.com/FEAScript/FEAScript-core/issues/165)):
+  `solve()`, `solveAsync()` and `FEAScriptWorker.solve()` return the `model` name, the `mesh` in the common
+  format, and named `fields` for every model, one `Float64Array` per field with one value per mesh node:
+  `temperature` for heat conduction, `u` for the general form PDE and front propagation, as before `u`, `v`, `p`
+  and `velocityMagnitude` for creeping flow and `w` and `theta` for the beam. `fieldInfo` gives the location,
+  unit (null until units are added) and meaning of each field. The creeping flow pressure is solved at the
+  corner nodes and averaged at the others, as before, and `fieldInfo.p` says so. `solutionVector` stays: the raw
+  unknowns, in solver order. The CSV export names the column of a heat conduction result `temperature` and
+  that of the other scalar models `u`, instead of `solution`
+- Node and element sets from Gmsh: each `Physical Point` group becomes a node set and each `Physical Surface` group
+  an element set, keyed by name
+
+### Changed
+
+- `importGmshMesh` returns the mesh in the common format instead of the mesh as read from the file. Its properties
+  of 0.4 (`nodalNumbering.quadElements` and `.triangleElements`, `boundaryNodePairs`, `physicalPropMap`,
+  `boundaryConditions`, `elementTypes`, `gmshV`, `ascii`, `fltBytes`) can still be read, with a deprecation
+  warning at the first read of each. They are not copied with the mesh (JSON, web workers). A mesh in the form of
+  0.4 built by hand still works with `setMesh`
+- `importGmshMesh` leaves out the elements it cannot use, such as the tetrahedra of a 3D mesh or 8-node
+  quadrilaterals, with a warning, and lists them in `mesh.importReport.skippedElements` instead of failing. The
+  flat faces of a 3D mesh can be solved this way. Nodes that no 2D element uses are removed. 2D elements that are
+  not in a plane, or a mesh with no usable element left, still throw `UNSUPPORTED_MESH`, naming what was left out
+- The `"jacobi-gpu"` solver runs on [wgblas](https://github.com/manit2004/wgblas) instead of Taichi.js. The
+  system matrix stays in compressed sparse row (CSR) format on the GPU instead of being turned into a dense
+  matrix, and the arithmetic is in double-double (about 48 bits of mantissa) instead of 32-bit floats, so the
+  residual goes down to about 1e-14 instead of about 1e-7. Its default tolerance is now `1e-8` (was `1e-4`), as
+  for `"jacobi"`
+
+### Fixed
+
+- The triangle mesh generator no longer leaves a triangle with two sides on the boundary, as it did in some corners
+  of a domain ([#147](https://github.com/FEAScript/FEAScript-core/issues/147)). With velocity set on both walls,
+  five of the six velocity nodes of such a quadratic triangle were fixed, and the creeping flow near the corner
+  was wrong: in the lid-driven cavity with `size` 0.35, 0.3 or 0.15, the strongest return flow moved into a lid
+  corner. A vertex in the middle of the triangle's inner side now splits it, and the halves are refined to
+  `minAngle` again. A triangle with three sides on the boundary is split at its centroid. A corner of less than
+  twice `minAngle` keeps its triangle, since its halves would have smaller angles. Meshes that had such triangles
+  get a few more elements
+- An Euler-Bernoulli beam whose supports leave it free to move as a rigid body, and creeping flow with no
+  `"constantVelocity"` condition, throw `FEAScriptError` `"SINGULAR_MATRIX"` before assembly, for every solver
+  method the model supports ([#137](https://github.com/FEAScript/FEAScript-core/issues/137)). A beam with a
+  single `"pinned"` support returned deflections around 1e13, and creeping flow with only `"stressFree"` or no
+  conditions returned zeros. A beam needs its deflection held at two nodes (`"pinned"`, `"deflection"` or a
+  `"spring"` with non-zero stiffness), or at one node together with a held rotation (`"rotationFixed"`,
+  `"rotation"`); a `"fixed"` support holds both. A beam with an elastic foundation (`c0` non-zero at a Gauss
+  point of an element) is not checked, since the foundation can hold it. The message says which supports are
+  missing
+- A boundary line of a Gmsh 4.1 mesh goes into every physical group of its curve
+  ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)). It was put only in the first, so a condition on
+  another group of the same curve had no effect
+- A point, curve or surface of a Gmsh 4.1 mesh that is reversed in its physical group, such as
+  `Physical Line("left") = {-4};`, belongs to that group
+  ([#217](https://github.com/FEAScript/FEAScript-core/issues/217)). The group came out empty with no warning
+
+### Deprecated
+
+- The mesh properties of 0.4: `nodesXCoordinates`, `nodesYCoordinates`, `nodalNumbering` (from 1),
+  `boundaryElements`, `meshDimension`, `elementOrder` and `elementShape`. Every mesh still has them; use `nodes`,
+  `elementBlocks` and `boundaries`. Removed in 0.7.0 at the earliest, together with the properties of 0.4 of
+  `importGmshMesh`
+- `result.nodesCoordinates`: use `result.mesh.nodes`. It stays in every result, without a warning, so that
+  results sent from a worker keep it. Removed in 0.7.0 at the earliest
+
 ## [0.4.3] - 2026-12-02
 
 ### Fixed

@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -11,9 +11,9 @@
  * Regression test for LidDrivenCavity2DCreepingFlow
  *
  * Replicates the physical setup from lidDrivenCavity2DCreepingFlow.js with Q2-Q1 quadrilaterals
- * (structured and Gmsh meshes) and P2-P1 triangles (Gmsh mesh), and asserts the strongest return
- * flow (minimum x-velocity), the nodal mean x-velocity and y-velocity and the number of pressure
- * nodes against known good values. It also checks that a viscosity μ (constant or a function of
+ * (structured and Gmsh meshes) and P2-P1 triangles (Gmsh and generated meshes), and asserts the strongest
+ * return flow (minimum x-velocity) and that it lies away from the side walls, the nodal mean x-velocity and
+ * y-velocity and the number of pressure nodes against known good values. It also checks that a viscosity μ (constant or a function of
  * position) leaves the velocity unchanged and scales the pressure by μ, as the Stokes equations
  * with velocity boundary conditions require
  *
@@ -63,6 +63,19 @@ const cases = [
     expectedMeanU: 0.04319,
     expectedMeanV: -0.0002,
     expectedPressureNodes: 35,
+  },
+  {
+    // Size 0.35 used to leave a triangle in each corner with both sides on the walls, which moved the strongest
+    // return flow into a lid corner (u = -0.34549 at (0.125, 1.875)); #147
+    label: "generated P2-P1 triangles (size 0.35, minAngle 30)",
+    mesh: {
+      geometry: { rectangle: [4, 2] },
+      meshConfig: { elements: "triangles", elementOrder: "quadratic", size: 0.35, minAngle: 30 },
+    },
+    expectedMinU: -0.32274,
+    expectedMeanU: 0.0303,
+    expectedMeanV: 0,
+    expectedPressureNodes: 157,
   },
 ];
 
@@ -136,6 +149,12 @@ for (const testCase of cases) {
   const yVelocities = solution.slice(totalNodesVelocity, 2 * totalNodesVelocity);
 
   checkValue(label, "minimum u (return flow)", Math.min(...xVelocities), testCase.expectedMinU);
+  // The strongest return flow is in the recirculation below the lid, not in a corner of the cavity
+  const returnFlowX = nodesCoordinates.nodesXCoordinates[xVelocities.indexOf(Math.min(...xVelocities))];
+  assert(
+    returnFlowX > 1 && returnFlowX < 3,
+    `${label}: the strongest return flow is away from the side walls (at x = ${returnFlowX})`,
+  );
   checkValue(label, "nodal mean u", mean(xVelocities), testCase.expectedMeanU);
   checkValue(label, "nodal mean v", mean(yVelocities), testCase.expectedMeanV);
 
@@ -147,7 +166,7 @@ for (const testCase of cases) {
 
   // The structured mesh is symmetric about x = maxX / 2, and so is the Stokes flow: u(x, y) = u(maxX - x, y)
   // and v(x, y) = -v(maxX - x, y). A corner of the lid that leaks through a side wall breaks this symmetry
-  if (testCase.mesh) {
+  if (testCase.mesh?.width) {
     const { nodesXCoordinates, nodesYCoordinates } = nodesCoordinates;
     const nodeKey = (x, y) => `${x.toFixed(9)},${y.toFixed(9)}`;
     const nodeIndices = new Map(nodesXCoordinates.map((x, i) => [nodeKey(x, nodesYCoordinates[i]), i]));

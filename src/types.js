@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -110,14 +110,70 @@
  */
 
 /**
- * A mesh, as returned by importGmshMesh, generateTriangleMesh, generateQuadrilateralMesh and getMesh, and taken
- * by setMesh. The properties listed are those for reading the mesh; the other ones are used by FEAScript
+ * An element type. Tetrahedra and hexahedra will follow with 3D
+ * @typedef {"line" | "triangle" | "quadrilateral"} ElementType
+ */
+
+/**
+ * The coordinates of the nodes: y is null in 1D, z is null in 1D and 2D
+ * @typedef {object} MeshNodes
+ * @property {ArrayLike<number>} x - The x coordinates
+ * @property {ArrayLike<number> | null} y - The y coordinates
+ * @property {ArrayLike<number> | null} z - The z coordinates
+ */
+
+/**
+ * A block of elements of one type and order. The local node orders and side numbers of each type are listed in
+ * the docs (and in src/mesh/meshFormat.js)
+ * @typedef {object} ElementBlock
+ * @property {ElementType} type - The element type
+ * @property {"linear" | "quadratic"} order - The element order
+ * @property {1 | 2} dimension - The dimension of the elements
+ * @property {number[][]} connectivity - For each element, its nodes (from 0)
+ */
+
+/**
+ * A named boundary: the element sides on it, and their nodes
+ * @typedef {object} MeshBoundary
+ * @property {0 | 1 | 2} dimension - The dimension of a side: 0 (points of 1D elements), 1 (edges of 2D
+ *  elements), later 2 (faces of 3D elements)
+ * @property {Array<[number, number]>} sides - The [element, side] pairs (elements from 0)
+ * @property {number[]} nodes - The nodes of the sides (from 0), in increasing order
+ */
+
+/**
+ * A mesh, as returned by generateQuadrilateralMesh and getMesh, and taken by setMesh: the common mesh structure
+ * of every mesher and reader. All indices start at 0, and an element is its position in the element blocks taken
+ * one after another. The fields of FEAScript 0.4 (nodesXCoordinates, nodesYCoordinates, nodalNumbering numbered
+ * from 1, boundaryElements, meshDimension, elementOrder, elementShape) are still there and deprecated, until
+ * 0.7.0 at the earliest
  * @typedef {object} Mesh
- * @property {ArrayLike<number>} nodesXCoordinates - The x coordinates of the nodes
- * @property {ArrayLike<number>} [nodesYCoordinates] - The y coordinates of the nodes (2D meshes)
- * @property {"1D" | "2D"} [meshDimension] - The dimension of the mesh
- * @property {"linear" | "quadratic"} [elementOrder] - The element order
- * @property {string} [elementShape] - The element shape
+ * @property {number} version - The version of the mesh format (1), kept in saved meshes
+ * @property {1 | 2} dimension - The dimension of the mesh
+ * @property {MeshNodes} nodes - The coordinates of the nodes
+ * @property {ElementBlock[]} elementBlocks - The elements, one block per type (one block in this version)
+ * @property {Record<string, MeshBoundary>} boundaries - The boundaries by name, the keys of the boundary
+ *  conditions
+ * @property {Record<string, number[]>} nodeSets - Named sets of nodes (from 0)
+ * @property {Record<string, number[]>} elementSets - Named sets of elements (from 0)
+ * @property {{ skippedElements: Array<{ gmshType: number, name: string, dimension: number, count: number }> }}
+ *  [importReport] - Imported meshes: the elements of types that this version cannot use, left out
+ * @property {ArrayLike<number>} nodesXCoordinates - Deprecated: use nodes.x
+ * @property {ArrayLike<number>} [nodesYCoordinates] - Deprecated: use nodes.y
+ * @property {"1D" | "2D"} [meshDimension] - Deprecated: use dimension
+ * @property {"linear" | "quadratic"} [elementOrder] - Deprecated: use elementBlocks[0].order
+ * @property {string} [elementShape] - Deprecated: use elementBlocks[0].type
+ */
+
+/**
+ * A mesh to give setMesh: a mesh in the common structure (built by hand, or loaded from JSON), a mesh of a
+ * mesher or importGmshMesh, or a mesh object of FEAScript 0.4
+ * @typedef {Mesh | Pick<Mesh, "dimension" | "nodes" | "elementBlocks"> & {
+ *  version?: number,
+ *  boundaries?: Record<string, Partial<MeshBoundary> & Pick<MeshBoundary, "sides">>,
+ *  nodeSets?: Record<string, number[]>,
+ *  elementSets?: Record<string, number[]>,
+ * } | object} MeshInput
  */
 
 // ─── Boundary conditions ──────────────────────────────────────────
@@ -147,6 +203,108 @@
  * @typedef {[string, ...number[]]} ArrayBoundaryCondition
  */
 
+// ─── Units ────────────────────────────────────────────────────────
+
+/**
+ * A unit as text, e.g. "mm", "kN", "W/(m*K)", "N*m^2" or "C". Units take SI prefixes (k, M, m, u, ...), multiply
+ * with *, divide with /, take powers with ^ and group with parentheses. Temperatures are K, C (also degC, °C)
+ * and F (also degF, °F); there are no electrical quantities, so C is never coulomb and F never farad
+ * @typedef {string} Unit
+ */
+
+/**
+ * The units of a model, for setUnits() and the `units` key of a config: one unit for each physical quantity,
+ * checked against the dimension of that quantity. A quantity not named stays in SI, the default given here.
+ * Inputs are read in these units and results are given back in them; the solve itself runs in SI. Only the
+ * quantities of the selected model may be named, and the general form PDE and front propagation, whose
+ * coefficients have no fixed physical meaning, take no units
+ * @typedef {object} Units
+ * @property {Unit} [length] - Coordinates, the geometry, the mesh size, the beam deflection and `w` (default "m")
+ * @property {Unit} [temperature] - Boundary temperatures and the result `temperature` (default "K"). A temperature
+ *  in C or F converts with its offset; inside another unit, e.g. "W/(m*C)", C and F are temperature differences
+ * @property {Unit} [thermalConductivity] - Thermal conductivity (default "W/(m*K)")
+ * @property {Unit} [heatTransferCoefficient] - The `h` of a convection condition (default "W/(m^2*K)")
+ * @property {Unit} [heatSource] - Volumetric heat source (default "W/m^3")
+ * @property {Unit} [velocity] - Boundary velocities and the results `u`, `v` and `velocityMagnitude` of creeping
+ *  flow (default "m/s")
+ * @property {Unit} [viscosity] - Dynamic viscosity (default "Pa*s")
+ * @property {Unit} [pressure] - The creeping flow pressure `p` (default "Pa")
+ * @property {Unit} [bendingStiffness] - The beam's `EI` (default "N*m^2")
+ * @property {Unit} [distributedLoad] - The beam's `q` (default "N/m")
+ * @property {Unit} [foundationStiffness] - The beam's `c0` (default "N/m^2")
+ * @property {Unit} [force] - Nodal forces (default "N")
+ * @property {Unit} [moment] - Nodal moments (default "N*m")
+ * @property {Unit} [springStiffness] - The `stiffness` of a spring condition (default "N/m")
+ * @property {Unit} [angle] - The beam's `rotation` condition and the result `theta` (default "rad")
+ */
+
+/**
+ * The name of a physical quantity of Units, e.g. "thermalConductivity"
+ * @typedef {keyof Units} Quantity
+ */
+
+// ─── Config object ────────────────────────────────────────────────
+
+/**
+ * A formula as text, e.g. "1 + 0.1 * x" or "if(x < 2, 10, 1)". It may use + - * / ^, the comparisons < > <= >=,
+ * if(condition, a, b), the functions sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, exp, log, sqrt, abs,
+ * floor, ceil, pow, min and max, the constants pi and e, and the variables x and y (and u where the model allows
+ * it). It is parsed by FEAScript, never run as JavaScript
+ * @typedef {string} Formula
+ */
+
+/**
+ * A coefficient in a config object: a constant, a formula, or a JavaScript function. Only constants and
+ * formulas can be saved as JSON
+ * @typedef {number | Formula | ((...values: number[]) => number)} ConfigCoefficient
+ */
+
+/**
+ * The mesh settings of a config object: those of setMeshConfig, without the deprecated settings of FEAScript 0.3
+ * @typedef {Pick<MeshConfig, "elements" | "elementOrder" | "divisions" | "minAngle" | "maxNodes"> & {
+ *  size?: number | Formula | ((x: number, y: number) => number),
+ * }} ConfigMeshConfig
+ */
+
+/**
+ * The settings of the Newton-Raphson method, for the nonlinear models
+ * @typedef {object} NewtonOptions
+ * @property {number} [maxIterations] - Iteration limit
+ * @property {number} [tolerance] - Tolerance on the norm of the increment
+ */
+
+/**
+ * The parts of a config object common to every model
+ * @typedef {object} ModelConfigBase
+ * @property {1} [formatVersion] - The version of the config format (1); toConfig() always writes it
+ * @property {string} [coreVersion] - The FEAScript version that wrote the config, for information only
+ * @property {Exclude<ModelName, `${string}Script`>} model - The model
+ * @property {Record<string, ConfigCoefficient>} [coefficients] - The coefficients of the model, by name
+ * @property {boolean} [nonlinear] - Solve the general form PDE with the Newton-Raphson method (default false)
+ * @property {Record<string, BoundaryCondition | BoundaryCondition[]>} [boundaryConditions] - The boundary
+ *  conditions by boundary name (for the Euler-Bernoulli beam, by 1-based node number, one condition or a list)
+ * @property {SolverOptions} [solver] - The linear solver
+ * @property {NewtonOptions} [newton] - The Newton-Raphson method, for the nonlinear models
+ * @property {Units} [units] - The units of the inputs and results, as setUnits() takes them; without it, every
+ *  number is used as given and no unit is reported
+ */
+
+/**
+ * A whole model as one object, for new FEAScriptModel(config) and setConfig(), and returned by toConfig(). The
+ * domain is a geometry with its mesh settings, or a mesh. Unknown keys are refused
+ * @typedef {ModelConfigBase & (
+ *  | { geometry: Geometry, meshConfig: ConfigMeshConfig, mesh?: never }
+ *  | { mesh: MeshInput, geometry?: never, meshConfig?: never }
+ * )} ModelConfig
+ */
+
+/**
+ * The options of toConfig()
+ * @typedef {object} ToConfigOptions
+ * @property {boolean} [json] - Throw INVALID_INPUT, naming each coefficient or mesh size that is a JavaScript
+ *  function, instead of returning it: JSON.stringify would drop it without a word (default false)
+ */
+
 // ─── Results ──────────────────────────────────────────────────────
 
 /**
@@ -171,14 +329,44 @@
  */
 
 /**
- * The result of solve() and solveAsync()
+ * Where the values of a field live. Every field of this version has one value per mesh node
+ * @typedef {"nodes"} FieldLocation
+ */
+
+/**
+ * What a field of a result holds, `result.fieldInfo[name]`
+ * @typedef {object} FieldInfo
+ * @property {FieldLocation} location - Where the values live
+ * @property {string | null} unit - The unit of the values, as set with setUnits() or the SI default of the
+ *  quantity, e.g. "C" or "m/s"; null when the model has no units set
+ * @property {string} description - The meaning of the field in plain words, e.g. "x-velocity", for labels.
+ *  Mentions values that are interpolated rather than solved, such as the creeping flow pressure at the
+ *  midside nodes
+ */
+
+/**
+ * The coordinates of the mesh nodes, as returned by FEAScript 0.4
+ * @typedef {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates?: ArrayLike<number> }} NodesCoordinates
+ */
+
+/**
+ * The result of solve() and solveAsync(), the same shape for every model and solver method
  * @typedef {object} SolveResult
- * @property {Float64Array} solutionVector - The computed unknowns, in the order of the mesh nodes
- * @property {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates?: ArrayLike<number> }} nodesCoordinates -
- *  The coordinates of the mesh nodes
- * @property {Record<string, Float64Array>} [fields] - Named fields, one value per node, for models with more
- *  than one unknown per node (creeping flow: velocityMagnitude, u, v, p; Euler-Bernoulli beam: w, theta)
+ * @property {Exclude<ModelName, `${string}Script`>} model - The model that was solved
+ * @property {Mesh} mesh - The mesh that was solved on, in the common mesh structure (as getMesh() returns it)
+ * @property {Record<string, Float64Array>} fields - The named fields, one value per mesh node, for every model:
+ *  heat conduction `temperature`; general form PDE and front propagation `u`; creeping flow `u`, `v`, `p` and
+ *  `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`
+ * @property {Record<string, FieldInfo>} fieldInfo - What each field holds, with the same keys as `fields`
+ * @property {Partial<Record<Quantity, string>> | null} units - With units set, the unit of every quantity of the
+ *  model: the unit set, or the SI unit. The fields, the mesh and the coordinates are in these units. Null
+ *  without units
  * @property {RunReport} info - The run report
+ * @property {Float64Array} solutionVector - The raw unknowns of the linear system, in solver order: one value
+ *  per node for heat conduction, the general form PDE and front propagation; `[u, v, p]` with `p` at the corner
+ *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam. With units set, they are in SI, as solved.
+ *  Use `fields` for values per node
+ * @property {NodesCoordinates} nodesCoordinates - Deprecated: use `mesh.nodes`. Kept until 0.7.0 at the earliest
  */
 
 /**
@@ -206,8 +394,11 @@
 /**
  * A result to plot: the result of solve(), solveAsync() or FEAScriptWorker.solve(), or an object with its
  * solution vector and node coordinates
- * @typedef {Pick<SolveResult, "solutionVector" | "nodesCoordinates"> & { fields?: Record<string, Float64Array> }}
- *  PlotResult
+ * @typedef {Pick<SolveResult, "solutionVector" | "nodesCoordinates"> & {
+ *  fields?: Record<string, Float64Array>,
+ *  fieldInfo?: Record<string, FieldInfo>,
+ *  units?: SolveResult["units"],
+ * }} PlotResult
  */
 
 /**

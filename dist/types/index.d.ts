@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -23,5 +23,6 @@ export const version: "0.4.3";
  * @deprecated Use `version`; printVersion will be removed in a future version
  */
 export const printVersion: "0.4.3";
+export { resultToCsv, downloadResultCsv } from "./io/csvExport.js";
 export { plotSolution, plotInterpolatedSolution } from "./visualization/plotlyPlot.js";
 export { plotSolutionVtk, plotInterpolatedSolutionVtk, createColorScale, createContourLineOptions, transformSolverOutputToVtkData, transformSolverOutputToVTP, transformSolverOutputToMLBuffers } from "./visualization/vtkPlot.js";

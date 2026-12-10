@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -18,6 +18,9 @@
  *  - Holes: no element inside a hole, and the area of the mesh is the polygon area minus the holes
  *  - Points: embedded points become nodes; a point on an edge splits it
  *  - Small input angles: the refinement ends, and away from the corner the angle target holds
+ *  - Corner triangles (#147): no element has two or three sides on the boundary, at the sizes that used to leave
+ *    one in each corner of the cavity rectangle, and the angle target still holds; a corner of less than twice
+ *    minAngle keeps its triangle
  *  - Solve: heat conduction with a linear exact solution is reproduced at every node, on linear and
  *    quadratic elements, with the boundary conditions keyed by name
  *  - Errors: a polygon that is not simple, a hole outside the shape or inside another hole, a point outside
@@ -390,6 +393,75 @@ const fineAngles = wedgeStats.filter(({ centroid }) => centroid[0] > 0.3).map(({
 assert(
   Math.min(...fineAngles) >= 20 - 1e-9,
   "wedge: away from the tip, every element has angles of at least 20 degrees",
+);
+
+// ─────────────────────────── Corner triangles ───────────────────────────
+
+basicLog("");
+basicLog("--- Triangles with two sides on the boundary (#147) ---");
+
+// The elements with two or more sides on the boundary, with their smallest angle
+const cornerElements = (mesh) => {
+  const count = new Map();
+  Object.values(mesh.boundaryElements).forEach((sides) =>
+    sides.forEach(([element]) => count.set(element, (count.get(element) ?? 0) + 1)),
+  );
+  return [...count].filter(([, sides]) => sides >= 2).map(([element]) => element);
+};
+
+// The rectangle of the lid-driven cavity: these sizes left one such triangle in each corner
+for (const size of [0.35, 0.3, 0.15]) {
+  for (const elementOrder of ["linear", "quadratic"]) {
+    const label = `rectangle 4 × 2, size ${size}, ${elementOrder}`;
+    const mesh = generateTriangleMesh({ rectangle: [4, 2] }, { size, minAngle: 30, elementOrder });
+    assert(cornerElements(mesh).length === 0, `${label}: no element has two sides on the boundary`);
+    checkQuality(label, mesh, { minAngle: 30, size, area: 8 });
+  }
+}
+const lshape = [
+  [0, 0],
+  [0.4, 0],
+  [0.4, 0.4],
+  [0.8, 0.4],
+  [0.8, 0.8],
+  [0, 0.8],
+];
+const lshapeMesh = generateTriangleMesh({ shape: lshape }, { size: 0.1, minAngle: 30 });
+assert(cornerElements(lshapeMesh).length === 0, "L-shape: no element has two sides on the boundary");
+checkQuality("L-shape", lshapeMesh, { minAngle: 30, size: 0.1, area: polygonArea(lshape) });
+
+// Without a size, the square is two triangles, each with two sides on the boundary, and a triangle is one
+// element with three; both are split, and the halves are refined to minAngle
+const coarseSquare = generateTriangleMesh({ shape: square });
+assert(
+  cornerElements(coarseSquare).length === 0,
+  "square without a size: no element has two sides on the boundary",
+);
+checkQuality("square without a size", coarseSquare, { minAngle: 20, size: Infinity, area: 1 });
+const rightTriangle = [
+  [0, 0],
+  [1, 0],
+  [0, 1],
+];
+const coarseTriangle = generateTriangleMesh({ shape: rightTriangle });
+assert(
+  cornerElements(coarseTriangle).length === 0,
+  "triangle without a size: no element has two sides on the boundary",
+);
+checkQuality("triangle without a size", coarseTriangle, { minAngle: 20, size: Infinity, area: 0.5 });
+
+// A corner of less than twice minAngle is left: its halves would have angles below minAngle
+const sharp = [
+  [0, 0],
+  [4, 0],
+  [4, 4 * Math.tan(Math.PI / 12)],
+];
+const sharpMesh = generateTriangleMesh({ shape: sharp }, { size: 0.4 });
+const sharpCorners = cornerElements(sharpMesh);
+const sharpTip = elementStats(sharpMesh)[sharpCorners[0]]?.centroid;
+assert(
+  sharpCorners.length === 1 && sharpTip[0] < 1 && sharpTip[1] < 0.3,
+  "15 degree corner: its triangle is left, and it is the only one with two sides on the boundary",
 );
 
 // ─────────────────────────── Solve ───────────────────────────

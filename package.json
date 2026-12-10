@@ -58,12 +58,40 @@
       "url": "https://github.com/Ed6003"
     },
     {
+      "name": "Enea Cortese",
+      "url": "https://github.com/breachato"
+    },
+    {
       "name": "Felipe Ferrari",
       "url": "https://github.com/ferrari212"
     },
     {
+      "name": "Kiran Sinha",
+      "url": "https://github.com/KiranSinha872"
+    },
+    {
+      "name": "Manit Roy",
+      "url": "https://github.com/manit2004"
+    },
+    {
+      "name": "Mehmet Ali Kaner",
+      "url": "https://github.com/mehmetalikaner"
+    },
+    {
+      "name": "Muhammad Haris",
+      "url": "https://github.com/headlessNode"
+    },
+    {
+      "name": "Omar Elshamy",
+      "url": "https://github.com/omarelshamy25x"
+    },
+    {
       "name": "Priyank Bansal",
       "url": "https://github.com/Stu-ops"
+    },
+    {
+      "name": "sahith",
+      "url": "https://github.com/chandrasahith"
     },
     {
       "name": "sridhar",
@@ -111,7 +139,7 @@
     "rollup-plugin-terser": "^7.0.2",
     "rollup-plugin-typescript2": "^0.36.0",
     "rollup-plugin-wasm": "^3.0.0",
-    "taichi.js": "^0.0.36",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "wgblas": "^2.6.0"
   }
 }

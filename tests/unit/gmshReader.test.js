@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -13,6 +13,12 @@
  * Uses the test meshes of linear and quadratic quadrilaterals and triangles
  *
  * Covers:
+ *  - importGmshMesh returns the common mesh format, which solves like the raw import; the fields of the raw
+ *    import of 0.4 can still be read, warn once, and are not copied with the mesh
+ *  - Node and element sets: the 0D physical groups become node sets and the 2D ones element sets, by name
+ *  - Elements that this version cannot use (tetrahedra, 8-node quadrilaterals) are left out and listed in the
+ *    import report; the flat faces of a 3D mesh solve, faces that are not flat and nothing left throw
+ *    UNSUPPORTED_MESH
  *  - Mesh settings detection: the mesh dimension and element order are read from the Gmsh element
  *    types, so a mesh configuration without meshDimension and elementOrder gives the same solution
  *    as one that sets them
@@ -31,7 +37,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { FEAScriptModel } from "../../src/FEAScript.js";
-import { importGmshMesh } from "../../src/io/gmshReader.js";
+import { importGmshMesh, parseGmshMesh } from "../../src/io/gmshReader.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
 import { basicLog, errorLog } from "../../src/utilities/logging.js";
 
@@ -90,7 +96,16 @@ const boundaryConditions = {
 
 const readMeshFile = (meshFile) => fs.readFileSync(path.join(meshesDirectory, meshFile), "utf8");
 
-const parseMesh = (meshContent) => importGmshMesh({ text: async () => meshContent });
+// The raw import (Gmsh node order, boundary node pairs by tag), which setMesh still takes
+const parseMesh = (meshContent) => parseGmshMesh({ text: async () => meshContent });
+const importMesh = (meshContent) => importGmshMesh({ text: async () => meshContent });
+
+// A JSON copy of a mesh, read back as setMesh reads it
+const readMeshCopy = (mesh) => {
+  const model = new FEAScriptModel();
+  model.setMesh(JSON.parse(JSON.stringify(mesh)));
+  return model.getMesh();
+};
 
 // Coordinates of the nodes referenced by a list of 1-based node numbers
 const nodeCoordinates = (mesh, nodeNumbers) =>
@@ -163,7 +178,213 @@ for (const { meshFile, elementOrder } of meshCases) {
     `${meshFile}: same solution with the deprecated numeric boundary keys (largest difference ${solutionDifference})`,
   );
 }
+// ─── Gmsh 2.2 ASCII support ──────────────────────────────────────
 
+{
+  basicLog("");
+  basicLog("[Gmsh 2.2 ASCII support]");
+
+  const meshCases = [
+    ["rect_quad_linear", "quadElements"],
+    ["rect_quad_quadratic", "quadElements"],
+    ["rect_triang_linear", "triangleElements"],
+  ];
+
+  for (const [name, elementKind] of meshCases) {
+    const legacy = await parseMesh(readMeshFile(`${name}_2.2.msh`));
+    const current = await parseMesh(readMeshFile(`${name}.msh`));
+
+    assert(legacy.gmshV === 2.2, `${name}: Gmsh 2.2 version detected`);
+
+    assert(
+      JSON.stringify(legacy.nodesXCoordinates) === JSON.stringify(current.nodesXCoordinates) &&
+        JSON.stringify(legacy.nodesYCoordinates) === JSON.stringify(current.nodesYCoordinates),
+      `${name}: identical node coordinates`,
+    );
+
+    assert(
+      JSON.stringify(legacy.nodalNumbering[elementKind]) ===
+        JSON.stringify(current.nodalNumbering[elementKind]),
+      `${name}: identical element connectivity`,
+    );
+
+    assert(
+      JSON.stringify(legacy.boundaryNodePairs) === JSON.stringify(current.boundaryNodePairs),
+      `${name}: identical boundary node pairs`,
+    );
+
+    const legacySolution = runSimulation(legacy, "lusolve").solutionVector;
+    const currentSolution = runSimulation(current, "lusolve").solutionVector;
+    const difference = largestDifference(Array.from(legacySolution), Array.from(currentSolution));
+
+    assert(difference < TOLERANCE, `${name}: identical simulation results (difference ${difference})`);
+  }
+}
+// ─── Gmsh 2.2: a surface in two physical groups ─────────────────
+
+{
+  basicLog("");
+  basicLog("[Gmsh 2.2: a surface in two physical groups]");
+
+  // Gmsh 2.2 writes an element once per physical group, and gives each copy a new element tag. Here the 30
+  // quadrilaterals of "domain" (tag 5) are written again for a second group "domain_copy" (tag 6), with the
+  // tags 51 to 80
+  const originalMesh = readMeshFile("rect_quad_linear_2.2.msh").replace(/\r\n/g, "\n");
+  const elementLines = originalMesh
+    .slice(originalMesh.indexOf("$Elements\n") + "$Elements\n".length, originalMesh.indexOf("$EndElements"))
+    .trim()
+    .split("\n")
+    .slice(1);
+  const copies = elementLines
+    .map((line) => line.split(/\s+/))
+    .filter((parts) => parts[1] === "3")
+    .map((parts, i) =>
+      [String(elementLines.length + i + 1), ...parts.slice(1, 3), "6", ...parts.slice(4)].join(" "),
+    );
+  const twoGroupsMesh = originalMesh
+    .replace("$PhysicalNames\n5\n", '$PhysicalNames\n6\n2 6 "domain_copy"\n')
+    .replace(`$Elements\n${elementLines.length}\n`, `$Elements\n${elementLines.length + copies.length}\n`)
+    .replace("$EndElements", `${copies.join("\n")}\n$EndElements`);
+
+  const twoGroups = await parseMesh(twoGroupsMesh);
+  const original = await parseMesh(originalMesh);
+
+  assert(
+    copies.length > 0 &&
+      twoGroups.nodalNumbering.quadElements.length === original.nodalNumbering.quadElements.length,
+    `the ${copies.length} copies with new element tags are not added again (${twoGroups.nodalNumbering.quadElements.length} quadrilaterals)`,
+  );
+  assert(
+    twoGroups.elementTypes[3] === original.elementTypes[3],
+    "the copies are not counted again in elementTypes",
+  );
+  assert(
+    JSON.stringify(twoGroups.physicalElements[5]) === JSON.stringify(twoGroups.physicalElements[6]),
+    "the elements are in both physical groups",
+  );
+}
+// ─── Gmsh 4.1: a curve in multiple physical groups ──────────────
+
+{
+  basicLog("");
+  basicLog("[Gmsh 4.1: a curve in multiple physical groups]");
+
+  const mesh = await parseMesh(readMeshFile("rect_multi_physical_lines_4.1.msh"));
+  const allTag = mesh.physicalPropMap.find((prop) => prop.name === "all")?.tag;
+
+  const allBoundaryPairs = mesh.boundaryNodePairs[allTag] ?? [];
+  const individualBoundaryPairs = [1, 2, 3, 4].flatMap((tag) => mesh.boundaryNodePairs[tag] ?? []);
+
+  const normalizePairs = (pairs) => pairs.map((pair) => [...pair].sort((a, b) => a - b).join(",")).sort();
+
+  assert(
+    allTag !== undefined &&
+      JSON.stringify(normalizePairs(allBoundaryPairs)) ===
+        JSON.stringify(normalizePairs(individualBoundaryPairs)),
+    "the boundary lines belong to both their individual groups and the all group",
+  );
+}
+
+// ─── Gmsh 4.1: reversed entities in physical groups ─────────────
+
+{
+  basicLog("");
+  basicLog("[Gmsh 4.1: reversed entities in physical groups]");
+
+  // Curves 1 and 4, the surface and a point are reversed in their groups, so their tags are negative in $Entities
+  const reversedContent = readMeshFile("rect_reversed_groups_4.1.msh");
+  const replaceLine = (content, line, newLine) => {
+    if (!content.includes(`\n${line}`)) throw new Error(`The mesh file has no line "${line}"`);
+    return content.replace(`\n${line}`, `\n${newLine}`);
+  };
+  const plainContent = [
+    ["1 0 0 0 1 -6", "1 0 0 0 1 6"],
+    ["1 0 0 0 4 0 0 1 -1 2", "1 0 0 0 4 0 0 1 1 2"],
+    ["4 0 0 0 0 2 0 1 -4 2", "4 0 0 0 0 2 0 1 4 2"],
+    ["1 0 0 0 4 2 0 1 -5 4", "1 0 0 0 4 2 0 1 5 4"],
+  ].reduce((content, [line, newLine]) => replaceLine(content, line, newLine), reversedContent);
+
+  const plain = await importMesh(plainContent);
+  const reversed = await importMesh(reversedContent);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  assert(
+    reversed.boundaries.left.sides.length > 0 && same(reversed.boundaries, plain.boundaries),
+    "reversed curves give the same boundaries",
+  );
+  assert(
+    reversed.elementSets.domain?.length > 0 && same(reversed.elementSets, plain.elementSets),
+    "a reversed surface gives the same element set",
+  );
+  assert(
+    reversed.nodeSets.corner?.length === 1 && same(reversed.nodeSets, plain.nodeSets),
+    "a reversed point gives the same node set",
+  );
+  assert(
+    same(
+      Array.from(runSimulation(reversed, "lusolve").solutionVector),
+      Array.from(runSimulation(plain, "lusolve").solutionVector),
+    ),
+    "reversed entities give the same solution",
+  );
+
+  const twiceContent = replaceLine(plainContent, "4 0 0 0 0 2 0 1 4 2", "4 0 0 0 0 2 0 2 4 -4 2");
+  assert(
+    same((await importMesh(twiceContent)).boundaries, plain.boundaries),
+    "a curve listed in both directions, {4, -4}, adds its sides once",
+  );
+}
+
+// ─── Unsupported Gmsh formats ────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[Unsupported Gmsh formats]");
+
+  const mesh41 = readMeshFile("rect_quad_linear.msh");
+
+  const binaryMesh = mesh41.replace("4.1 0 8", "4.1 1 8");
+  const unsupportedVersionMesh = mesh41.replace("4.1 0 8", "3.0 0 8");
+  const missingFormatMesh = mesh41.replace(/\$MeshFormat\s*\n[^\n]*\n\$EndMeshFormat\s*/, "");
+
+  const cases = [
+    {
+      name: "binary Gmsh format",
+      content: binaryMesh,
+      messageIncludes: ["4.1", "binary", "Mesh.MshFileVersion"],
+    },
+    {
+      name: "unsupported Gmsh version",
+      content: unsupportedVersionMesh,
+      messageIncludes: ["3.0", "Mesh.MshFileVersion"],
+    },
+    {
+      name: "missing Gmsh format header",
+      content: missingFormatMesh,
+      messageIncludes: ["Missing", "$MeshFormat"],
+    },
+  ];
+
+  for (const testCase of cases) {
+    let caughtError;
+
+    try {
+      await parseMesh(testCase.content);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    assert(
+      caughtError instanceof FEAScriptError && caughtError.code === "UNSUPPORTED_MESH",
+      `${testCase.name} throws UNSUPPORTED_MESH`,
+    );
+
+    assert(
+      testCase.messageIncludes.every((text) => caughtError?.message?.includes(text)),
+      `${testCase.name} has the expected error message`,
+    );
+  }
+}
 // ─── Non-contiguous node tags ───────────────────────────────────
 
 // Node tags above TAG_GAP_START are shifted by TAG_GAP, leaving tags that no node uses
@@ -315,86 +536,179 @@ for (const { meshFile, solverMethods } of meshCases) {
   );
 }
 
-// ─── Reversed entities in physical groups ───────────────────────
+// ─── The common mesh format, and the raw fields of 0.4 ───────────
 
 {
   basicLog("");
-  basicLog("[Reversed entities in physical groups]");
+  basicLog("[importGmshMesh: the common mesh format]");
 
-  /**
-   * Negate the physical tag of a curve or surface in the $Entities section of a .msh v4.1 file,
-   * matching what Gmsh writes for e.g. Physical Line("left") = {-4}; or Physical Surface("domain") = {-1};
-   */
-  function negateEntityPhysicalTag(meshContent, entityType, entityTag) {
-    const lines = meshContent.split("\n");
-    const output = [];
-    let lineIndex = 0;
+  const meshContent = readMeshFile("rect_triang_quadratic.msh");
+  const imported = await importMesh(meshContent);
+  const raw = await parseMesh(meshContent);
+  assert(
+    imported.version === 1 &&
+      imported.dimension === 2 &&
+      imported.elementBlocks[0].type === "triangle" &&
+      imported.elementBlocks[0].order === "quadratic" &&
+      ["bottom", "right", "top", "left"].every((name) => imported.boundaries[name]?.nodes.length > 0),
+    "importGmshMesh returns the common format: quadratic triangles, boundaries named after the physical groups",
+  );
 
-    while (lineIndex < lines.length) {
-      const line = lines[lineIndex++];
-      output.push(line);
+  const importedSolution = runSimulation(imported, "lusolve").solutionVector;
+  const rawSolution = runSimulation(raw, "lusolve").solutionVector;
+  assert(
+    importedSolution.length === rawSolution.length &&
+      importedSolution.every((value, i) => value === rawSolution[i]),
+    "the imported mesh and the raw import give the same solution, bit for bit",
+  );
 
-      if (line.trim() === "$Entities") {
-        const countsLine = lines[lineIndex++];
-        output.push(countsLine);
-        const [numPoints, numCurves, numSurfaces] = countsLine.trim().split(/\s+/).map(Number);
-
-        for (let i = 0; i < numPoints; i++) output.push(lines[lineIndex++]);
-
-        for (let i = 0; i < numCurves; i++) {
-          const curveLine = lines[lineIndex++];
-          const parts = curveLine.trim().split(/\s+/);
-          if (entityType === "curve" && Number(parts[0]) === entityTag && Number(parts[7]) > 0) {
-            parts[8] = String(-Math.abs(Number(parts[8])));
-            output.push(parts.join(" "));
-          } else {
-            output.push(curveLine);
-          }
-        }
-
-        for (let i = 0; i < numSurfaces; i++) {
-          const surfaceLine = lines[lineIndex++];
-          const parts = surfaceLine.trim().split(/\s+/);
-          if (entityType === "surface" && Number(parts[0]) === entityTag && Number(parts[7]) > 0) {
-            parts[8] = String(-Math.abs(Number(parts[8])));
-            output.push(parts.join(" "));
-          } else {
-            output.push(surfaceLine);
-          }
-        }
-      }
-    }
-
-    return output.join("\n");
+  // The fields of the raw import of 0.4: the same values, a warning at the first read only
+  const printed = [];
+  const consoleLog = console.log;
+  console.log = (...values) => printed.push(values.join(" "));
+  let sameValues;
+  try {
+    sameValues =
+      imported.nodalNumbering.triangleElements === imported.nodalNumbering.triangleElements &&
+      JSON.stringify(imported.nodalNumbering.triangleElements) ===
+        JSON.stringify(raw.nodalNumbering.triangleElements) &&
+      imported.nodalNumbering.quadElements.length === 0 &&
+      JSON.stringify(imported.boundaryNodePairs) === JSON.stringify(raw.boundaryNodePairs) &&
+      JSON.stringify(imported.physicalPropMap) === JSON.stringify(raw.physicalPropMap) &&
+      imported.gmshV === raw.gmshV;
+  } finally {
+    console.log = consoleLog;
   }
-
-  const originalContent = readMeshFile("rect_quad_linear.msh");
-  const originalParsed = await parseMesh(originalContent);
-  const originalSolution = runSimulation(await parseMesh(originalContent), "lusolve").solutionVector;
-
-  const reversedCurveContent = negateEntityPhysicalTag(originalContent, "curve", 4);
-  const reversedCurveParsed = await parseMesh(reversedCurveContent);
+  const warnings = printed.filter((line) => line.includes("deprecated"));
+  assert(sameValues, "the raw fields of 0.4 can still be read, with the values of the raw import");
   assert(
-    JSON.stringify(reversedCurveParsed.boundaryNodePairs) ===
-      JSON.stringify(originalParsed.boundaryNodePairs),
-    "reversed curve produces the same boundaryNodePairs as non-reversed curve",
+    warnings.length === 5 && warnings.some((line) => line.includes("triangleElements of an imported mesh")),
+    `each raw field warns once, at its first read (${warnings.length} warnings for 5 fields)`,
   );
-  const reversedCurveSolution = runSimulation(reversedCurveParsed, "lusolve").solutionVector;
+  const copy = JSON.parse(JSON.stringify(imported));
   assert(
-    largestDifference(Array.from(reversedCurveSolution), Array.from(originalSolution)) === 0,
-    "reversed curve produces the same simulation solution",
+    copy.gmshV === undefined &&
+      copy.boundaryNodePairs === undefined &&
+      copy.nodalNumbering.quadElements === undefined,
+    "the raw fields are not copied with the mesh",
+  );
+  assert(
+    runSimulation(copy, "lusolve").solutionVector.every((value, i) => value === importedSolution[i]),
+    "a JSON copy of the imported mesh gives the same solution",
+  );
+}
+
+// ─── Node and element sets ──────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[Node and element sets from the physical groups]");
+
+  // Two surfaces, "steel" (x < 2) and "copper" (x > 2), a "sensor" point embedded at (3, 1), and the four
+  // outer corners as the point group "corners"
+  const mesh = await importMesh(readMeshFile("two_materials_triang_linear.msh"));
+  const { x, y } = mesh.nodes;
+  const totalElements = mesh.elementBlocks[0].connectivity.length;
+  const centroidX = (element) =>
+    mesh.elementBlocks[0].connectivity[element].reduce((sum, node) => sum + x[node], 0) / 3;
+  assert(
+    JSON.stringify(Object.keys(mesh.nodeSets).sort()) === '["corners","sensor"]' &&
+      JSON.stringify(Object.keys(mesh.elementSets).sort()) === '["copper","steel"]',
+    "the 0D physical groups are node sets, the 2D ones element sets, keyed by name",
+  );
+  assert(
+    mesh.nodeSets.sensor.length === 1 && x[mesh.nodeSets.sensor[0]] === 3 && y[mesh.nodeSets.sensor[0]] === 1,
+    "the sensor set is the node at (3, 1)",
+  );
+  assert(
+    JSON.stringify(mesh.nodeSets.corners.map((node) => [x[node], y[node]]).sort()) ===
+      JSON.stringify([
+        [0, 0],
+        [0, 2],
+        [4, 0],
+        [4, 2],
+      ]),
+    "a point group of four points is the set of the four corner nodes",
+  );
+  assert(
+    mesh.elementSets.steel.length + mesh.elementSets.copper.length === totalElements &&
+      mesh.elementSets.steel.every((element) => centroidX(element) < 2) &&
+      mesh.elementSets.copper.every((element) => centroidX(element) > 2),
+    `the element sets split the ${totalElements} elements at the interface x = 2`,
+  );
+  const copy = readMeshCopy(mesh);
+  assert(
+    JSON.stringify(copy.nodeSets) === JSON.stringify(mesh.nodeSets) &&
+      JSON.stringify(copy.elementSets) === JSON.stringify(mesh.elementSets),
+    "the sets are kept in a JSON copy of the mesh",
+  );
+}
+
+// ─── Elements that this version cannot use ──────────────────────
+
+{
+  basicLog("");
+  basicLog("[Elements left out]");
+
+  // The unit cube in tetrahedra, with its bottom face z = 0 as a physical surface and the edge y = 0 of it as a
+  // physical curve: the tetrahedra are left out, and the flat triangles of the bottom face are the mesh
+  const bottom = await importMesh(readMeshFile("cube_tetra_bottom.msh"));
+  const [skipped] = bottom.importReport.skippedElements;
+  assert(
+    bottom.importReport.skippedElements.length === 1 &&
+      skipped.gmshType === 4 &&
+      skipped.name === "4-node tetrahedra" &&
+      skipped.dimension === 3 &&
+      skipped.count > 0,
+    `a 3D mesh: the tetrahedra are left out and listed in the import report (${skipped?.count} of them)`,
+  );
+  assert(
+    bottom.dimension === 2 &&
+      bottom.elementBlocks[0].type === "triangle" &&
+      bottom.elementSets.bottom.length === bottom.elementBlocks[0].connectivity.length &&
+      bottom.boundaries.front.nodes.every((node) => bottom.nodes.y[node] === 0),
+    "the flat triangles of the bottom face are the mesh, with the boundary front on y = 0",
+  );
+  const model = new FEAScriptModel();
+  model.setModelConfig("heatConduction");
+  model.setMesh(bottom);
+  model.addBoundaryCondition("front", { type: "constantTemperature", temperature: 5 });
+  const { solutionVector } = model.solve();
+  assert(
+    solutionVector.every((temperature) => Math.abs(temperature - 5) < 1e-10),
+    "it solves: T = 5 everywhere with T = 5 on front and no flux elsewhere",
   );
 
-  const reversedSurfaceContent = negateEntityPhysicalTag(originalContent, "surface", 1);
-  const reversedSurfaceParsed = await parseMesh(reversedSurfaceContent);
-  assert(
-    JSON.stringify(reversedSurfaceParsed.nodalNumbering) === JSON.stringify(originalParsed.nodalNumbering),
-    "reversed surface produces the same nodalNumbering as non-reversed surface",
+  const rect = await importMesh(readMeshFile("rect_quad_linear.msh"));
+  assert(rect.importReport.skippedElements.length === 0, "a 2D mesh of usable elements has nothing left out");
+
+  const expectUnsupported = async (meshFile, label, ...texts) => {
+    try {
+      await importMesh(readMeshFile(meshFile));
+      assert(false, `${label}: throws UNSUPPORTED_MESH`);
+    } catch (error) {
+      assert(
+        error instanceof FEAScriptError &&
+          error.code === "UNSUPPORTED_MESH" &&
+          texts.every((text) => error.message.includes(text)),
+        `${label}: throws UNSUPPORTED_MESH saying ${texts.map((text) => `"${text}"`).join(" and ")} (got ${
+          error.code
+        }: ${error.message})`,
+      );
+    }
+  };
+  // Every face of the cube is a physical surface: without the tetrahedra, the triangles are not in a plane
+  await expectUnsupported(
+    "cube_tetra_faces.msh",
+    "the faces of a 3D mesh",
+    "not in a plane",
+    "4-node tetrahedra",
   );
-  const reversedSurfaceSolution = runSimulation(reversedSurfaceParsed, "lusolve").solutionVector;
-  assert(
-    largestDifference(Array.from(reversedSurfaceSolution), Array.from(originalSolution)) === 0,
-    "reversed surface produces the same simulation solution",
+  // 8-node quadrilaterals only: nothing is left to solve, and the error says what was left out
+  await expectUnsupported(
+    "rect_quad8.msh",
+    "8-node quadrilaterals only",
+    "left out: 11 8-node quadrilaterals",
   );
 }
 

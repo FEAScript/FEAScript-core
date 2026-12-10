@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -46,6 +46,38 @@ class workerWrapper {
       return true;
     } catch (error) {
       console.error("FEA Worker: Error in setModelConfig", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Function to set the units of the inputs and results
+   * @param {object | null} units - The units by quantity, or null to remove them
+   * @returns {boolean} Returns true if the units are set successfully
+   * @throws Will throw an error if the units are not valid
+   */
+  setUnits(units) {
+    try {
+      this.model.setUnits(units);
+      return true;
+    } catch (error) {
+      console.error("FEA Worker: Error in setUnits", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Function to set the whole model from one config object
+   * @param {object} config - The config object, with its functions replaced by their source code
+   * @returns {boolean} Returns true if the config is set successfully
+   * @throws Will throw an error if the config is not valid
+   */
+  setConfig(config) {
+    try {
+      this.model.setConfig(deserializeFunctions(config));
+      return true;
+    } catch (error) {
+      console.error("FEA Worker: Error in setConfig", error);
       throw error;
     }
   }
@@ -133,7 +165,7 @@ class workerWrapper {
   /**
    * Function to solve the problem using the FEAScriptModel
    * @param {object} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
-   * @returns {object} Returns the solution result, including the solution vector, node coordinates, named fields (for models with more than one unknown per node), the run report (info), solver configuration, and mesh dimension
+   * @returns {object} Returns the result of solve(), with the solver configuration and the mesh dimension
    * @throws Will throw an error if the solve operation fails
    */
   solve(options = {}) {
@@ -141,10 +173,7 @@ class workerWrapper {
       const result = this.model.solve(options);
 
       return {
-        solutionVector: result.solutionVector,
-        nodesCoordinates: result.nodesCoordinates,
-        ...(result.fields && { fields: result.fields }),
-        info: result.info,
+        ...result,
         solverConfig: this.model.solverConfig,
         meshDimension: this.model.getMeshDimension(),
       };

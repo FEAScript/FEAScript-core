@@ -2,50 +2,61 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
 
 // External imports
-import * as ti from "../vendor/taichi.esm.js";
+import { init, cleanup } from "../vendor/wgblas/init.js";
+import { GpuSparseMatrix } from "../vendor/wgblas/GpuSparseMatrix.js";
+import { GpuVector } from "../vendor/wgblas/GpuVector.js";
+import { dcsrmv } from "../vendor/wgblas/dcsrmv.js";
+import { dcopy } from "../vendor/wgblas/dcopy.js";
+import { dnrm2 } from "../vendor/wgblas/dnrm2.js";
 
 // Internal imports
 import { debugLog } from "../utilities/logging.js";
 
+// The browser modules of wgblas (src/vendor/wgblas/), whose shaders are linked at build time. They run where
+// WebGPU is navigator.gpu (browsers and their workers); Node.js needs the "wgblas" package instead
+const vendoredWgblas = { init, cleanup, GpuSparseMatrix, GpuVector, dcsrmv, dcopy, dnrm2 };
+
 /**
- * Class to provide GPU-accelerated Jacobi solver using Taichi.js/WebGPU
- * Offloads iterative linear algebra to the GPU for improved performance on large systems
+ * Class to provide a GPU-accelerated Jacobi solver using wgblas/WebGPU
+ * The system matrix stays in compressed sparse row (CSR) format on the GPU, and the arithmetic runs in
+ * double-double (pairs of 32-bit floats, about 48 bits of mantissa), since WGSL has no 64-bit floats
  */
 export class WebGPUComputeEngine {
   /**
-   * Constructor to creates a WebGPUComputeEngine instance
+   * Constructor to create a WebGPUComputeEngine instance
    * The engine remains uninitialized until initialize() is called
+   * @param {object} [wgblas] - The wgblas functions and classes to use: by default the vendored browser modules;
+   *  in Node.js, the "wgblas" package (import("wgblas")), which links its shaders at run time
    */
-  constructor() {
-    this.initialized = false;
-    this.extractDiagonalKernel = null;
-    this.jacobiStepKernel = null;
-    this.swapSolutionKernel = null;
-    this.cachedSize = null;
-    this.fields = null;
+  constructor(wgblas = vendoredWgblas) {
+    this.wgblas = wgblas;
+    this.device = null;
   }
 
   /**
    * Function to initialize the WebGPU compute engine
-   * @returns {Promise<void>} Resolves when Taichi.js has finished binding to WebGPU
+   * @param {string} [powerPreference='high-performance'] - The power preference for the GPU adapter
+   * @returns {Promise<void>} Resolves when wgblas has a GPU device
    */
-  async initialize() {
-    if (this.initialized) {
-      return;
-    }
-    await ti.init();
-    this.initialized = true;
+  async initialize(powerPreference = "high-performance") {
+    if (!this.device) this.device = await this.wgblas.init({ powerPreference });
   }
 
   /**
    * Function to solve a system of linear equations using the Jacobi iterative method (GPU asynchronous version)
-   * @param {array} systemMatrix - The system matrix
+   * Each iteration computes r = R − J u and u ← u + D⁻¹ r with sparse matrix-vector products, D⁻¹ being stored as a
+   * diagonal CSR matrix, so the whole iteration stays on the GPU. Only the residual norm is read back, every few
+   * iterations
+   * @param {object} systemMatrix - The system matrix in CSR format, as SparseMatrix.toCSR() returns it:
+   *  - rowPointers: Start of each row in columnIndices and values (Int32Array, length n + 1)
+   *  - columnIndices: Column index of each stored entry, sorted within each row (Int32Array)
+   *  - values: Value of each stored entry (Float64Array)
    * @param {array} rightHandSideVector - The right-hand side vector
    * @param {array} initialGuess - Initial guess for solution vector
    * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (on the
@@ -55,134 +66,80 @@ export class WebGPUComputeEngine {
   async webgpuJacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
     await this.initialize();
     const { maxIterations, tolerance } = options;
+    const { rowPointers, columnIndices, values } = systemMatrix;
     const n = rightHandSideVector.length;
-    const flatSystemMatrix = systemMatrix.flat();
+    const device = this.device;
+    const { GpuSparseMatrix, GpuVector, dcsrmv, dcopy, dnrm2 } = this.wgblas;
 
-    // The right-hand side norm, in 64-bit floats on the CPU. The kernel divides each residual entry by it before
-    // squaring, so the sum is the squared relative residual and cannot overflow 32-bit floats
+    // The inverse of the diagonal, as a diagonal CSR matrix: one entry per row, in its own column
+    const inverseDiagonal = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
+        if (columnIndices[k] === i) inverseDiagonal[i] = 1 / values[k];
+      }
+    }
+    const diagonalPointers = Int32Array.from({ length: n + 1 }, (_, i) => i);
+    const diagonalColumns = diagonalPointers.subarray(0, n);
+
+    // The right-hand side norm, in 64-bit floats on the CPU
     let rightHandSideNorm = 0;
     for (let i = 0; i < n; i++) rightHandSideNorm += rightHandSideVector[i] * rightHandSideVector[i];
     rightHandSideNorm = Math.sqrt(rightHandSideNorm) || 1; // An absolute residual for a zero right-hand side
 
-    if (!this.fields || this.cachedSize !== n) {
-      this.fields = {
-        systemMatrixField: ti.field(ti.f32, [n * n]),
-        rightHandSideField: ti.field(ti.f32, [n]),
-        solutionField: ti.field(ti.f32, [n]),
-        updatedSolutionField: ti.field(ti.f32, [n]),
-        diagField: ti.field(ti.f32, [n]),
-        residualSquaredField: ti.field(ti.f32, [1]),
-      };
-      this.cachedSize = n;
-      // Kernels capture the fields in scope when they are compiled, so new fields need new kernels. Otherwise a
-      // solve of another size runs on the fields of the first one and returns a wrong solution as converged
-      this.extractDiagonalKernel = null;
-      this.jacobiStepKernel = null;
-      this.swapSolutionKernel = null;
-    }
+    const gpuObjects = [];
+    const upload = (object) => (gpuObjects.push(object), object);
+    try {
+      const matrix = upload(
+        GpuSparseMatrix.from(device, Float64Array.from(values), columnIndices, rowPointers, n, n),
+      );
+      const inverseDiagonalMatrix = upload(
+        GpuSparseMatrix.from(device, inverseDiagonal, diagonalColumns, diagonalPointers, n, n),
+      );
+      const rightHandSide = upload(GpuVector.from(device, Float64Array.from(rightHandSideVector)));
+      const solution = upload(GpuVector.from(device, Float64Array.from(initialGuess)));
+      const residualVector = upload(GpuVector.from(device, new Float64Array(n)));
 
-    const {
-      systemMatrixField,
-      rightHandSideField,
-      solutionField,
-      updatedSolutionField,
-      diagField,
-      residualSquaredField,
-    } = this.fields;
+      // Reading the residual norm back waits for the GPU, so it is checked only every few iterations
+      const residualCheckInterval = Math.max(1, Math.min(10, Math.floor(maxIterations / 4) || 1));
+      let iterations = maxIterations;
+      let converged = false;
 
-    systemMatrixField.fromArray(flatSystemMatrix);
-    rightHandSideField.fromArray(rightHandSideVector);
-    solutionField.fromArray(initialGuess);
-    updatedSolutionField.fromArray(initialGuess);
+      for (let iter = 0; iter < maxIterations; iter++) {
+        // r = R − J u, then u ← u + D⁻¹ r
+        await dcopy(device, n, rightHandSide, 1, residualVector, 1);
+        await dcsrmv(device, "no-transpose", -1, matrix, solution, 1, 1, residualVector, 1);
+        await dcsrmv(device, "no-transpose", 1, inverseDiagonalMatrix, residualVector, 1, 1, solution, 1);
 
-    ti.addToKernelScope({
-      systemMatrixField,
-      rightHandSideField,
-      solutionField,
-      updatedSolutionField,
-      diagField,
-      residualSquaredField,
-    });
-    if (!this.extractDiagonalKernel) {
-      this.extractDiagonalKernel = ti.kernel((size) => {
-        for (let i of ti.ndrange(size)) {
-          diagField[i] = systemMatrixField[ti.i32(i) * ti.i32(size) + ti.i32(i)];
+        const shouldCheckResidual = (iter + 1) % residualCheckInterval === 0 || iter === maxIterations - 1;
+        if (!shouldCheckResidual) continue;
+
+        // Residual of the iterate before this step, relative to the right-hand side (as the CPU Jacobi)
+        const { nrm2 } = await dnrm2(device, n, residualVector, 1);
+        const residual = nrm2 / rightHandSideNorm;
+        iterations = iter + 1;
+        debugLog(`Jacobi: Iteration ${iterations}, relative residual: ${residual}`);
+        if (residual < tolerance) {
+          converged = true;
+          break;
         }
-      });
-
-      this.jacobiStepKernel = ti.kernel((size, rightHandSideNorm) => {
-        residualSquaredField[0] = 0.0;
-        for (let i of ti.ndrange(size)) {
-          let sum = 0.0;
-          for (let j of ti.ndrange(size)) {
-            sum += systemMatrixField[ti.i32(i) * ti.i32(size) + ti.i32(j)] * solutionField[j];
-          }
-          const residual = rightHandSideField[i] - sum;
-          updatedSolutionField[i] = solutionField[i] + residual / diagField[i];
-          const relativeResidual = residual / rightHandSideNorm;
-          ti.atomicAdd(residualSquaredField[0], relativeResidual * relativeResidual);
-        }
-      });
-
-      this.swapSolutionKernel = ti.kernel((size) => {
-        for (let i of ti.ndrange(size)) {
-          solutionField[i] = updatedSolutionField[i];
-        }
-      });
-    }
-
-    this.extractDiagonalKernel(n);
-
-    const residualCheckInterval = Math.max(1, Math.min(10, Math.floor(maxIterations / 4) || 1));
-    let iterations = maxIterations;
-    let converged = false;
-
-    for (let iter = 0; iter < maxIterations; iter++) {
-      this.jacobiStepKernel(n, rightHandSideNorm);
-      this.swapSolutionKernel(n);
-
-      const shouldCheckResidual = (iter + 1) % residualCheckInterval === 0 || iter === maxIterations - 1;
-      if (!shouldCheckResidual) {
-        continue;
       }
 
-      // Residual of the iterate before this step, r = R - J u, relative to the right-hand side (as the CPU Jacobi)
-      const residual = Math.sqrt((await residualSquaredField.toArray())[0]);
-      iterations = iter + 1;
-      debugLog(`Jacobi: Iteration ${iterations}, relative residual: ${residual}`);
-      if (residual < tolerance) {
-        converged = true;
-        break;
+      if (!converged) {
+        debugLog(`Jacobi: Did not converge in ${maxIterations} iterations`);
       }
-    }
 
-    if (!converged) {
-      debugLog(`Jacobi: Did not converge in ${maxIterations} iterations`);
+      return { solutionVector: await solution.read(), iterations, converged };
+    } finally {
+      gpuObjects.forEach((object) => object.destroy());
     }
-
-    return {
-      solutionVector: await solutionField.toArray(),
-      iterations,
-      converged,
-    };
   }
 
   /**
-   * Function to destroy the compute engine and clean up resources
+   * Function to destroy the compute engine and release its GPU device
    * @returns {Promise<void>} Resolves when GPU resources have been released
    */
   async destroy() {
-    if (!this.initialized) {
-      return;
-    }
-    if (typeof ti.destroy === "function") {
-      await ti.destroy();
-    }
-    this.initialized = false;
-    this.extractDiagonalKernel = null;
-    this.jacobiStepKernel = null;
-    this.swapSolutionKernel = null;
-    this.cachedSize = null;
-    this.fields = null;
+    if (this.device) this.wgblas.cleanup(this.device);
+    this.device = null;
   }
 }

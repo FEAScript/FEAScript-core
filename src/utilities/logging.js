@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -61,4 +61,26 @@ export function errorLog(message) {
  */
 export function warnLog(message) {
   console.log("%c[WARN] " + message, "color: #FF9800; font-weight: bold;");
+}
+
+// Keys of the warnings shown by warnOnce, so that each is shown once per page load or Node.js run
+const shownWarnings = new Set();
+
+/**
+ * Function to log a warning message the first time it is called with a given key, and never again
+ * @param {string} key - Identifies the warning, e.g. "boundaryKey:0->bottom"
+ * @param {string} message - Message to log
+ */
+export function warnOnce(key, message) {
+  if (shownWarnings.has(key)) return;
+  shownWarnings.add(key);
+  warnLog(message);
+}
+
+/**
+ * Function to forget the warnings shown by warnOnce, so that each is shown again. Used only by the tests, to
+ * start each test from a clean state
+ */
+export function resetWarnOnce() {
+  shownWarnings.clear();
 }

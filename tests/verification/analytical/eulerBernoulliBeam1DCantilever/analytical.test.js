@@ -2,7 +2,7 @@
  * ════════════════════════════════════════════════════════════════
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
- *  Version: 0.4.3 | https://feascript.com
+ *  Version: 0.5.0 | https://feascript.com
  *  MIT License © 2023–2026 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
@@ -19,6 +19,8 @@
  *    Hermite beam element stiffness matrix (2 independent EI/L combinations)
  *  - Cantilever beam under a tip point load vs. the classical closed-form
  *    solution (w_tip = P*L^3/(3EI), theta_tip = P*L^2/(2EI))
+ *
+ *  - Uniform load on simply supported and cantilever beams: nodal deflections and rotations
  *
  * Run: node tests/verification/analytical/eulerBernoulliBeam1DCantilever/analytical.test.js (or npm test)
  */
@@ -119,6 +121,48 @@ assert(
   Math.abs(flatSolution[3] - thetaExact) < tolerance,
   `Tip rotation matches closed form (got ${flatSolution[3]}, expected ${thetaExact})`,
 );
+
+basicLog("");
+basicLog("[3] Uniform distributed load, simply supported and cantilever");
+
+// The model defines positive q and w in the same direction.
+const q = -250;
+const distributedMesh = prepareMesh({
+  getMesh: () => generateLineMesh(L, { elementOrder: "linear", divisions: 4 }),
+});
+const lastNode = distributedMesh.totalNodesX;
+
+for (const { label, supports, deflection, rotation } of [
+  {
+    label: "Simply supported",
+    supports: { 1: [["pinned"]], [lastNode]: [["pinned"]] },
+    deflection: (x) => (q * x * (L ** 3 - 2 * L * x ** 2 + x ** 3)) / (24 * EI),
+    rotation: (x) => (q * (L ** 3 - 6 * L * x ** 2 + 4 * x ** 3)) / (24 * EI),
+  },
+  {
+    label: "Cantilever",
+    supports: { 1: [["fixed"]] },
+    deflection: (x) => (q * x ** 2 * (6 * L ** 2 - 4 * L * x + x ** 2)) / (24 * EI),
+    rotation: (x) => (q * x * (3 * L ** 2 - 3 * L * x + x ** 2)) / (6 * EI),
+  },
+]) {
+  const system = assembleEulerBernoulliBeamMat(distributedMesh, supports, { EI: () => EI, q: () => q });
+  const { solutionVector } = solveLinearSystem("lusolve", system.jacobianMatrix, system.residualVector);
+  distributedMesh.nodesXCoordinates.forEach((x, node) => {
+    const w = solutionVector[2 * node];
+    const theta = solutionVector[2 * node + 1];
+    const expectedW = deflection(x);
+    const expectedTheta = rotation(x);
+    assert(
+      Math.abs(w - expectedW) < tolerance,
+      `${label}: deflection at x=${x} (got ${w}, expected ${expectedW})`,
+    );
+    assert(
+      Math.abs(theta - expectedTheta) < tolerance,
+      `${label}: rotation at x=${x} (got ${theta}, expected ${expectedTheta})`,
+    );
+  });
+}
 
 basicLog("");
 if (failed > 0) {
