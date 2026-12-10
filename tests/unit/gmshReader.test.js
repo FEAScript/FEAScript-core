@@ -315,5 +315,88 @@ for (const { meshFile, solverMethods } of meshCases) {
   );
 }
 
+// ─── Reversed entities in physical groups ───────────────────────
+
+{
+  basicLog("");
+  basicLog("[Reversed entities in physical groups]");
+
+  /**
+   * Negate the physical tag of a curve or surface in the $Entities section of a .msh v4.1 file,
+   * matching what Gmsh writes for e.g. Physical Line("left") = {-4}; or Physical Surface("domain") = {-1};
+   */
+  function negateEntityPhysicalTag(meshContent, entityType, entityTag) {
+    const lines = meshContent.split("\n");
+    const output = [];
+    let lineIndex = 0;
+
+    while (lineIndex < lines.length) {
+      const line = lines[lineIndex++];
+      output.push(line);
+
+      if (line.trim() === "$Entities") {
+        const countsLine = lines[lineIndex++];
+        output.push(countsLine);
+        const [numPoints, numCurves, numSurfaces] = countsLine.trim().split(/\s+/).map(Number);
+
+        for (let i = 0; i < numPoints; i++) output.push(lines[lineIndex++]);
+
+        for (let i = 0; i < numCurves; i++) {
+          const curveLine = lines[lineIndex++];
+          const parts = curveLine.trim().split(/\s+/);
+          if (entityType === "curve" && Number(parts[0]) === entityTag && Number(parts[7]) > 0) {
+            parts[8] = String(-Math.abs(Number(parts[8])));
+            output.push(parts.join(" "));
+          } else {
+            output.push(curveLine);
+          }
+        }
+
+        for (let i = 0; i < numSurfaces; i++) {
+          const surfaceLine = lines[lineIndex++];
+          const parts = surfaceLine.trim().split(/\s+/);
+          if (entityType === "surface" && Number(parts[0]) === entityTag && Number(parts[7]) > 0) {
+            parts[8] = String(-Math.abs(Number(parts[8])));
+            output.push(parts.join(" "));
+          } else {
+            output.push(surfaceLine);
+          }
+        }
+      }
+    }
+
+    return output.join("\n");
+  }
+
+  const originalContent = readMeshFile("rect_quad_linear.msh");
+  const originalParsed = await parseMesh(originalContent);
+  const originalSolution = runSimulation(await parseMesh(originalContent), "lusolve").solutionVector;
+
+  const reversedCurveContent = negateEntityPhysicalTag(originalContent, "curve", 4);
+  const reversedCurveParsed = await parseMesh(reversedCurveContent);
+  assert(
+    JSON.stringify(reversedCurveParsed.boundaryNodePairs) ===
+      JSON.stringify(originalParsed.boundaryNodePairs),
+    "reversed curve produces the same boundaryNodePairs as non-reversed curve",
+  );
+  const reversedCurveSolution = runSimulation(reversedCurveParsed, "lusolve").solutionVector;
+  assert(
+    largestDifference(Array.from(reversedCurveSolution), Array.from(originalSolution)) === 0,
+    "reversed curve produces the same simulation solution",
+  );
+
+  const reversedSurfaceContent = negateEntityPhysicalTag(originalContent, "surface", 1);
+  const reversedSurfaceParsed = await parseMesh(reversedSurfaceContent);
+  assert(
+    JSON.stringify(reversedSurfaceParsed.nodalNumbering) === JSON.stringify(originalParsed.nodalNumbering),
+    "reversed surface produces the same nodalNumbering as non-reversed surface",
+  );
+  const reversedSurfaceSolution = runSimulation(reversedSurfaceParsed, "lusolve").solutionVector;
+  assert(
+    largestDifference(Array.from(reversedSurfaceSolution), Array.from(originalSolution)) === 0,
+    "reversed surface produces the same simulation solution",
+  );
+}
+
 basicLog(`Gmsh reader tests: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
