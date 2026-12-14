@@ -48,6 +48,14 @@
  * @property {number} [maxIterations] - Iteration limit of the iterative linear solvers
  * @property {number} [tolerance] - Tolerance of the iterative linear solvers, on the residual relative to the
  *  right-hand side
+ * @property {PcgPreconditioner} [preconditioner] - The preconditioner of "pcg" (default "jacobi"); only with that
+ *  method
+ */
+
+/**
+ * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel) or "ic0"
+ * (incomplete Cholesky with no fill-in)
+ * @typedef {"jacobi" | "ssor" | "ic0"} PcgPreconditioner
  */
 
 /**

@@ -21,6 +21,14 @@
  *  - Non-convergence when maxIterations is too small; solveLinearSystem then throws NOT_CONVERGED
  *  - A non-symmetric matrix, a zero diagonal entry and a symmetric indefinite matrix throw UNSUPPORTED_SOLVER
  *
+ * PCG preconditioners ("jacobi", "ssor", "ic0"):
+ *  - SSOR applies M⁻¹ with M = (D + L) D⁻¹ (D + Lᵀ), checked against the dense product
+ *  - IC(0) of a tridiagonal matrix has no dropped fill-in, so it is the exact Cholesky factor: PCG takes one
+ *    iteration
+ *  - On a 2D Laplacian every preconditioner matches LU, with fewer iterations for SSOR and IC(0) than for Jacobi
+ *  - IC(0) on Kershaw's matrix (positive definite, but a pivot turns negative) succeeds with a diagonal shift
+ *  - An unknown preconditioner throws INVALID_INPUT
+ *
  * Sparse matrix:
  *  - Accumulation with addValue and addLocalMatrix, overwriting with setValue and row clearing with clearRow
  *  - Conversion to dense, CSR and CSC formats (sorted indices, exact zeros dropped)
@@ -47,6 +55,7 @@
 import { FEAScriptModel } from "../../src/FEAScript.js";
 import { jacobiSolver } from "../../src/solvers/jacobiSolver.js";
 import { pcgSolver } from "../../src/solvers/pcgSolver.js";
+import { createPreconditioner } from "../../src/solvers/preconditioners.js";
 import { SparseMatrix } from "../../src/linalg/sparseMatrix.js";
 import { solveLinearSystem, solveLinearSystemAsync } from "../../src/solvers/linearSystemSolver.js";
 import { mathjsLUSolver } from "../../src/solvers/mathjsLUSolver.js";
@@ -260,6 +269,140 @@ function assert(condition, message) {
       `${name} throws UNSUPPORTED_SOLVER, naming "lusolve" (got ${failure?.message})`,
     );
   }
+}
+
+// PCG preconditioners
+{
+  basicLog("");
+  basicLog("[PCG preconditioners]");
+
+  const failureOf = (run) => {
+    try {
+      run();
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
+  const largestDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
+  const options = { maxIterations: 2000, tolerance: 1e-12 };
+
+  basicLog("");
+  basicLog("[1] SSOR against the dense product");
+
+  const small = [
+    [4, -1, 0, -2],
+    [-1, 5, -2, 0],
+    [0, -2, 6, -1],
+    [-2, 0, -1, 7],
+  ];
+  const ssor = createPreconditioner("ssor", SparseMatrix.fromDense(small).toCSR(), 4);
+  // M = (D + L) D⁻¹ (D + Lᵀ); then M z must give back r
+  const lowerPlusDiagonal = small.map((row, i) => row.map((value, j) => (j <= i ? value : 0)));
+  const ssorMatrix = small.map((row, i) =>
+    row.map((_, j) => {
+      let sum = 0;
+      for (let m = 0; m < 4; m++) sum += (lowerPlusDiagonal[i][m] * lowerPlusDiagonal[j][m]) / small[m][m];
+      return sum;
+    }),
+  );
+  const r = Float64Array.from([1, -2, 3, 0.5]);
+  const z = new Float64Array(4);
+  ssor(r, z);
+  const back = ssorMatrix.map((row) => row.reduce((sum, value, j) => sum + value * z[j], 0));
+  const ssorDifference = largestDifference(back, r);
+  assert(ssorDifference < 1e-12, `M z = r (largest difference ${ssorDifference.toExponential(3)})`);
+
+  basicLog("");
+  basicLog("[2] IC(0) of a tridiagonal matrix is exact");
+
+  const n1 = 30;
+  const tridiagonal = new SparseMatrix(n1);
+  for (let i = 0; i < n1; i++) {
+    tridiagonal.setValue(i, i, 2 + i / n1);
+    if (i > 0) tridiagonal.setValue(i, i - 1, -1);
+    if (i < n1 - 1) tridiagonal.setValue(i, i + 1, -1);
+  }
+  const b1 = Array.from({ length: n1 }, (_, i) => Math.cos(i));
+  const exact = pcgSolver(tridiagonal, b1, new Float64Array(n1), { ...options, preconditioner: "ic0" });
+  const exactDifference = largestDifference(
+    exact.solutionVector,
+    mathjsLUSolver(tridiagonal, b1).solutionVector,
+  );
+  assert(
+    exact.converged && exact.iterations === 1 && exactDifference < 1e-10,
+    `PCG with IC(0) converges in one iteration and matches LU (got ${
+      exact.iterations
+    }, difference ${exactDifference.toExponential(3)})`,
+  );
+
+  basicLog("");
+  basicLog("[3] 2D Laplacian");
+
+  // 5-point Laplacian on a 20 × 20 grid of unknowns
+  const side = 20;
+  const n2 = side * side;
+  const laplacian2D = new SparseMatrix(n2);
+  for (let row = 0; row < side; row++) {
+    for (let column = 0; column < side; column++) {
+      const i = row * side + column;
+      laplacian2D.setValue(i, i, 4);
+      if (column > 0) laplacian2D.setValue(i, i - 1, -1);
+      if (column < side - 1) laplacian2D.setValue(i, i + 1, -1);
+      if (row > 0) laplacian2D.setValue(i, i - side, -1);
+      if (row < side - 1) laplacian2D.setValue(i, i + side, -1);
+    }
+  }
+  const b2 = Array.from({ length: n2 }, (_, i) => 1 + Math.sin(i));
+  const reference2D = mathjsLUSolver(laplacian2D, b2).solutionVector;
+  const iterations = {};
+  for (const preconditioner of ["jacobi", "ssor", "ic0"]) {
+    const result = pcgSolver(laplacian2D, b2, new Float64Array(n2), { ...options, preconditioner });
+    const difference = largestDifference(result.solutionVector, reference2D);
+    iterations[preconditioner] = result.iterations;
+    assert(
+      result.converged && difference < 1e-9,
+      `${preconditioner}: matches LU in ${
+        result.iterations
+      } iterations (largest difference ${difference.toExponential(3)})`,
+    );
+  }
+  assert(
+    iterations.ssor < iterations.jacobi && iterations.ic0 < iterations.jacobi,
+    `SSOR and IC(0) need fewer iterations than Jacobi (${iterations.ssor} and ${iterations.ic0} against ${iterations.jacobi})`,
+  );
+
+  basicLog("");
+  basicLog("[4] IC(0) with a diagonal shift");
+
+  // Kershaw's matrix: positive definite (eigenvalues 3 ± 2√2), but the fourth IC(0) pivot is −5
+  const kershaw = [
+    [3, -2, 0, 2],
+    [-2, 3, -2, 0],
+    [0, -2, 3, -2],
+    [2, 0, -2, 3],
+  ];
+  const b3 = [1, 2, 3, 4];
+  const shifted = pcgSolver(kershaw, b3, new Float64Array(4), { ...options, preconditioner: "ic0" });
+  const shiftedDifference = largestDifference(
+    shifted.solutionVector,
+    mathjsLUSolver(kershaw, b3).solutionVector,
+  );
+  assert(
+    shifted.converged && shiftedDifference < 1e-9,
+    `Converges and matches LU (largest difference ${shiftedDifference.toExponential(3)})`,
+  );
+
+  basicLog("");
+  basicLog("[5] Unknown preconditioner");
+
+  const unknown = failureOf(() =>
+    pcgSolver(kershaw, b3, new Float64Array(4), { ...options, preconditioner: "ilu0" }),
+  );
+  assert(
+    unknown instanceof FEAScriptError && unknown.code === "INVALID_INPUT" && unknown.message.includes("ic0"),
+    `"ilu0" throws INVALID_INPUT listing the preconditioners (got ${unknown?.message})`,
+  );
 }
 
 // Sparse matrix

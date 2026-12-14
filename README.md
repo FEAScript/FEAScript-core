@@ -189,7 +189,7 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
   `{ type: "constantTemperature", temperature: 100 }` or `{ type: "convection", h: 1, ambientTemperature: 20 }`
 - `solver` selects the linear solver: `method` is "lusolve" (the default), "jacobi", "frontal" or "pcg"
   (heat conduction, the beam, and the general-form PDE without advection), and the iterative methods also take
-  `maxIterations` and `tolerance`
+  `maxIterations` and `tolerance`; "pcg" also takes a `preconditioner`: "jacobi" (the default), "ssor" or "ic0"
 - "top" is the name of a boundary of the geometry: "left" and "right" for a line, "bottom", "right", "top" and "left" for a rectangle, the names you give the edges of a polygon, or the names of the physical groups of a Gmsh mesh
 
 Furthermore, the scripts under `examples/` contain Node.js examples. You can run them from the `FEAScript-core/` directory as follows:

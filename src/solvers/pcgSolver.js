@@ -10,6 +10,7 @@
 // Internal imports
 import { axpy, dotProduct, euclideanNorm } from "../linalg/blasUtilities.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
+import { createPreconditioner } from "./preconditioners.js";
 import { FEAScriptError } from "../utilities/errors.js";
 
 // Relative tolerance of the symmetry check: |a_ij − a_ji| must stay below it times the largest entry of the
@@ -67,7 +68,7 @@ function assertSymmetric(csr, n) {
 
 /**
  * Function to solve a symmetric definite system of linear equations with the preconditioned conjugate gradient
- * (PCG) method, with the Jacobi (diagonal) preconditioner
+ * (PCG) method, with the Jacobi (diagonal), SSOR or incomplete Cholesky (IC(0)) preconditioner
  *
  * The models assemble the Jacobian of the residual, J = −K, so their matrices are negative definite, while a
  * Dirichlet condition puts +1 on the diagonal of its (decoupled) row. Each row i is therefore multiplied by the
@@ -81,6 +82,7 @@ function assertSymmetric(csr, n) {
  * @param {object} [options] - Optional parameters for the solver:
  *  - maxIterations: The most iterations to perform
  *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
+ *  - preconditioner: "jacobi" (default), "ssor" or "ic0" (see preconditioners.js)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - iterations: The number of iterations performed
@@ -89,7 +91,7 @@ function assertSymmetric(csr, n) {
  */
 export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
   // Extract options
-  const { maxIterations, tolerance } = options;
+  const { maxIterations, tolerance, preconditioner = "jacobi" } = options;
 
   // Convert the system matrix to compressed sparse row (CSR) format
   const sparseMatrix =
@@ -118,9 +120,8 @@ export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, optio
   }
   assertSymmetric(csr, n);
 
-  // Jacobi preconditioner: the inverse of the (now positive) diagonal
-  const inverseDiagonal = new Float64Array(n);
-  for (let i = 0; i < n; i++) inverseDiagonal[i] = 1 / csrValue(csr, i, i);
+  // z = M⁻¹ r, built from the scaled matrix, whose diagonal is now positive
+  const precondition = createPreconditioner(preconditioner, csr, n);
 
   // y = A x
   const multiply = (x, y) => {
@@ -143,9 +144,9 @@ export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, optio
   multiply(solutionVector, matrixTimesDirection);
   for (let i = 0; i < n; i++) {
     residual[i] = rhs[i] - matrixTimesDirection[i];
-    preconditioned[i] = inverseDiagonal[i] * residual[i];
-    direction[i] = preconditioned[i];
   }
+  precondition(residual, preconditioned);
+  direction.set(preconditioned);
   if (euclideanNorm(residual) / rightHandSideNorm < tolerance) {
     return { solutionVector, iterations: 0, converged: true };
   }
@@ -175,7 +176,7 @@ export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, optio
     }
 
     // z = M⁻¹ r, p = z + β p
-    for (let i = 0; i < n; i++) preconditioned[i] = inverseDiagonal[i] * residual[i];
+    precondition(residual, preconditioned);
     const updatedDot = dotProduct(residual, preconditioned);
     const directionWeight = updatedDot / residualDotPreconditioned;
     residualDotPreconditioned = updatedDot;

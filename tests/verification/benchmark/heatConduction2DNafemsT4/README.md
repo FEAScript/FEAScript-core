@@ -30,10 +30,10 @@ The published target is the temperature at point E, located on edge BC at `(x = 
 
 ## Expected values
 
-| Case                  | Temperature at E | Compared against         | Tolerance |
-| --------------------- | ---------------- | ------------------------ | --------- |
-| Mesh (12 × 20)        | ≈ 18.26 °C       | NAFEMS target (18.3 °C)  | `0.1` °C  |
-| Mesh (12 × 20), `pcg` | ≈ 18.26 °C       | The `lusolve` value at E | `1e-6` °C |
+| Case                                           | Temperature at E | Compared against         | Tolerance |
+| ---------------------------------------------- | ---------------- | ------------------------ | --------- |
+| Mesh (12 × 20)                                 | ≈ 18.26 °C       | NAFEMS target (18.3 °C)  | `0.1` °C  |
+| Mesh (12 × 20), `pcg` with each preconditioner | ≈ 18.26 °C       | The `lusolve` value at E | `1e-6` °C |
 
 ## How to run
 
