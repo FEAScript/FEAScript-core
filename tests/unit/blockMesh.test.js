@@ -19,8 +19,9 @@
  *  - Divisions: `size` gives each chain of edges the largest count of its edges; `divisions` as one pair or one
  *    pair per block
  *  - Solve: heat conduction with the linear exact solution u = x is reproduced at every node, on a stepped domain
- *    of three blocks and on two blocks with a slanted shared edge, for linear and quadratic elements; the config
- *    of the model goes through JSON and gives the same result
+ *    of three blocks and on two blocks with a slanted shared edge, for linear and quadratic elements; a rectangle
+ *    split into two or four blocks gives the same mesh and solution as one rectangle; the config of the model goes
+ *    through JSON and gives the same result
  *  - Errors (INVALID_INPUT): divisions that do not match along shared edges, a name on a shared edge, blocks that
  *    overlap, meet along part of an edge or at a point of an edge, are not joined, are not convex or have other
  *    than four corners; holes or points with blocks; triangles on blocks
@@ -132,6 +133,67 @@ const maxErrorFromX = (result) =>
   result.fields.temperature.reduce((max, t, i) => Math.max(max, Math.abs(t - result.mesh.nodes.x[i])), 0);
 const temperature = (value) => ({ type: "constantTemperature", temperature: value });
 const insulated = { type: "symmetry" };
+
+/** Function to split the 2 x 1 rectangle into equal blocks with only its outer edges named */
+function rectangleBlocks(columns, rows) {
+  const width = 2 / columns;
+  const height = 1 / rows;
+  return {
+    blocks: Array.from({ length: columns * rows }, (_, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      const x0 = column * width;
+      const x1 = (column + 1) * width;
+      const y0 = row * height;
+      const y1 = (row + 1) * height;
+      return {
+        start: [x0, y0],
+        boundaries: [
+          { ...(row === 0 ? { name: "bottom" } : {}), to: [x1, y0] },
+          { ...(column === columns - 1 ? { name: "right" } : {}), to: [x1, y1] },
+          { ...(row === rows - 1 ? { name: "top" } : {}), to: [x0, y1] },
+          ...(column === 0 ? [{ name: "left" }] : [{}]),
+        ],
+      };
+    }),
+  };
+}
+
+/** Function to compare solved nodal results without relying on node numbering */
+function compareRectangleSolutions(reference, candidate, label) {
+  const sortedNodes = (result) =>
+    result.mesh.nodes.x
+      .map((x, index) => ({
+        x,
+        y: result.mesh.nodes.y[index],
+        temperature: result.fields.temperature[index],
+      }))
+      .sort((a, b) => a.x - b.x || a.y - b.y);
+  const expected = sortedNodes(reference);
+  const actual = sortedNodes(candidate);
+  if (expected.length !== actual.length) {
+    assert(false, `${label}: both meshes have the same number of nodes (${expected.length} and ${actual.length})`);
+    return;
+  }
+  const maxCoordinateError = expected.reduce(
+    (max, point, index) =>
+      Math.max(max, Math.abs(point.x - actual[index].x), Math.abs(point.y - actual[index].y)),
+    0,
+  );
+  assert(
+    maxCoordinateError < 1e-12,
+    `${label}: node coordinates match after sorting (${maxCoordinateError.toExponential(2)})`,
+  );
+  if (maxCoordinateError >= 1e-12) return;
+  const maxTemperatureDifference = expected.reduce(
+    (max, point, index) => Math.max(max, Math.abs(point.temperature - actual[index].temperature)),
+    0,
+  );
+  assert(
+    maxTemperatureDifference < 1e-10,
+    `${label}: nodal temperatures match (${maxTemperatureDifference.toExponential(2)})`,
+  );
+}
 
 // ───────────────────────────── L-shape ─────────────────────────────
 
@@ -255,6 +317,37 @@ for (const elementOrder of ["linear", "quadratic"]) {
       "the config of the model goes through JSON and gives the same result",
     );
   }
+}
+
+// ───────────────────────────── Equivalent block partitions ─────────────────────────────
+
+basicLog("");
+basicLog("--- Equivalent rectangle meshes ---");
+
+for (const elementOrder of ["linear", "quadratic"]) {
+  const conditions = {
+    left: temperature(0),
+    right: temperature(2),
+    top: insulated,
+    bottom: insulated,
+  };
+  const reference = solveLinear(
+    { rectangle: [2, 1] },
+    { elementOrder, divisions: [8, 4] },
+    conditions,
+  ).result;
+  const twoBlocks = solveLinear(
+    rectangleBlocks(2, 1),
+    { elementOrder, divisions: [[4, 4], [4, 4]] },
+    conditions,
+  ).result;
+  const fourBlocks = solveLinear(
+    rectangleBlocks(2, 2),
+    { elementOrder, divisions: [[4, 2], [4, 2], [4, 2], [4, 2]] },
+    conditions,
+  ).result;
+  compareRectangleSolutions(reference, twoBlocks, `${elementOrder}: one rectangle vs. two blocks`);
+  compareRectangleSolutions(reference, fourBlocks, `${elementOrder}: one rectangle vs. four blocks`);
 }
 
 // ───────────────────────────── Names, orientation, divisions ─────────────────────────────
