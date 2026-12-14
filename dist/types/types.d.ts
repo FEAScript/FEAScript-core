@@ -44,7 +44,17 @@ export type SolverOptions = {
      * right-hand side
      */
     tolerance?: number | undefined;
+    /**
+     * - The preconditioner of "pcg" (default "jacobi"); only with that
+     * method
+     */
+    preconditioner?: PcgPreconditioner | undefined;
 };
+/**
+ * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel) or "ic0"
+ * (incomplete Cholesky with no fill-in)
+ */
+export type PcgPreconditioner = "jacobi" | "ssor" | "ic0";
 /**
  * The options of setModelConfig
  */

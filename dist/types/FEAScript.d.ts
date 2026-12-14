@@ -39,6 +39,11 @@ export class FEAScriptModel {
          * right-hand side
          */
         tolerance?: number | undefined;
+        /**
+         * - The preconditioner of "pcg" (default "jacobi"); only with that
+         * method
+         */
+        preconditioner?: import("./types.js").PcgPreconditioner | undefined;
     } | null;
     coefficientFunctions: import("./types.js").CoefficientFunctions | null;
     coefficientInputs: any;
@@ -207,15 +212,16 @@ export class FEAScriptModel {
      * Method to set the solver options. Called by setModelConfig with its `solver` option
      * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
      *  (symmetric positive definite systems), or "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
-     *  on the residual relative to the right-hand side
+     *  on the residual relative to the right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor"
+     *  or "ic0"
      * @throws {FEAScriptError} INVALID_INPUT, listing each problem
      */
     setSolverOptions(solver: SolverOptions): void;
     /**
      * Method to get the iteration limit and tolerance of the linear solver: those of the solve call, else those of
-     * the solver options, else those of setModelConfig
+     * the solver options, else those of setModelConfig; and the preconditioner of the solver options
      * @param {object} [options] - The options of the solve call
-     * @returns {object} The maxIterations and tolerance of the linear solver
+     * @returns {object} The maxIterations, tolerance and preconditioner of the linear solver
      * @private
      */
     private getLinearSolverOptions;
