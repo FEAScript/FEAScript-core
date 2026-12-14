@@ -26,7 +26,7 @@
 
 - **Physics models:** creeping (Stokes) flow, Euler–Bernoulli beam bending, front propagation, heat conduction, general-form PDE (linear and nonlinear)
 - **Geometry and meshing:** a geometry (line, rectangle, or polygon with holes) with named boundaries, meshed with quadrilaterals (mapped grid) or triangles (Delaunay refinement, graded by position, built on [Delaunator](https://github.com/mapbox/delaunator) and [Constrainautor](https://github.com/kninnug/Constrainautor)), and unstructured mesh import from Gmsh (`.msh`) with quadrilateral and triangular elements (linear and quadratic)
-- **Solvers:** frontal, Jacobi (CPU/WebGPU) and LU, Newton–Raphson for nonlinear systems
+- **Solvers:** frontal, Jacobi (CPU/WebGPU), preconditioned conjugate gradient (PCG) and LU, Newton–Raphson for nonlinear systems
 - **Spatially varying coefficients:** `thermalConductivity(x, y)` and `heatSource(x, y)` can be scalars or functions, evaluated at each Gauss point
 - **Performance:** web worker support for multi-threaded computation
 - **Visualization:** interactive rendering with vtk.js and Plotly
@@ -122,7 +122,7 @@ FEAScript lite is a small build with no dependencies, for pages that embed a mod
 | In lite                                               | Not in lite (use the full build)                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------- |
 | Heat conduction, general-form PDE, front propagation  | Creeping flow and the Euler–Bernoulli beam (they need the LU solver) |
-| Frontal (the default in lite) and Jacobi solvers      | `"lusolve"` and `"jacobi-gpu"`                                       |
+| Frontal (the default in lite), Jacobi and PCG solvers | `"lusolve"` and `"jacobi-gpu"`                                       |
 | Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`                                                    |
 | `plotSolution`, `evaluateSolution` (Plotly for plots) | The vtk.js plots                                                     |
 
@@ -187,8 +187,9 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
 - "physicsModel" should be replaced with an actual physics model such as "heatConduction" for heat conduction problems
 - "conditionType" should be replaced with an actual boundary condition type with its parameters, such as
   `{ type: "constantTemperature", temperature: 100 }` or `{ type: "convection", h: 1, ambientTemperature: 20 }`
-- `solver` selects the linear solver: `method` is "lusolve" (the default), "jacobi" or "frontal", and the
-  iterative methods also take `maxIterations` and `tolerance`
+- `solver` selects the linear solver: `method` is "lusolve" (the default), "jacobi", "frontal" or "pcg"
+  (heat conduction, the beam, and the general-form PDE without advection), and the iterative methods also take
+  `maxIterations` and `tolerance`
 - "top" is the name of a boundary of the geometry: "left" and "right" for a line, "bottom", "right", "top" and "left" for a rectangle, the names you give the edges of a polygon, or the names of the physical groups of a Gmsh mesh
 
 Furthermore, the scripts under `examples/` contain Node.js examples. You can run them from the `FEAScript-core/` directory as follows:

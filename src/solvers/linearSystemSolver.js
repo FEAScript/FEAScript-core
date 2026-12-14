@@ -10,6 +10,7 @@
 // Internal imports
 import { jacobiSolver } from "./jacobiSolver.js";
 import { mathjsLUSolver } from "./mathjsLUSolver.js";
+import { pcgSolver } from "./pcgSolver.js";
 import { assertWebGPUAvailable } from "./webgpuAvailability.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
 import { FEAScriptError } from "../utilities/errors.js";
@@ -83,10 +84,11 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
 
 /**
  * Function to solve a system of linear equations using different solver methods
- * @param {string} solverMethod - The solver method to use ("lusolve" or "jacobi")
+ * @param {string} solverMethod - The solver method to use ("lusolve", "jacobi" or "pcg")
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
- * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi),
+ * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
+ *  and PCG),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
@@ -96,7 +98,7 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
  * @throws {FEAScriptError} If the method is unknown, or if it does not converge
  */
 export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, options = {}) {
-  // Extract options (the Jacobi tolerance applies to the residual relative to the right-hand side)
+  // Extract options (the Jacobi and PCG tolerance applies to the residual relative to the right-hand side)
   const { maxIterations = 10000, tolerance = 1e-8, ordering, pivotThreshold } = options;
 
   let solutionVector = new Float64Array(0);
@@ -129,6 +131,18 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
     converged = jacobiSolverResult.converged;
     iterations = jacobiSolverResult.iterations;
     if (converged) debugLog(`Jacobi method converged in ${iterations} iterations`);
+  } else if (solverMethod === "pcg") {
+    // Use the preconditioned conjugate gradient method (symmetric positive definite systems)
+    const initialGuess = new Float64Array(residualVector.length);
+    const pcgSolverResult = pcgSolver(jacobianMatrix, residualVector, initialGuess, {
+      maxIterations,
+      tolerance,
+    });
+
+    solutionVector = pcgSolverResult.solutionVector;
+    converged = pcgSolverResult.converged;
+    iterations = pcgSolverResult.iterations;
+    if (converged) debugLog(`PCG method converged in ${iterations} iterations`);
   } else {
     console.timeEnd("systemSolving");
     throw new FEAScriptError("UNSUPPORTED_SOLVER", `Unknown solver method: ${solverMethod}`);
@@ -136,9 +150,10 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
 
   console.timeEnd("systemSolving");
   if (!converged) {
+    const methodName = solverMethod === "pcg" ? "PCG" : "Jacobi";
     throw new FEAScriptError(
       "NOT_CONVERGED",
-      `Jacobi method did not converge after ${iterations} iterations`,
+      `${methodName} method did not converge after ${iterations} iterations`,
     );
   }
   basicLog("System solved successfully");

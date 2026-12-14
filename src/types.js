@@ -36,8 +36,9 @@
  */
 
 /**
- * A linear solver method. "jacobi-gpu" runs with solveAsync()
- * @typedef {"lusolve" | "jacobi" | "frontal" | "jacobi-gpu"} SolverMethod
+ * A linear solver method. "pcg" (preconditioned conjugate gradient) needs a symmetric positive definite system;
+ * "jacobi-gpu" runs with solveAsync()
+ * @typedef {"lusolve" | "jacobi" | "frontal" | "pcg" | "jacobi-gpu"} SolverMethod
  */
 
 /**

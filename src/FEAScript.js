@@ -111,15 +111,15 @@ const describeValue = (value) => (typeof value === "string" ? `"${value}"` : Str
 
 // Solver methods of solve() for each model. "jacobi-gpu" runs through solveAsync()
 const supportedSolverMethods = {
-  heatConduction: ["lusolve", "jacobi", "frontal"],
-  generalFormPDE: ["lusolve", "jacobi", "frontal"],
+  heatConduction: ["lusolve", "jacobi", "frontal", "pcg"],
+  generalFormPDE: ["lusolve", "jacobi", "frontal", "pcg"],
   frontPropagation: ["lusolve", "jacobi", "frontal"],
   creepingFlow: ["lusolve"],
-  eulerBernoulliBeam: ["lusolve", "jacobi"],
+  eulerBernoulliBeam: ["lusolve", "jacobi", "pcg"],
 };
 
 // Every solver method, for the check of the solver options
-const solverMethods = ["lusolve", "jacobi", "frontal", "jacobi-gpu"];
+const solverMethods = ["lusolve", "jacobi", "frontal", "pcg", "jacobi-gpu"];
 
 // Keys of the solver options
 const solverOptionKeys = ["method", "maxIterations", "tolerance"];
@@ -642,8 +642,8 @@ export class FEAScriptModel {
 
   /**
    * Method to set the solver options. Called by setModelConfig with its `solver` option
-   * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", or
-   *  "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
+   * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
+   *  (symmetric positive definite systems), or "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
    *  on the residual relative to the right-hand side
    * @throws {FEAScriptError} INVALID_INPUT, listing each problem
    */

@@ -1,7 +1,8 @@
 // FEAScript lite: a small build with no dependencies, for pages that embed a model (course pages, explainers,
 // games, offline tools). It has the full API, for every model that runs on the frontal solver: heat conduction, the
-// general-form PDE and front propagation, with the frontal (default) and Jacobi solvers. Creeping flow and the
-// Euler-Bernoulli beam need the LU solver (Jacobi diverges on the beam), so they are left out with it.
+// general-form PDE and front propagation, with the frontal (default), Jacobi and PCG solvers (PCG for heat
+// conduction and the general-form PDE). Creeping flow needs the LU solver, so it is left out with it; so is the
+// Euler-Bernoulli beam, on which Jacobi diverges (PCG solves it, but lite does not offer the beam yet).
 // Left out, each replaced by a stub that throws a FEAScriptError naming what to use instead:
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
 //  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker)
@@ -32,12 +33,15 @@ const stubs = {
   "solvers/mathjsLUSolver.js": `
     import { FEAScriptError } from "../utilities/errors.js";
     export function mathjsLUSolver() {
-      ${unsupported('"lusolve" solver', `Use "frontal" or "jacobi", or the full build for "lusolve".`)}
+      ${unsupported('"lusolve" solver', `Use "frontal", "jacobi" or "pcg", or the full build for "lusolve".`)}
     }`,
   "solvers/webgpuAvailability.js": `
     import { FEAScriptError } from "../utilities/errors.js";
     export async function assertWebGPUAvailable() {
-      ${unsupported('"jacobi-gpu" solver', `Use "frontal" or "jacobi", or the full build for "jacobi-gpu".`)}
+      ${unsupported(
+        '"jacobi-gpu" solver',
+        `Use "frontal", "jacobi" or "pcg", or the full build for "jacobi-gpu".`,
+      )}
     }`,
   "solvers/webgpuJacobiSolver.js": `
     import { FEAScriptError } from "../utilities/errors.js";
@@ -60,7 +64,7 @@ const stubs = {
 // Changes to the sources for lite, per file under src/. Each must be found, so a change in the source stops the
 // build here
 const liteHint =
-  " The lite build of FEAScript has the frontal and jacobi solvers only; the full build has them all.";
+  " The lite build of FEAScript has the frontal, jacobi and pcg solvers only; the full build has them all.";
 const modelPatches = [
   // The default solver: lusolve is not in lite
   [
@@ -68,11 +72,17 @@ const modelPatches = [
     'this.solverMethod = "frontal"; // Default solver method',
   ],
   // The solvers each model can use in lite, so a model or solver that lite leaves out fails before the mesh is built
-  ['  heatConduction: ["lusolve", "jacobi", "frontal"],', '  heatConduction: ["jacobi", "frontal"],'],
-  ['  generalFormPDE: ["lusolve", "jacobi", "frontal"],', '  generalFormPDE: ["jacobi", "frontal"],'],
+  [
+    '  heatConduction: ["lusolve", "jacobi", "frontal", "pcg"],',
+    '  heatConduction: ["jacobi", "frontal", "pcg"],',
+  ],
+  [
+    '  generalFormPDE: ["lusolve", "jacobi", "frontal", "pcg"],',
+    '  generalFormPDE: ["jacobi", "frontal", "pcg"],',
+  ],
   ['  frontPropagation: ["lusolve", "jacobi", "frontal"],', '  frontPropagation: ["jacobi", "frontal"],'],
   [
-    '  creepingFlow: ["lusolve"],\n  eulerBernoulliBeam: ["lusolve", "jacobi"],',
+    '  creepingFlow: ["lusolve"],\n  eulerBernoulliBeam: ["lusolve", "jacobi", "pcg"],',
     "  creepingFlow: [],\n  eulerBernoulliBeam: [],",
   ],
   // The error for those says why
