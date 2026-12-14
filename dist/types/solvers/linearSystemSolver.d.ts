@@ -23,7 +23,7 @@ export function relativeResidual(jacobianMatrix: SparseMatrix | array, residualV
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
- *  and PCG),
+ *  and PCG), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
