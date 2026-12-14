@@ -27,7 +27,11 @@ import { FEAScriptError } from "../utilities/errors.js";
  *       for example) can be added as other keys later
  *     - `{ name, points: [[x, y], ...] }`: a closed polygon whose edges all have one name
  *     - `[[x, y], ...]`: a closed polygon whose edges are in the boundary "boundary" (a shape) or "hole" (a hole)
- *    Several shapes, meeting edge to edge as blocks, are planned for 0.5.0 under a key of their own
+ *  - `{ blocks: [polygon, ...] }`: a 2D domain made of convex quadrilaterals that meet edge to edge, for a
+ *    quadrilateral mesh of a domain that is not one four-sided shape (an L-shape, a T, a ring of blocks). Each block
+ *    is a polygon of four points in any of the three forms; in a path, a boundary may leave out its name. The edges
+ *    two blocks share are inside the domain and have no name; an outer edge without a name is in the boundary
+ *    "boundary" (see readBlocks)
  * The boundary conditions are keyed by these names. The line and the rectangle also accept the numeric keys of
  * the structured meshes of FEAScript 0.3 ("0" to "3", in the order bottom, left, top, right) as aliases, with a
  * deprecation warning
@@ -52,9 +56,17 @@ export const shown = (value) => {
 /**
  * Function to read one polygon of the input, in one of its three forms (see above), into its points and one
  * boundary name per edge (the edge i goes from point i to point i + 1, and the last edge closes the polygon)
- * @returns {object|null} `{ label, points, names }`, or null (with the problem recorded)
+ * @param {*} value - The polygon as given
+ * @param {string} label - Where it is, for the messages, e.g. "shape" or "holes[0]"
+ * @param {string} defaultName - The name of the edges of a plain list of points
+ * @param {string[]} problems - The problems found, to add to
+ * @param {object} [options] - `allowUnnamed`: a boundary of a path may leave out its name (the name is then
+ *  null), as the inner edges of blocks do
+ * @returns {object|null} `{ label, points, names, form }`, with `form` "points", "named" or "path", or null
+ *  (with the problem recorded)
  */
-export function readPolygon(value, label, defaultName, problems) {
+export function readPolygon(value, label, defaultName, problems, { allowUnnamed = false } = {}) {
+  let form = "points";
   const isPointList = (list) => Array.isArray(list) && list.length > 0 && list.every(isPoint);
   const points = [];
   const names = [];
@@ -87,6 +99,7 @@ export function readPolygon(value, label, defaultName, problems) {
       return null;
     }
     if (unknown.length > 0) return null;
+    form = "named";
     value.points.forEach((point) => {
       points.push(point);
       names.push(name);
@@ -123,8 +136,8 @@ export function readPolygon(value, label, defaultName, problems) {
           problems.push(`${where}: unknown setting ${key}; a boundary takes name and to in this version`);
           ok = false;
         });
-      const name = boundary.name;
-      if (typeof name !== "string" || name === "") {
+      const name = allowUnnamed && boundary.name === undefined ? null : boundary.name;
+      if (name !== null && (typeof name !== "string" || name === "")) {
         problems.push(`${where}.name must be a word, the name of the boundary; got ${shown(name)}`);
         ok = false;
       }
@@ -133,7 +146,9 @@ export function readPolygon(value, label, defaultName, problems) {
       if (to === undefined) {
         if (!last) {
           problems.push(
-            `${where} ("${name}") has no "to"; only the last boundary may leave it out, to close the shape`,
+            `${where}${
+              name === null ? "" : ` ("${name}")`
+            } has no "to"; only the last boundary may leave it out, to close the shape`,
           );
           ok = false;
           return;
@@ -161,6 +176,7 @@ export function readPolygon(value, label, defaultName, problems) {
       return null;
     }
     points.pop();
+    form = "path";
   } else {
     problems.push(
       `${label} must be a path { start, boundaries: [{ name, to }] }, a polygon { name, points } or a list of [x, y] points; got ${shown(
@@ -183,7 +199,7 @@ export function readPolygon(value, label, defaultName, problems) {
     problems.push(`${label} needs at least 3 points; got ${points.length}`);
     return null;
   }
-  return { label, points, names };
+  return { label, points, names, form };
 }
 
 /**
@@ -328,6 +344,185 @@ function findShapeProblems(geometry) {
 }
 
 /**
+ * Function to read and check the blocks of a geometry `{ blocks }`: quadrilaterals that meet edge to edge, each
+ * meshed with the structured mesher and joined into one mesh (see structuredMesh.js)
+ *
+ * Each block is a polygon of exactly four points, in any of the three forms of a polygon; in the path form a
+ * boundary may leave out its name. The blocks must be convex, must not overlap, and must meet corner to corner:
+ * an edge of one block either is an edge of another block (a shared, inner edge) or touches no other block
+ * except at its corners. The blocks must be connected through their shared edges. An inner edge has no name: a
+ * name given to it in the path form is an error, while the one name of the `{ name, points }` form goes to the
+ * outer edges of the block only. An outer edge without a name is in the boundary "boundary"
+ * @param {Array} blocks - The blocks as given
+ * @param {string[]} problems - The problems found, to add to
+ * @returns {object[]|null} One `{ label, corners, names }` per block, with the corners counter-clockwise and
+ *  `names[i]` the boundary name of the edge from corner i to corner i + 1 (null for a shared edge), and the
+ *  shared edges as `neighbours[i] = { block, edge }`; or null when a problem was found
+ */
+function readBlocks(blocks, problems) {
+  if (!Array.isArray(blocks) || blocks.length === 0) {
+    problems.push(`blocks must be a list of quadrilaterals; got ${shown(blocks)}.`);
+    return null;
+  }
+
+  // Each block: four points, counter-clockwise, convex
+  const read = [];
+  blocks.forEach((value, index) => {
+    const label = `blocks[${index}]`;
+    const polygon = readPolygon(value, label, null, problems, { allowUnnamed: true });
+    if (!polygon) return;
+    if (polygon.points.length !== 4) {
+      problems.push(`${label} must have exactly 4 corners; it has ${polygon.points.length}.`);
+      return;
+    }
+    let corners = polygon.points.map((point) => point.slice());
+    let names = polygon.names.slice();
+    // A name given to one edge (the path form), not to the block as a whole
+    let explicit = names.map((name) => polygon.form === "path" && name !== null);
+    for (let i = 0; i < 4; i++) {
+      const next = corners[(i + 1) % 4];
+      if (corners[i][0] === next[0] && corners[i][1] === next[1]) {
+        problems.push(`${label}: corners ${i} and ${(i + 1) % 4} coincide.`);
+        return;
+      }
+    }
+    const signedArea = corners.reduce((sum, [x, y], i) => {
+      const [nx, ny] = corners[(i + 1) % 4];
+      return sum + x * ny - nx * y;
+    }, 0);
+    if (signedArea < 0) {
+      // Clockwise input: reverse it, starting from the second point, so that the first edge of the block stays
+      // the first edge of the input (the one divisions[0] counts), run the other way
+      corners = [corners[1], corners[0], corners[3], corners[2]];
+      names = [names[0], names[3], names[2], names[1]];
+      explicit = [explicit[0], explicit[3], explicit[2], explicit[1]];
+    }
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = corners[i];
+      const [bx, by] = corners[(i + 1) % 4];
+      const [cx, cy] = corners[(i + 2) % 4];
+      // orient2d of robust-predicates is negative for a counter-clockwise turn
+      if (orient2d(ax, ay, bx, by, cx, cy) >= 0) {
+        problems.push(`${label} must be convex; its corner (${bx}, ${by}) turns inwards or is straight.`);
+        return;
+      }
+    }
+    read.push({ label, corners, names, explicit, neighbours: [null, null, null, null] });
+  });
+  if (problems.length > 0) return null;
+
+  const samePoint = (p, q) => p[0] === q[0] && p[1] === q[1];
+  const edgeText = (block, i) =>
+    `the edge of ${block.label} from ${pointText(block.corners[i])} to ${pointText(
+      block.corners[(i + 1) % 4],
+    )}`;
+
+  // Pairs of blocks: shared edges, and edges that cross, touch or overlap in any other way
+  for (let m = 0; m < read.length; m++) {
+    for (let n = m + 1; n < read.length; n++) {
+      const A = read[m];
+      const B = read[n];
+      // One problem for each pair of blocks, the first found
+      let reported = false;
+      const report = (text) => {
+        if (!reported) problems.push(text);
+        reported = true;
+      };
+      for (let i = 0; i < 4; i++) {
+        const a = A.corners[i];
+        const b = A.corners[(i + 1) % 4];
+        for (let j = 0; j < 4; j++) {
+          const c = B.corners[j];
+          const d = B.corners[(j + 1) % 4];
+          if ((samePoint(a, d) && samePoint(b, c)) || (samePoint(a, c) && samePoint(b, d))) {
+            // A shared edge (both blocks are counter-clockwise, so it runs the other way in the second)
+            A.neighbours[i] = { block: n, edge: j };
+            B.neighbours[j] = { block: m, edge: i };
+            continue;
+          }
+          const shared = [a, b].find((p) => samePoint(p, c) || samePoint(p, d));
+          if (shared === undefined) {
+            if (segmentsMeet(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1])) {
+              report(
+                `${edgeText(A, i)} crosses or touches ${edgeText(
+                  B,
+                  j,
+                )}; blocks must meet corner to corner, along whole edges.`,
+              );
+            }
+          } else {
+            const p = samePoint(a, shared) ? b : a;
+            const q = samePoint(c, shared) ? d : c;
+            const collinear = orient2d(shared[0], shared[1], p[0], p[1], q[0], q[1]) === 0;
+            const sameWay =
+              (p[0] - shared[0]) * (q[0] - shared[0]) + (p[1] - shared[1]) * (q[1] - shared[1]) > 0;
+            if (collinear && sameWay) {
+              report(
+                `${edgeText(A, i)} and ${edgeText(
+                  B,
+                  j,
+                )} overlap without being the same edge; blocks must meet corner to corner, along whole edges.`,
+              );
+            }
+          }
+        }
+      }
+      // A block inside another, or the same block twice (no edges cross then)
+      const centre = (block) => [
+        block.corners.reduce((sum, [x]) => sum + x, 0) / 4,
+        block.corners.reduce((sum, [, y]) => sum + y, 0) / 4,
+      ];
+      const [ax, ay] = centre(A);
+      const [bx, by] = centre(B);
+      if (locateInPolygon(B.corners, ax, ay) >= 0 || locateInPolygon(A.corners, bx, by) >= 0) {
+        report(`${A.label} and ${B.label} overlap.`);
+      }
+    }
+  }
+  if (problems.length > 0) return null;
+
+  // Connected through shared edges
+  const reached = new Set([0]);
+  const queue = [0];
+  while (queue.length > 0) {
+    read[queue.shift()].neighbours.forEach((neighbour) => {
+      if (neighbour && !reached.has(neighbour.block)) {
+        reached.add(neighbour.block);
+        queue.push(neighbour.block);
+      }
+    });
+  }
+  read.forEach((block, index) => {
+    if (!reached.has(index)) {
+      problems.push(
+        `${block.label} shares no edge with blocks[0] or the blocks joined to it; the blocks must form one domain, joined along whole edges.`,
+      );
+    }
+  });
+
+  // Names: none on a shared edge, "boundary" on an unnamed outer edge
+  read.forEach((block) => {
+    for (let i = 0; i < 4; i++) {
+      if (block.neighbours[i]) {
+        if (block.explicit[i]) {
+          problems.push(
+            `${edgeText(block, i)} is named "${block.names[i]}", but it is shared with ${
+              read[block.neighbours[i].block].label
+            }, so it is inside the domain; leave out its name.`,
+          );
+        }
+        block.names[i] = null;
+      } else {
+        block.names[i] ??= "boundary";
+      }
+    }
+    delete block.explicit;
+  });
+  if (problems.length > 0) return null;
+  return read;
+}
+
+/**
  * Function to read and check the geometry given to setGeometry, and to turn it into one form: the dimension,
  * the length of a line, or the shape (one polygon, with its edge names), the holes and the points of a 2D
  * domain, with the aliases of the boundary names
@@ -346,32 +541,61 @@ export function readGeometry(geometry) {
       )}.`,
     );
   }
-  const { line, rectangle, shape, holes = [], points = [] } = geometry;
-  const forms = [line !== undefined, rectangle !== undefined, shape !== undefined].filter(Boolean).length;
-  if (geometry.shapes !== undefined || geometry.blocks !== undefined) {
+  const { line, rectangle, shape, blocks, holes = [], points = [] } = geometry;
+  const forms = [
+    line !== undefined,
+    rectangle !== undefined,
+    shape !== undefined,
+    blocks !== undefined,
+  ].filter(Boolean).length;
+  if (geometry.shapes !== undefined) {
     throw new FEAScriptError(
       "INVALID_INPUT",
-      "The domain is one shape in this version: { shape, holes, points }. Several shapes, meeting edge to edge as blocks, come in 0.5.0.",
+      'The domain is one shape { shape, holes, points }, or quadrilateral blocks that meet edge to edge { blocks }; "shapes" is not a geometry setting.',
     );
   }
   if (forms !== 1) {
     throw new FEAScriptError(
       "INVALID_INPUT",
-      `The geometry must be one of { line: length }, { rectangle: [width, height] } and { shape, holes, points }; got ${shown(
+      `The geometry must be one of { line: length }, { rectangle: [width, height] }, { shape, holes, points } and { blocks }; got ${shown(
         geometry,
       )}.`,
     );
   }
   const unknown = Object.keys(geometry).filter(
-    (key) => !["line", "rectangle", "shape", "holes", "points"].includes(key),
+    (key) => !["line", "rectangle", "shape", "blocks", "holes", "points"].includes(key),
   );
   unknown.forEach((key) =>
     problems.push(
-      key === "shapes" || key === "blocks"
-        ? `${key} is not supported in this version: the domain is one shape, with holes in "holes" (several blocks come in 0.5.0).`
-        : `Unknown geometry setting ${key}. Settings: line, rectangle, shape, holes, points.`,
+      `Unknown geometry setting ${key}. Settings: line, rectangle, shape, blocks, holes, points.`,
     ),
   );
+
+  if (blocks !== undefined) {
+    if (geometry.holes !== undefined || geometry.points !== undefined) {
+      problems.push(
+        'Blocks take no holes or points; leave a hole out of the blocks around it, or use a shape with elements: "triangles".',
+      );
+    }
+    const read = readBlocks(blocks, problems);
+    FEAScriptError.throwIfAny("INVALID_INPUT", problems);
+    const boundaryNames = [];
+    read.forEach(({ names }) =>
+      names.forEach((name) => {
+        if (name !== null && !boundaryNames.includes(name)) boundaryNames.push(name);
+      }),
+    );
+    return {
+      kind: "blocks",
+      meshDimension: "2D",
+      shapes: [],
+      holes: [],
+      points: [],
+      blocks: read,
+      boundaryNames,
+      aliases: {},
+    };
+  }
 
   if (line !== undefined) {
     if (!(Number.isFinite(line) && line > 0)) {

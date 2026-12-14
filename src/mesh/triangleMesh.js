@@ -82,6 +82,12 @@ export function generateTriangleMesh(
       "Triangle elements need a 2D geometry: a rectangle or a shape.",
     );
   }
+  if (normalized.kind === "blocks") {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      'Blocks are meshed with elements: "quadrilaterals"; for triangles, give the domain as one shape { shape, holes, points }.',
+    );
+  }
   // The largest element area from the element side: the area of the equilateral triangle of that side
   const areaOf = (side) => (Math.sqrt(3) / 4) * side * side;
   let maxArea;

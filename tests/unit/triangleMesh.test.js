@@ -614,7 +614,7 @@ expectError(
   "several shapes",
   "INVALID_INPUT",
   () => generateTriangleMesh({ shapes: [square, plate] }),
-  "0.5.0",
+  "blocks",
 );
 expectError("minAngle out of range", "INVALID_INPUT", () =>
   generateTriangleMesh({ shape: square }, { minAngle: 60 }),

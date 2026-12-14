@@ -123,6 +123,41 @@ model.setMeshConfig({
 });
 model.setMesh(generateTriangleMesh(geometry, { size: 0.1, elementOrder: "quadratic" }));
 model.setMesh(generateQuadrilateralMesh({ rectangle: [1, 1] }, { divisions: [4, 4] }));
+
+// Quadrilateral blocks that meet edge to edge: an L-shape
+const lShape: Geometry = {
+  blocks: [
+    {
+      start: [0, 0],
+      boundaries: [
+        { name: "bottom", to: [1, 0] },
+        { to: [1, 1] },
+        { name: "top", to: [0, 1] },
+        { name: "left" },
+      ],
+    },
+    {
+      start: [1, 0],
+      boundaries: [{ name: "bottom", to: [2, 0] }, { name: "right", to: [2, 1] }, { to: [1, 1] }, {}],
+    },
+    [
+      [1, 1],
+      [2, 1],
+      [2, 2],
+      [1, 2],
+    ],
+  ],
+};
+model.setGeometry(lShape);
+model.setMeshConfig({ elements: "quadrilaterals", divisions: [4, 4] });
+model.setMeshConfig({
+  elements: "quadrilaterals",
+  divisions: [
+    [4, 4],
+    [2, 4],
+    [2, 3],
+  ],
+});
 const dimension: "1D" | "2D" | null = model.getMeshDimension();
 
 // A Gmsh mesh, read from a file
@@ -257,6 +292,8 @@ model.addBoundaryCondition("top", { type: "constantTemp", temperature: 20 });
 model.setMeshConfig({ elements: "hexahedra" });
 // @ts-expect-error: a rectangle has two sides
 model.setGeometry({ rectangle: [1, 2, 3] });
+// @ts-expect-error: the divisions of a block are a pair [nx, ny]
+model.setMeshConfig({ elements: "quadrilaterals", divisions: [[4, 4, 4]] });
 // @ts-expect-error: the result has no "solution" property
 model.solve().solution;
 // @ts-expect-error: the model of a result has no Script suffix

@@ -91,10 +91,26 @@
  */
 
 /**
- * The domain of setGeometry: a line, a rectangle, or a polygon with holes
+ * One boundary of the path of a block: as a PathBoundary, but the name may be left out (an edge shared with
+ * another block has none, and an outer edge without a name is in "boundary")
+ * @typedef {object} BlockPathBoundary
+ * @property {string} [name] - The name of the boundary, used as the key of its boundary condition
+ * @property {Point | Point[]} [to] - The end point
+ */
+
+/**
+ * A block of a multi-block geometry: a convex quadrilateral, as a path, a polygon with one name (given to its
+ * outer edges) or a plain list of its four corners
+ * @typedef {{ start: Point, boundaries: BlockPathBoundary[] } | { name: string, points: Point[] } | Point[]} Block
+ */
+
+/**
+ * The domain of setGeometry: a line, a rectangle, a polygon with holes, or quadrilateral blocks that meet edge
+ * to edge
  * @typedef {{ line: number }
  *  | { rectangle: [number, number], holes?: Polygon[], points?: Point[] }
- *  | { shape: Polygon, holes?: Polygon[], points?: Point[] }} Geometry
+ *  | { shape: Polygon, holes?: Polygon[], points?: Point[] }
+ *  | { blocks: Block[] }} Geometry
  */
 
 /**
@@ -104,8 +120,9 @@
  * @property {"linear" | "quadratic"} [elementOrder] - The element order (default "linear")
  * @property {number | ((x: number, y: number) => number)} [size] - The length of an element side; for triangles
  *  also a function of position
- * @property {number | [number, number]} [divisions] - Instead of size: the number of elements of a line, or
- *  [nx, ny] of a quadrilateral
+ * @property {number | [number, number] | [number, number][]} [divisions] - Instead of size: the number of
+ *  elements of a line, [nx, ny] of a quadrilateral, or for blocks one [nx, ny] for every block or a list of one
+ *  per block (nx along the first edge of the block, ny along its last)
  * @property {number} [minAngle] - Triangles: the smallest angle of the elements, in degrees (default 20)
  * @property {number} [maxNodes] - Triangles: the limit on the number of vertices (default 100000)
  * @property {"1D" | "2D"} [meshDimension] - Deprecated mesh setting of FEAScript 0.3; use setGeometry
