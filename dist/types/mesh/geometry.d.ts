@@ -10,9 +10,16 @@
 /**
  * Function to read one polygon of the input, in one of its three forms (see above), into its points and one
  * boundary name per edge (the edge i goes from point i to point i + 1, and the last edge closes the polygon)
- * @returns {object|null} `{ label, points, names }`, or null (with the problem recorded)
+ * @param {*} value - The polygon as given
+ * @param {string} label - Where it is, for the messages, e.g. "shape" or "holes[0]"
+ * @param {string} defaultName - The name of the edges of a plain list of points
+ * @param {string[]} problems - The problems found, to add to
+ * @param {object} [options] - `allowUnnamed`: a boundary of a path may leave out its name (the name is then
+ *  null), as the inner edges of blocks do
+ * @returns {object|null} `{ label, points, names, form }`, with `form` "points", "named" or "path", or null
+ *  (with the problem recorded)
  */
-export function readPolygon(value: any, label: any, defaultName: any, problems: any): object | null;
+export function readPolygon(value: any, label: string, defaultName: string, problems: string[], { allowUnnamed }?: object): object | null;
 /**
  * Function to test whether two segments meet, including at a point of one of them
  */
