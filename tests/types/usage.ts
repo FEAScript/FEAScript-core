@@ -246,6 +246,9 @@ try {
 model.setModelConfig("heatConductionn");
 // @ts-expect-error: unknown solver method
 model.setModelConfig("heatConduction", { solver: { method: "cg" } });
+model.setModelConfig("heatConduction", { solver: { method: "pcg", preconditioner: "ic0" } });
+// @ts-expect-error: unknown preconditioner
+model.setModelConfig("heatConduction", { solver: { method: "pcg", preconditioner: "ilu0" } });
 // @ts-expect-error: a condition parameter with the wrong name
 model.addBoundaryCondition("top", { type: "convection", h: 1, ambient: 20 });
 // @ts-expect-error: an unknown condition type

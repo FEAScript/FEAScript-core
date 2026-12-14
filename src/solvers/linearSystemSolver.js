@@ -88,7 +88,7 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
- *  and PCG),
+ *  and PCG), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
@@ -99,7 +99,7 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
  */
 export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, options = {}) {
   // Extract options (the Jacobi and PCG tolerance applies to the residual relative to the right-hand side)
-  const { maxIterations = 10000, tolerance = 1e-8, ordering, pivotThreshold } = options;
+  const { maxIterations = 10000, tolerance = 1e-8, ordering, pivotThreshold, preconditioner } = options;
 
   let solutionVector = new Float64Array(0);
   let converged = true;
@@ -137,6 +137,7 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
     const pcgSolverResult = pcgSolver(jacobianMatrix, residualVector, initialGuess, {
       maxIterations,
       tolerance,
+      preconditioner,
     });
 
     solutionVector = pcgSolverResult.solutionVector;

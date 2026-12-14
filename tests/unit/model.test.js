@@ -34,7 +34,8 @@
  *  - A plot type that the function cannot draw for the mesh dimension
  *  - A plot container that does not exist
  *
- * Solution vector format, every model and every applicable solver method (lusolve, jacobi, frontal, pcg):
+ * Solution vector format, every model and every applicable solver method (lusolve, jacobi, frontal, pcg, and pcg
+ * with the "ssor" and "ic0" preconditioners):
  *  - The solution vector is a Float64Array with one entry per degree of freedom
  *  - Every solver method gives the same values as lusolve
  *  - The interpolated contour plot is the same whichever solver method produced the solution
@@ -547,6 +548,38 @@ function assert(condition, message) {
       ),
       "an unknown solver method, a negative tolerance and an unknown solver option throw INVALID_INPUT at once",
     );
+    const icPreconditioner = run((model) =>
+      model.setModelConfig("heatConduction", {
+        solver: { method: "pcg", preconditioner: "ic0", tolerance: 1e-12 },
+      }),
+    );
+    assert(
+      icPreconditioner.failure === null &&
+        icPreconditioner.result.info.method === "pcg" &&
+        Array.from(icPreconditioner.result.solutionVector).every(
+          (value, i) => Math.abs(value - lusolve.result.solutionVector[i]) < 1e-9,
+        ),
+      'solver: { method: "pcg", preconditioner: "ic0" } solves as lusolve',
+    );
+    const preconditionerProblems = [
+      [{ method: "jacobi", preconditioner: "ic0" }, 'applies only to the "pcg" method; got method "jacobi"'],
+      [{ preconditioner: "ssor" }, 'applies only to the "pcg" method; got method "lusolve"'],
+      [{ method: "pcg", preconditioner: "ilu0" }, 'Unknown preconditioner "ilu0"'],
+    ];
+    for (const [solver, message] of preconditionerProblems) {
+      const failure = attempt(() => new FEAScriptModel().setModelConfig("heatConduction", { solver }));
+      assert(
+        threw(failure, "INVALID_INPUT", message),
+        `solver ${JSON.stringify(solver)} throws INVALID_INPUT: ${message}`,
+      );
+    }
+    const kept = new FEAScriptModel();
+    kept.setModelConfig("heatConduction", { solver: { method: "pcg", preconditioner: "ssor" } });
+    applyMesh(kept, mesh1D);
+    assert(
+      kept.toConfig().solver?.preconditioner === "ssor",
+      "toConfig keeps the preconditioner in the solver options",
+    );
   }
 
   // Model and coefficient functions
@@ -786,7 +819,7 @@ function assert(condition, message) {
         top: { type: "convection", h: 1, ambientTemperature: 20 },
         right: { type: "constantTemperature", temperature: 200 },
       },
-      solverMethods: ["lusolve", "jacobi", "frontal", "pcg"],
+      solverMethods: ["lusolve", "jacobi", "frontal", "pcg", "pcg/ssor", "pcg/ic0"],
       degreesOfFreedom: 15,
       plot: true,
     },
@@ -835,7 +868,7 @@ function assert(condition, message) {
       ],
       meshConfig: mesh1D,
       boundaryConditions: { left: { type: "constantValue", value: 1 }, right: { type: "zeroGradient" } },
-      solverMethods: ["lusolve", "frontal", "pcg"],
+      solverMethods: ["lusolve", "frontal", "pcg", "pcg/ssor", "pcg/ic0"],
       degreesOfFreedom: 5,
     },
     {
@@ -860,17 +893,22 @@ function assert(condition, message) {
       modelConfig: ["eulerBernoulliBeam", { coefficientFunctions: { EI: () => 1, q: () => -1 } }],
       meshConfig: { ...mesh1D, meshConfig: { elementOrder: "linear", divisions: 2 } },
       boundaryConditions: { 1: [{ type: "fixed" }], 3: [{ type: "force", force: -1 }] },
-      solverMethods: ["lusolve", "pcg"],
+      solverMethods: ["lusolve", "pcg", "pcg/ssor", "pcg/ic0"],
       // Deflection and rotation at 3 nodes
       degreesOfFreedom: 6,
     },
   ];
 
+  // A solver method may name a preconditioner after a slash, e.g. "pcg/ic0"
   function runSimulation({ modelConfig, meshConfig, boundaryConditions }, solverMethod) {
+    const [method, preconditioner] = solverMethod.split("/");
     const model = new FEAScriptModel();
     // The solver goes into the options of the model, beside its coefficient functions
     const [modelName, modelOptions = {}] = modelConfig;
-    model.setModelConfig(modelName, { ...modelOptions, solver: { method: solverMethod } });
+    model.setModelConfig(modelName, {
+      ...modelOptions,
+      solver: { method, ...(preconditioner && { preconditioner }) },
+    });
     applyMesh(model, meshConfig);
     Object.entries(boundaryConditions).forEach(([boundaryKey, condition]) => {
       model.addBoundaryCondition(boundaryKey, condition);
@@ -964,14 +1002,14 @@ function assert(condition, message) {
       const { info } = result;
       const nonlinear = testCase.modelConfig[0] === "frontPropagation" || testCase.modelConfig[1]?.nonlinear;
       assert(
-        info?.method === solverMethod && info.converged === true,
+        info?.method === solverMethod.split("/")[0] && info.converged === true,
         `${label}: run report names the method and convergence (got ${JSON.stringify(info)})`,
       );
       assert(
         typeof info.solveTime === "number" && info.solveTime >= 0,
         `${label}: run report has the solve time (${info.solveTime} ms)`,
       );
-      const iterative = solverMethod === "jacobi" || solverMethod === "pcg";
+      const iterative = solverMethod === "jacobi" || solverMethod.startsWith("pcg");
       assert(
         iterative ? info.iterations > 0 : info.iterations === null,
         `${label}: run report iterations ${iterative ? "counted" : "null"} (got ${info.iterations})`,

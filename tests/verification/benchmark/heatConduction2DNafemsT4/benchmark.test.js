@@ -18,7 +18,8 @@
  * edge CD and right edge BC. The published target temperature at point E (x = 0.6 m, y = 0.2 m,
  * on the convective right edge) is 18.3 degC.
  *
- * The case is solved with "lusolve" and with "pcg"; PCG must match the LU solution at E.
+ * The case is solved with "lusolve" and with "pcg" and each of its preconditioners ("jacobi", "ssor", "ic0");
+ * PCG must match the LU solution at E.
  *
  * This test is an independent reproduction of the NAFEMS T4 problem and is not sponsored,
  * endorsed, or affiliated with NAFEMS.
@@ -89,13 +90,15 @@ assert(
   `Mesh (12x20): temperature at E expected close to NAFEMS target ${NAFEMS_TARGET_T}, got ${temperatureAtE} (tolerance ${CONVERGENCE_TOLERANCE})`,
 );
 
-// The same mesh with the PCG solver
+// The same mesh with the PCG solver and each of its preconditioners
 const SOLVER_AGREEMENT = 1e-6; // degC
-const pcg = runSimulation(12, 20, { method: "pcg", tolerance: 1e-12 });
-assert(
-  Math.abs(pcg.temperatureAtE - temperatureAtE) < SOLVER_AGREEMENT,
-  `Mesh (12x20), pcg: temperature at E matches lusolve, got ${pcg.temperatureAtE} against ${temperatureAtE} (tolerance ${SOLVER_AGREEMENT})`,
-);
+for (const preconditioner of ["jacobi", "ssor", "ic0"]) {
+  const pcg = runSimulation(12, 20, { method: "pcg", preconditioner, tolerance: 1e-12 });
+  assert(
+    Math.abs(pcg.temperatureAtE - temperatureAtE) < SOLVER_AGREEMENT,
+    `Mesh (12x20), pcg with ${preconditioner}: temperature at E matches lusolve, got ${pcg.temperatureAtE} against ${temperatureAtE} (tolerance ${SOLVER_AGREEMENT})`,
+  );
+}
 
 basicLog("");
 if (failed > 0) {

@@ -11,6 +11,7 @@
 import { newtonRaphson } from "./solvers/newtonRaphson.js";
 import { solveLinearSystem } from "./solvers/linearSystemSolver.js";
 import { solveLinearSystemAsync } from "./solvers/linearSystemSolver.js";
+import { pcgPreconditioners } from "./solvers/preconditioners.js";
 import { generateMesh, prepareMesh, readMesh, readMeshConfig } from "./mesh/meshUtils.js";
 import { readGeometry, translateOldMeshConfig } from "./mesh/geometry.js";
 import { assembleFrontPropagationMat, assembleFrontPropagationFront } from "./physics/frontPropagation.js";
@@ -122,7 +123,7 @@ const supportedSolverMethods = {
 const solverMethods = ["lusolve", "jacobi", "frontal", "pcg", "jacobi-gpu"];
 
 // Keys of the solver options
-const solverOptionKeys = ["method", "maxIterations", "tolerance"];
+const solverOptionKeys = ["method", "maxIterations", "tolerance", "preconditioner"];
 
 // The physical quantities of each model, for setUnits. The general form PDE and front propagation take no units:
 // their coefficients have no fixed physical meaning, so converting the length alone would change what they mean
@@ -644,7 +645,8 @@ export class FEAScriptModel {
    * Method to set the solver options. Called by setModelConfig with its `solver` option
    * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
    *  (symmetric positive definite systems), or "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
-   *  on the residual relative to the right-hand side
+   *  on the residual relative to the right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor"
+   *  or "ic0"
    * @throws {FEAScriptError} INVALID_INPUT, listing each problem
    */
   setSolverOptions(solver) {
@@ -680,6 +682,21 @@ export class FEAScriptModel {
         `Solver option tolerance must be a positive number; got ${describeValue(solver.tolerance)}.`,
       );
     }
+    if (solver.preconditioner !== undefined) {
+      if (!pcgPreconditioners.includes(solver.preconditioner)) {
+        problems.push(
+          `Unknown preconditioner ${describeValue(
+            solver.preconditioner,
+          )}. Preconditioners of "pcg": ${pcgPreconditioners.join(", ")}.`,
+        );
+      } else if ((solver.method ?? this.solverMethod) !== "pcg") {
+        problems.push(
+          `Solver option preconditioner applies only to the "pcg" method; got method ${describeValue(
+            solver.method ?? this.solverMethod,
+          )}.`,
+        );
+      }
+    }
     FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
     if (solver.method !== undefined) this.solverMethod = solver.method;
@@ -689,15 +706,16 @@ export class FEAScriptModel {
 
   /**
    * Method to get the iteration limit and tolerance of the linear solver: those of the solve call, else those of
-   * the solver options, else those of setModelConfig
+   * the solver options, else those of setModelConfig; and the preconditioner of the solver options
    * @param {object} [options] - The options of the solve call
-   * @returns {object} The maxIterations and tolerance of the linear solver
+   * @returns {object} The maxIterations, tolerance and preconditioner of the linear solver
    * @private
    */
   getLinearSolverOptions(options = {}) {
     return {
       maxIterations: options.maxIterations ?? this.solverOptions?.maxIterations ?? this.maxIterations,
       tolerance: options.tolerance ?? this.solverOptions?.tolerance ?? this.tolerance,
+      preconditioner: this.solverOptions?.preconditioner,
     };
   }
 
