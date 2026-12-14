@@ -8,6 +8,16 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- Multi-block quadrilateral meshes ([#142](https://github.com/FEAScript/FEAScript-core/issues/142)):
+  `setGeometry({ blocks: [...] })` takes a domain made of convex quadrilaterals that meet edge to edge, such as an
+  L-shape, and `elements: "quadrilaterals"` meshes each block with a mapped grid, linear or quadratic, and merges
+  the nodes of the edges the blocks share, so the mesh is conforming. A block is a polygon of four points in any
+  of the three forms of a shape; in a path a boundary may leave out its name. Shared edges are inside the domain
+  and take no name; an outer edge without a name is in the boundary `"boundary"`. `size` gives each chain of
+  edges that must match (opposite edges of a block, and shared edges) the largest count of its edges;
+  `divisions` takes one `[nx, ny]` for every block or a list of one per block. Blocks that overlap, meet along
+  part of an edge, are not joined, are not convex, or divisions that do not match along a shared edge throw
+  `INVALID_INPUT` naming the edges. Blocks take no holes or points, and are not meshed with triangles
 - Preconditioners for the PCG solver ([#116](https://github.com/FEAScript/FEAScript-core/issues/116)):
   `solver: { method: "pcg", preconditioner }` with `"jacobi"` (the diagonal, the default), `"ssor"` (symmetric
   Gauss-Seidel, no setup) or `"ic0"` (incomplete Cholesky with no fill-in). On heat conduction meshes of 1,000 to

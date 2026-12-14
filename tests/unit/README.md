@@ -18,6 +18,7 @@ and utilities.
 | `plotInterpolation.test.js`      | Point location and solution interpolation of the contour plot, for all 2D element types                                                                           |
 | `solutionEvaluation.test.js`     | evaluateSolution: exact values, NaN outside the domain and in holes, a solve, fields, input errors                                                                |
 | `gmshReader.test.js`             | Gmsh reader, including meshes with non-contiguous node tags and MSH 2.2 meshes (same nodes, connectivity, solution), reversed entities, and the unsupported formats |
+| `blockMesh.test.js`              | Multi-block quadrilateral meshes: counts, conforming sides, names, divisions per block, u = x on an L-shape and a slanted shared edge, every block error |
 | `triangleMesh.test.js`           | Triangle mesh generator: angles, areas, boundaries, holes, embedded points, quadratic nodes, small angles, a solve                                                |
 | `config.test.js`                 | Config object: same result as the builders (heat conduction, nonlinear PDE, beam), toConfig round trip through JSON, json option, every config error, worker path |
 | `deprecatedMeshSettings.test.js` | Mesh settings and boundary keys of 0.3: same solution as the new form; each deprecation warning printed once                                                      |

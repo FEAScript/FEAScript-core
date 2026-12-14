@@ -104,6 +104,79 @@ export function generateLineMesh(length, { elementOrder = "linear", size, divisi
 }
 
 /**
+ * Function to map a grid of nx by ny quadrilateral elements onto a convex four-sided shape by its corners (a
+ * bilinear map of the unit square), so that the rows of nodes run from the edge P0-P1 to the edge P3-P2 and the
+ * columns from the edge P3-P0 to the edge P1-P2. The nodes are numbered column by column, along y first: the node
+ * (ix, iy) is ix * totalNodesY + iy. The elements are numbered the same way: the element (ex, ey) is ex * ny + ey
+ * @param {number[][]} corners - The corners P0, P1, P2, P3, counter-clockwise
+ * @param {number} numElementsX - The number of elements along P0-P1
+ * @param {number} numElementsY - The number of elements along P0-P3
+ * @param {boolean} quadratic - 9-node elements instead of 4-node ones
+ * @returns {object} `{ nodesXCoordinates, nodesYCoordinates, nodalNumbering, totalNodesX, totalNodesY }`, with
+ *  the node numbers in nodalNumbering starting at 1
+ */
+function mapGrid([P0, P1, P2, P3], numElementsX, numElementsY, quadratic) {
+  const totalNodesX = quadratic ? 2 * numElementsX + 1 : numElementsX + 1;
+  const totalNodesY = quadratic ? 2 * numElementsY + 1 : numElementsY + 1;
+  const nodesXCoordinates = new Array(totalNodesX * totalNodesY);
+  const nodesYCoordinates = new Array(totalNodesX * totalNodesY);
+  for (let nodeIndexX = 0; nodeIndexX < totalNodesX; nodeIndexX++) {
+    const s = nodeIndexX / (totalNodesX - 1);
+    for (let nodeIndexY = 0; nodeIndexY < totalNodesY; nodeIndexY++) {
+      const t = nodeIndexY / (totalNodesY - 1);
+      const node = nodeIndexX * totalNodesY + nodeIndexY;
+      // Bilinear map of the unit square onto the shape
+      nodesXCoordinates[node] =
+        (1 - s) * (1 - t) * P0[0] + s * (1 - t) * P1[0] + s * t * P2[0] + (1 - s) * t * P3[0];
+      nodesYCoordinates[node] =
+        (1 - s) * (1 - t) * P0[1] + s * (1 - t) * P1[1] + s * t * P2[1] + (1 - s) * t * P3[1];
+    }
+  }
+
+  const nodalNumbering = [];
+  if (!quadratic) {
+    /**
+     * Linear quadrilateral elements:
+     *   1 --- 3
+     *   |     |
+     *   0 --- 2
+     */
+    let rowCounter = 0;
+    let columnCounter = 2;
+    for (let elementIndex = 0; elementIndex < numElementsX * numElementsY; elementIndex++) {
+      rowCounter += 1;
+      const first = elementIndex + columnCounter - 1;
+      nodalNumbering.push([first, first + 1, first + numElementsY + 1, first + numElementsY + 2]);
+      if (rowCounter === numElementsY) {
+        columnCounter += 1;
+        rowCounter = 0;
+      }
+    }
+  } else {
+    /**
+     * Quadratic quadrilateral elements:
+     *   2--5--8
+     *   |     |
+     *   1  4  7
+     *   |     |
+     *   0--3--6
+     */
+    for (let elementIndexX = 1; elementIndexX <= numElementsX; elementIndexX++) {
+      for (let elementIndexY = 1; elementIndexY <= numElementsY; elementIndexY++) {
+        const element = [];
+        for (let column = 1; column <= 3; column++) {
+          const first = totalNodesY * (2 * elementIndexX + column - 3) + 2 * elementIndexY - 1;
+          element.push(first, first + 1, first + 2);
+        }
+        nodalNumbering.push(element);
+      }
+    }
+  }
+
+  return { nodesXCoordinates, nodesYCoordinates, nodalNumbering, totalNodesX, totalNodesY };
+}
+
+/**
  * Function to generate a mesh of quadrilateral elements in a four-sided shape: a grid of nx by ny elements
  * mapped onto the shape by its corners (a bilinear map), so that the rows of nodes run from the bottom side
  * to the top side and the columns from the left side to the right side. The nodes are numbered column by
@@ -122,14 +195,17 @@ export function generateLineMesh(length, { elementOrder = "linear", size, divisi
  */
 export function generateQuadrilateralMesh(geometry, { elementOrder = "linear", size, divisions } = {}) {
   const normalized = geometry?.kind ? geometry : readGeometry(geometry);
+  if (normalized.kind === "blocks") return generateBlockMesh(normalized, { elementOrder, size, divisions });
   const problems = [];
   if (normalized.meshDimension !== "2D") {
-    problems.push("Quadrilateral elements need a 2D geometry: a rectangle or a shape of four points.");
+    problems.push(
+      "Quadrilateral elements need a 2D geometry: a rectangle, a shape of four points or blocks.",
+    );
   } else {
     const shape = normalized.shapes[0];
     if (shape.points.length !== 4) {
       problems.push(
-        `Quadrilateral elements need a shape of exactly 4 points in this version; the shape has ${shape.points.length}. Use elements: "triangles" for other shapes, or split the domain into blocks (0.5.0).`,
+        `Quadrilateral elements need a shape of exactly 4 points in this version; the shape has ${shape.points.length}. Use elements: "triangles" for other shapes, or split the domain into quadrilateral blocks: { blocks: [...] }.`,
       );
     }
     if (normalized.holes.length > 0) {
@@ -198,62 +274,12 @@ export function generateQuadrilateralMesh(geometry, { elementOrder = "linear", s
   FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
   const quadratic = elementOrder === "quadratic";
-  const totalNodesX = quadratic ? 2 * numElementsX + 1 : numElementsX + 1;
-  const totalNodesY = quadratic ? 2 * numElementsY + 1 : numElementsY + 1;
-  const nodesXCoordinates = new Array(totalNodesX * totalNodesY);
-  const nodesYCoordinates = new Array(totalNodesX * totalNodesY);
-  for (let nodeIndexX = 0; nodeIndexX < totalNodesX; nodeIndexX++) {
-    const s = nodeIndexX / (totalNodesX - 1);
-    for (let nodeIndexY = 0; nodeIndexY < totalNodesY; nodeIndexY++) {
-      const t = nodeIndexY / (totalNodesY - 1);
-      const node = nodeIndexX * totalNodesY + nodeIndexY;
-      // Bilinear map of the unit square onto the shape
-      nodesXCoordinates[node] =
-        (1 - s) * (1 - t) * P0[0] + s * (1 - t) * P1[0] + s * t * P2[0] + (1 - s) * t * P3[0];
-      nodesYCoordinates[node] =
-        (1 - s) * (1 - t) * P0[1] + s * (1 - t) * P1[1] + s * t * P2[1] + (1 - s) * t * P3[1];
-    }
-  }
-
-  const nodalNumbering = [];
-  if (!quadratic) {
-    /**
-     * Linear quadrilateral elements:
-     *   1 --- 3
-     *   |     |
-     *   0 --- 2
-     */
-    let rowCounter = 0;
-    let columnCounter = 2;
-    for (let elementIndex = 0; elementIndex < numElementsX * numElementsY; elementIndex++) {
-      rowCounter += 1;
-      const first = elementIndex + columnCounter - 1;
-      nodalNumbering.push([first, first + 1, first + numElementsY + 1, first + numElementsY + 2]);
-      if (rowCounter === numElementsY) {
-        columnCounter += 1;
-        rowCounter = 0;
-      }
-    }
-  } else {
-    /**
-     * Quadratic quadrilateral elements:
-     *   2--5--8
-     *   |     |
-     *   1  4  7
-     *   |     |
-     *   0--3--6
-     */
-    for (let elementIndexX = 1; elementIndexX <= numElementsX; elementIndexX++) {
-      for (let elementIndexY = 1; elementIndexY <= numElementsY; elementIndexY++) {
-        const element = [];
-        for (let column = 1; column <= 3; column++) {
-          const first = totalNodesY * (2 * elementIndexX + column - 3) + 2 * elementIndexY - 1;
-          element.push(first, first + 1, first + 2);
-        }
-        nodalNumbering.push(element);
-      }
-    }
-  }
+  const { nodesXCoordinates, nodesYCoordinates, nodalNumbering, totalNodesX, totalNodesY } = mapGrid(
+    [P0, P1, P2, P3],
+    numElementsX,
+    numElementsY,
+    quadratic,
+  );
 
   // The sides of the reference element: 0 bottom, 1 left, 2 top, 3 right. The side names are the edge names of
   // the shape: edge 0 (P0 to P1) is the bottom, edge 1 the right, edge 2 the top and edge 3 the left
@@ -288,5 +314,235 @@ export function generateQuadrilateralMesh(geometry, { elementOrder = "linear", s
     aliases: { ...normalized.aliases },
     totalNodesX,
     totalNodesY,
+  });
+}
+
+/**
+ * Function to generate a mesh of quadrilateral elements in a domain made of blocks (see readBlocks in
+ * geometry.js): each block is meshed as a four-sided shape (see generateQuadrilateralMesh), and the nodes of the
+ * edges the blocks share are merged, so that the mesh is conforming. Two blocks that share an edge have the same
+ * number of elements along it, and so do the opposite edges of a block: these edges form chains through the
+ * domain, each with one number of elements
+ * @param {object} geometry - The normalized geometry, of kind "blocks"
+ * @param {object} options - The mesh settings
+ * @param {"linear" | "quadratic"} options.elementOrder - The element order
+ * @param {number} [options.size] - The length of an element side; each chain of edges takes the largest
+ *  round(length / size) of its edges
+ * @param {Array} [options.divisions] - [nx, ny] for every block, or a list of one [nx, ny] per block: the number
+ *  of elements along the edges P0-P1 and P0-P3 of the block (its first edge and its last, counter-clockwise)
+ * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
+ * @throws {FEAScriptError} "INVALID_INPUT" for divisions that do not match along shared edges, or a setting out
+ *  of range
+ */
+function generateBlockMesh(geometry, { elementOrder, size, divisions }) {
+  const blocks = geometry.blocks;
+  const problems = [];
+  checkElementOrder(elementOrder, problems);
+  if (typeof size === "function") {
+    problems.push(
+      'size as a function of position is for elements: "triangles" in this version; give quadrilateral blocks a number, or divisions.',
+    );
+  }
+  const isPair = (value) => Array.isArray(value) && value.length === 2 && !Array.isArray(value[0]);
+  let blockDivisions = null;
+  if (divisions !== undefined) {
+    if (isPair(divisions)) {
+      blockDivisions = blocks.map(() => divisions);
+    } else if (Array.isArray(divisions) && divisions.length === blocks.length && divisions.every(isPair)) {
+      blockDivisions = divisions;
+    } else {
+      problems.push(
+        `divisions must be [nx, ny] for every block, or a list of ${
+          blocks.length
+        } pairs [nx, ny], one per block; got ${shown(divisions)}.`,
+      );
+    }
+  }
+  FEAScriptError.throwIfAny("INVALID_INPUT", problems);
+
+  // The edges of block b: 4 b + i, edge i from corner i to corner i + 1. Edges 0 and 2 of a block take nx
+  // elements, edges 1 and 3 take ny. Join, in chains, the opposite edges of each block and the shared edges
+  const edgeCount = 4 * blocks.length;
+  const parent = Array.from({ length: edgeCount }, (_, i) => i);
+  const find = (i) => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const join = (i, j) => {
+    parent[find(i)] = find(j);
+  };
+  blocks.forEach((block, b) => {
+    join(4 * b, 4 * b + 2);
+    join(4 * b + 1, 4 * b + 3);
+    block.neighbours.forEach((neighbour, i) => {
+      if (neighbour) join(4 * b + i, 4 * neighbour.block + neighbour.edge);
+    });
+  });
+  const edgeText = (e) => {
+    const block = blocks[Math.floor(e / 4)];
+    const i = e % 4;
+    const [ax, ay] = block.corners[i];
+    const [bx, by] = block.corners[(i + 1) % 4];
+    return `the edge of ${block.label} from (${ax}, ${ay}) to (${bx}, ${by})`;
+  };
+
+  // The number of elements of each chain
+  const chainCount = new Map();
+  const chainEdge = new Map();
+  for (let e = 0; e < edgeCount; e++) {
+    const b = Math.floor(e / 4);
+    const i = e % 4;
+    const root = find(e);
+    let count;
+    if (blockDivisions) {
+      count = blockDivisions[b][i % 2];
+      if (!(Number.isInteger(count) && count > 0)) {
+        if (i < 2) {
+          problems.push(
+            `divisions${
+              divisions === blockDivisions ? `[${b}]` : ""
+            }[${i}] must be a positive integer; got ${shown(count)}.`,
+          );
+        }
+        continue;
+      }
+      if (chainCount.has(root) && chainCount.get(root) !== count) {
+        if (i < 2) {
+          problems.push(
+            `${edgeText(e)} has ${count} elements, but ${edgeText(
+              chainEdge.get(root),
+            )}, which must have as many (they are opposite edges of a block or a shared edge, or joined through them), has ${chainCount.get(
+              root,
+            )}.`,
+          );
+        }
+        continue;
+      }
+      if (!chainCount.has(root)) {
+        chainCount.set(root, count);
+        chainEdge.set(root, e);
+      }
+    } else {
+      const [ax, ay] = blocks[b].corners[i];
+      const [bx, by] = blocks[b].corners[(i + 1) % 4];
+      count = divisionCount(Math.hypot(bx - ax, by - ay), size, undefined, "", problems);
+      chainCount.set(root, Math.max(chainCount.get(root) ?? 0, count));
+    }
+  }
+  FEAScriptError.throwIfAny("INVALID_INPUT", [...new Set(problems)]);
+
+  // Mesh each block, then merge the nodes of the shared edges
+  const quadratic = elementOrder === "quadratic";
+  const X = [];
+  const Y = [];
+  const elements = [];
+  const grids = blocks.map((block, b) => {
+    const nx = chainCount.get(find(4 * b));
+    const ny = chainCount.get(find(4 * b + 1));
+    const grid = mapGrid(block.corners, nx, ny, quadratic);
+    const offset = X.length;
+    X.push(...grid.nodesXCoordinates);
+    Y.push(...grid.nodesYCoordinates);
+    const firstElement = elements.length;
+    grid.nodalNumbering.forEach((element) => elements.push(element.map((node) => offset + node - 1)));
+    return { ...grid, nx, ny, offset, firstElement };
+  });
+
+  // The nodes of edge i of block b, in the direction of the edge
+  const edgeNodes = (b, i) => {
+    const { totalNodesX: TX, totalNodesY: TY, offset } = grids[b];
+    const nodes = [];
+    if (i === 0) for (let ix = 0; ix < TX; ix++) nodes.push(offset + ix * TY);
+    if (i === 1) for (let iy = 0; iy < TY; iy++) nodes.push(offset + (TX - 1) * TY + iy);
+    if (i === 2) for (let ix = TX - 1; ix >= 0; ix--) nodes.push(offset + ix * TY + TY - 1);
+    if (i === 3) for (let iy = TY - 1; iy >= 0; iy--) nodes.push(offset + iy);
+    return nodes;
+  };
+  const nodeParent = Array.from({ length: X.length }, (_, i) => i);
+  const findNode = (i) => {
+    while (nodeParent[i] !== i) {
+      nodeParent[i] = nodeParent[nodeParent[i]];
+      i = nodeParent[i];
+    }
+    return i;
+  };
+  const joinNodes = (i, j) => {
+    const a = findNode(i);
+    const c = findNode(j);
+    if (a !== c) nodeParent[Math.max(a, c)] = Math.min(a, c);
+  };
+  blocks.forEach((block, b) => {
+    block.neighbours.forEach((neighbour, i) => {
+      if (!neighbour || neighbour.block < b) return;
+      // Both blocks are counter-clockwise, so a shared edge runs one way in one block and the other way in the
+      // other
+      const mine = edgeNodes(b, i);
+      const theirs = edgeNodes(neighbour.block, neighbour.edge);
+      mine.forEach((node, k) => joinNodes(node, theirs[theirs.length - 1 - k]));
+    });
+  });
+  // Corners that blocks share without sharing an edge there (blocks that only touch at a corner)
+  const cornerNode = new Map();
+  blocks.forEach((block, b) => {
+    const { totalNodesX: TX, totalNodesY: TY, offset } = grids[b];
+    const nodes = [offset, offset + (TX - 1) * TY, offset + TX * TY - 1, offset + TY - 1];
+    block.corners.forEach(([x, y], i) => {
+      const key = `${x},${y}`;
+      if (cornerNode.has(key)) joinNodes(cornerNode.get(key), nodes[i]);
+      else cornerNode.set(key, nodes[i]);
+    });
+  });
+
+  // Number the merged nodes in the order they first appear
+  const number = new Array(X.length).fill(-1);
+  const nodesXCoordinates = [];
+  const nodesYCoordinates = [];
+  for (let i = 0; i < X.length; i++) {
+    const root = findNode(i);
+    if (number[root] === -1) {
+      number[root] = nodesXCoordinates.length;
+      nodesXCoordinates.push(X[root]);
+      nodesYCoordinates.push(Y[root]);
+    }
+    number[i] = number[root];
+  }
+  const nodalNumbering = elements.map((element) => element.map((node) => number[node] + 1));
+
+  // The outer edges, by name: sides of the reference element 0 bottom (edge 0), 1 left (edge 3), 2 top (edge 2)
+  // and 3 right (edge 1)
+  const boundaryElements = {};
+  geometry.boundaryNames.forEach((name) => {
+    boundaryElements[name] = [];
+  });
+  grids.forEach(({ nx, ny, firstElement }, b) => {
+    const names = blocks[b].names;
+    for (let ex = 0; ex < nx; ex++) {
+      for (let ey = 0; ey < ny; ey++) {
+        const element = firstElement + ex * ny + ey;
+        if (ey === 0 && names[0] !== null) boundaryElements[names[0]].push([element, 0]);
+        if (ex === 0 && names[3] !== null) boundaryElements[names[3]].push([element, 1]);
+        if (ey === ny - 1 && names[2] !== null) boundaryElements[names[2]].push([element, 2]);
+        if (ex === nx - 1 && names[1] !== null) boundaryElements[names[1]].push([element, 3]);
+      }
+    }
+  });
+
+  basicLog(
+    `Generated a quadrilateral mesh of ${nodesXCoordinates.length} nodes and ${nodalNumbering.length} ${elementOrder} elements in ${blocks.length} blocks`,
+  );
+  return addCommonStructure({
+    meshDimension: "2D",
+    elementOrder,
+    elementShape: "quad",
+    nodesXCoordinates,
+    nodesYCoordinates,
+    nodalNumbering,
+    boundaryElements,
+    aliases: {},
+    totalNodesX: nodesXCoordinates.length,
+    totalNodesY: nodesXCoordinates.length,
   });
 }
