@@ -17,8 +17,8 @@
  */
 export function toMeshObject(parsedMesh: object): object;
 /**
- * Function to import a Gmsh mesh (.msh v4.1) of quadrilateral or triangular elements, in the common mesh format
- * (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
+ * Function to import a Gmsh mesh (.msh v2.2 or v4.1 ASCII) of quadrilateral or triangular elements, in the common
+ * mesh format (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
  *
  * The fields of the raw import of FEAScript 0.4 (nodalNumbering.quadElements and .triangleElements in the Gmsh
  * node order, boundaryNodePairs, physicalPropMap, boundaryConditions, elementTypes, gmshV, ascii, fltBytes) can
@@ -34,7 +34,7 @@ export function importGmshMesh(file: Blob | {
     text(): Promise<string>;
 }): Promise<Mesh>;
 /**
- * Function to read a Gmsh mesh (.msh v4.1) into the raw import of FEAScript 0.4: the Gmsh node order and the
+ * Function to read a Gmsh mesh (.msh v2.2 or v4.1 ASCII) into the raw import of FEAScript 0.4: the Gmsh node order and the
  * boundary lines as node pairs by physical tag. setMesh still takes this form
  * @param {Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
  * @returns {Promise<object>} The raw import

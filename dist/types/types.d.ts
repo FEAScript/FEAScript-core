@@ -23,9 +23,10 @@ export type Coefficient = number | ((...values: number[]) => number);
  */
 export type CoefficientFunctions = Record<string, Coefficient>;
 /**
- * A linear solver method. "jacobi-gpu" runs with solveAsync()
+ * A linear solver method. "pcg" (preconditioned conjugate gradient) needs a symmetric positive definite system;
+ * "jacobi-gpu" runs with solveAsync()
  */
-export type SolverMethod = "lusolve" | "jacobi" | "frontal" | "jacobi-gpu";
+export type SolverMethod = "lusolve" | "jacobi" | "frontal" | "pcg" | "jacobi-gpu";
 /**
  * The linear solver options, the `solver` option of setModelConfig
  */
@@ -368,6 +369,184 @@ export type BoundaryCondition = {
  */
 export type ArrayBoundaryCondition = [string, ...number[]];
 /**
+ * A unit as text, e.g. "mm", "kN", "W/(m*K)", "N*m^2" or "C". Units take SI prefixes (k, M, m, u, ...), multiply
+ * with *, divide with /, take powers with ^ and group with parentheses. Temperatures are K, C (also degC, °C)
+ * and F (also degF, °F); there are no electrical quantities, so C is never coulomb and F never farad
+ */
+export type Unit = string;
+/**
+ * The units of a model, for setUnits() and the `units` key of a config: one unit for each physical quantity,
+ * checked against the dimension of that quantity. A quantity not named stays in SI, the default given here.
+ * Inputs are read in these units and results are given back in them; the solve itself runs in SI. Only the
+ * quantities of the selected model may be named, and the general form PDE and front propagation, whose
+ * coefficients have no fixed physical meaning, take no units
+ */
+export type Units = {
+    /**
+     * - Coordinates, the geometry, the mesh size, the beam deflection and `w` (default "m")
+     */
+    length?: string | undefined;
+    /**
+     * - Boundary temperatures and the result `temperature` (default "K"). A temperature
+     * in C or F converts with its offset; inside another unit, e.g. "W/(m*C)", C and F are temperature differences
+     */
+    temperature?: string | undefined;
+    /**
+     * - Thermal conductivity (default "W/(m*K)")
+     */
+    thermalConductivity?: string | undefined;
+    /**
+     * - The `h` of a convection condition (default "W/(m^2*K)")
+     */
+    heatTransferCoefficient?: string | undefined;
+    /**
+     * - Volumetric heat source (default "W/m^3")
+     */
+    heatSource?: string | undefined;
+    /**
+     * - Boundary velocities and the results `u`, `v` and `velocityMagnitude` of creeping
+     * flow (default "m/s")
+     */
+    velocity?: string | undefined;
+    /**
+     * - Dynamic viscosity (default "Pa*s")
+     */
+    viscosity?: string | undefined;
+    /**
+     * - The creeping flow pressure `p` (default "Pa")
+     */
+    pressure?: string | undefined;
+    /**
+     * - The beam's `EI` (default "N*m^2")
+     */
+    bendingStiffness?: string | undefined;
+    /**
+     * - The beam's `q` (default "N/m")
+     */
+    distributedLoad?: string | undefined;
+    /**
+     * - The beam's `c0` (default "N/m^2")
+     */
+    foundationStiffness?: string | undefined;
+    /**
+     * - Nodal forces (default "N")
+     */
+    force?: string | undefined;
+    /**
+     * - Nodal moments (default "N*m")
+     */
+    moment?: string | undefined;
+    /**
+     * - The `stiffness` of a spring condition (default "N/m")
+     */
+    springStiffness?: string | undefined;
+    /**
+     * - The beam's `rotation` condition and the result `theta` (default "rad")
+     */
+    angle?: string | undefined;
+};
+/**
+ * The name of a physical quantity of Units, e.g. "thermalConductivity"
+ */
+export type Quantity = keyof Units;
+/**
+ * A formula as text, e.g. "1 + 0.1 * x" or "if(x < 2, 10, 1)". It may use + - * / ^, the comparisons < > <= >=,
+ * if(condition, a, b), the functions sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, exp, log, sqrt, abs,
+ * floor, ceil, pow, min and max, the constants pi and e, and the variables x and y (and u where the model allows
+ * it). It is parsed by FEAScript, never run as JavaScript
+ */
+export type Formula = string;
+/**
+ * A coefficient in a config object: a constant, a formula, or a JavaScript function. Only constants and
+ * formulas can be saved as JSON
+ */
+export type ConfigCoefficient = number | Formula | ((...values: number[]) => number);
+/**
+ * The mesh settings of a config object: those of setMeshConfig, without the deprecated settings of FEAScript 0.3
+ */
+export type ConfigMeshConfig = Pick<MeshConfig, "elements" | "elementOrder" | "divisions" | "minAngle" | "maxNodes"> & {
+    size?: number | Formula | ((x: number, y: number) => number);
+};
+/**
+ * The settings of the Newton-Raphson method, for the nonlinear models
+ */
+export type NewtonOptions = {
+    /**
+     * - Iteration limit
+     */
+    maxIterations?: number | undefined;
+    /**
+     * - Tolerance on the norm of the increment
+     */
+    tolerance?: number | undefined;
+};
+/**
+ * The parts of a config object common to every model
+ */
+export type ModelConfigBase = {
+    /**
+     * - The version of the config format (1); toConfig() always writes it
+     */
+    formatVersion?: 1 | undefined;
+    /**
+     * - The FEAScript version that wrote the config, for information only
+     */
+    coreVersion?: string | undefined;
+    /**
+     * - The model
+     */
+    model: Exclude<ModelName, `${string}Script`>;
+    /**
+     * - The coefficients of the model, by name
+     */
+    coefficients?: Record<string, ConfigCoefficient> | undefined;
+    /**
+     * - Solve the general form PDE with the Newton-Raphson method (default false)
+     */
+    nonlinear?: boolean | undefined;
+    /**
+     * - The boundary
+     * conditions by boundary name (for the Euler-Bernoulli beam, by 1-based node number, one condition or a list)
+     */
+    boundaryConditions?: Record<string, BoundaryCondition | BoundaryCondition[]> | undefined;
+    /**
+     * - The linear solver
+     */
+    solver?: SolverOptions | undefined;
+    /**
+     * - The Newton-Raphson method, for the nonlinear models
+     */
+    newton?: NewtonOptions | undefined;
+    /**
+     * - The units of the inputs and results, as setUnits() takes them; without it, every
+     * number is used as given and no unit is reported
+     */
+    units?: Units | undefined;
+};
+/**
+ * A whole model as one object, for new FEAScriptModel(config) and setConfig(), and returned by toConfig(). The
+ * domain is a geometry with its mesh settings, or a mesh. Unknown keys are refused
+ */
+export type ModelConfig = ModelConfigBase & ({
+    geometry: Geometry;
+    meshConfig: ConfigMeshConfig;
+    mesh?: never;
+} | {
+    mesh: MeshInput;
+    geometry?: never;
+    meshConfig?: never;
+});
+/**
+ * The options of toConfig()
+ */
+export type ToConfigOptions = {
+    /**
+     * - Throw INVALID_INPUT, naming each coefficient or mesh size that is a JavaScript
+     * function, instead of returning it: JSON.stringify would drop it without a word (default false)
+     */
+    json?: boolean | undefined;
+};
+/**
  * The options of solve() and solveAsync(), which take precedence over those of setModelConfig for one solve
  */
 export type SolveOptions = {
@@ -416,30 +595,79 @@ export type RunReport = {
     solveTime: number;
 };
 /**
- * The result of solve() and solveAsync()
+ * Where the values of a field live. Every field of this version has one value per mesh node
+ */
+export type FieldLocation = "nodes";
+/**
+ * What a field of a result holds, `result.fieldInfo[name]`
+ */
+export type FieldInfo = {
+    /**
+     * - Where the values live
+     */
+    location: FieldLocation;
+    /**
+     * - The unit of the values, as set with setUnits() or the SI default of the
+     * quantity, e.g. "C" or "m/s"; null when the model has no units set
+     */
+    unit: string | null;
+    /**
+     * - The meaning of the field in plain words, e.g. "x-velocity", for labels.
+     * Mentions values that are interpolated rather than solved, such as the creeping flow pressure at the
+     * midside nodes
+     */
+    description: string;
+};
+/**
+ * The coordinates of the mesh nodes, as returned by FEAScript 0.4
+ */
+export type NodesCoordinates = {
+    nodesXCoordinates: ArrayLike<number>;
+    nodesYCoordinates?: ArrayLike<number>;
+};
+/**
+ * The result of solve() and solveAsync(), the same shape for every model and solver method
  */
 export type SolveResult = {
     /**
-     * - The computed unknowns, in the order of the mesh nodes
+     * - The model that was solved
      */
-    solutionVector: Float64Array;
+    model: Exclude<ModelName, `${string}Script`>;
     /**
-     * -
-     * The coordinates of the mesh nodes
+     * - The mesh that was solved on, in the common mesh structure (as getMesh() returns it)
      */
-    nodesCoordinates: {
-        nodesXCoordinates: ArrayLike<number>;
-        nodesYCoordinates?: ArrayLike<number>;
-    };
+    mesh: Mesh;
     /**
-     * - Named fields, one value per node, for models with more
-     * than one unknown per node (creeping flow: velocityMagnitude, u, v, p; Euler-Bernoulli beam: w, theta)
+     * - The named fields, one value per mesh node, for every model:
+     * heat conduction `temperature`; general form PDE and front propagation `u`; creeping flow `u`, `v`, `p` and
+     * `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`
      */
-    fields?: Record<string, Float64Array<ArrayBufferLike>> | undefined;
+    fields: Record<string, Float64Array>;
+    /**
+     * - What each field holds, with the same keys as `fields`
+     */
+    fieldInfo: Record<string, FieldInfo>;
+    /**
+     * - With units set, the unit of every quantity of the
+     * model: the unit set, or the SI unit. The fields, the mesh and the coordinates are in these units. Null
+     * without units
+     */
+    units: Partial<Record<Quantity, string>> | null;
     /**
      * - The run report
      */
     info: RunReport;
+    /**
+     * - The raw unknowns of the linear system, in solver order: one value
+     * per node for heat conduction, the general form PDE and front propagation; `[u, v, p]` with `p` at the corner
+     * nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam. With units set, they are in SI, as solved.
+     * Use `fields` for values per node
+     */
+    solutionVector: Float64Array;
+    /**
+     * - Deprecated: use `mesh.nodes`. Kept until 0.7.0 at the earliest
+     */
+    nodesCoordinates: NodesCoordinates;
 };
 /**
  * The result of FEAScriptWorker.solve(): the result of solve(), with the model name and the mesh dimension
@@ -491,6 +719,8 @@ export type PlotModel = import("./FEAScript.js").FEAScriptModel | ModelInfo;
  */
 export type PlotResult = Pick<SolveResult, "solutionVector" | "nodesCoordinates"> & {
     fields?: Record<string, Float64Array>;
+    fieldInfo?: Record<string, FieldInfo>;
+    units?: SolveResult["units"];
 };
 /**
  * The code of a FEAScriptError

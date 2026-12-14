@@ -1,0 +1,33 @@
+/**
+ * ════════════════════════════════════════════════════════════════
+ *  FEAScript Core Library
+ *  Finite Element Simulation in JavaScript
+ *  Version: 0.5.0 | https://feascript.com
+ *  MIT License © 2023–2026 FEAScript
+ * ════════════════════════════════════════════════════════════════
+ */
+
+/**
+ * Function to solve a symmetric definite system of linear equations with the preconditioned conjugate gradient
+ * (PCG) method, with the Jacobi (diagonal) preconditioner
+ *
+ * The models assemble the Jacobian of the residual, J = −K, so their matrices are negative definite, while a
+ * Dirichlet condition puts +1 on the diagonal of its (decoupled) row. Each row i is therefore multiplied by the
+ * sign sᵢ of its diagonal entry first: S A x = S b has the same solution and the same residual norm, and its
+ * matrix is symmetric positive definite for every such system. The scaled matrix is checked for symmetry before
+ * iterating, which also catches coupled rows of opposite signs; a direction with p·Ap ≤ 0 shows that it is not
+ * positive definite. Either stops the solve instead of returning a wrong result
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {object} [options] - Optional parameters for the solver:
+ *  - maxIterations: The most iterations to perform
+ *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
+ * @returns {object} An object containing:
+ *  - solutionVector: The solution vector (Float64Array)
+ *  - iterations: The number of iterations performed
+ *  - converged: Boolean indicating whether the method converged
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix is not symmetric or not positive definite
+ */
+export function pcgSolver(systemMatrix: SparseMatrix | array, rightHandSideVector: array, initialGuess: array, options?: object): object;
+import { SparseMatrix } from "../linalg/sparseMatrix.js";
