@@ -37,6 +37,20 @@ export class FEAScriptWorker {
      */
     setModelConfig(modelConfig: ModelName, options?: ModelOptions): Promise<boolean>;
     /**
+     * Function to set the whole model in the worker from one config object, as FEAScriptModel.setConfig takes it.
+     * A coefficient given as a function is sent as its source code, so it must be self-contained (no outer
+     * variables); formulas as text have no such limit
+     * @param {ModelConfig} config - The config object
+     * @returns {Promise<boolean>} Resolves when the config is set
+     */
+    setConfig(config: ModelConfig): Promise<boolean>;
+    /**
+     * Function to set the units of the inputs and results in the worker, as FEAScriptModel.setUnits takes them
+     * @param {Units | null} units - The units by quantity, or null to remove them
+     * @returns {Promise<boolean>} Resolves when the units are set
+     */
+    setUnits(units: Units | null): Promise<boolean>;
+    /**
      * Function to set the geometry in the worker
      * @param {Geometry} geometry - The geometry, as in FEAScriptModel.setGeometry
      * @returns {Promise<boolean>} Resolves when the geometry is set
@@ -96,6 +110,8 @@ export class FEAScriptWorker {
 }
 import type { ModelName } from "../types.js";
 import type { ModelOptions } from "../types.js";
+import type { ModelConfig } from "../types.js";
+import type { Units } from "../types.js";
 import type { Geometry } from "../types.js";
 import type { MeshInput } from "../types.js";
 import type { MeshConfig } from "../types.js";

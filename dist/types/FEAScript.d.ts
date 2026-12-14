@@ -15,6 +15,10 @@
  * @returns {object} An object containifng the solution vector and mesh information
  */
 export class FEAScriptModel {
+    /**
+     * @param {ModelConfig} [config] - Optional: the whole model as one config object, as setConfig takes it
+     */
+    constructor(config?: ModelConfig);
     solverConfig: ModelName | null;
     geometry: object | null;
     meshConfig: object | null;
@@ -37,6 +41,80 @@ export class FEAScriptModel {
         tolerance?: number | undefined;
     } | null;
     coefficientFunctions: import("./types.js").CoefficientFunctions | null;
+    coefficientInputs: any;
+    geometryInput: Geometry | null;
+    meshConfigInput: any;
+    meshFromSetMesh: boolean;
+    boundaryConditionInputs: {};
+    units: {
+        /**
+         * - Coordinates, the geometry, the mesh size, the beam deflection and `w` (default "m")
+         */
+        length?: string | undefined;
+        /**
+         * - Boundary temperatures and the result `temperature` (default "K"). A temperature
+         * in C or F converts with its offset; inside another unit, e.g. "W/(m*C)", C and F are temperature differences
+         */
+        temperature?: string | undefined;
+        /**
+         * - Thermal conductivity (default "W/(m*K)")
+         */
+        thermalConductivity?: string | undefined;
+        /**
+         * - The `h` of a convection condition (default "W/(m^2*K)")
+         */
+        heatTransferCoefficient?: string | undefined;
+        /**
+         * - Volumetric heat source (default "W/m^3")
+         */
+        heatSource?: string | undefined;
+        /**
+         * - Boundary velocities and the results `u`, `v` and `velocityMagnitude` of creeping
+         * flow (default "m/s")
+         */
+        velocity?: string | undefined;
+        /**
+         * - Dynamic viscosity (default "Pa*s")
+         */
+        viscosity?: string | undefined;
+        /**
+         * - The creeping flow pressure `p` (default "Pa")
+         */
+        pressure?: string | undefined;
+        /**
+         * - The beam's `EI` (default "N*m^2")
+         */
+        bendingStiffness?: string | undefined;
+        /**
+         * - The beam's `q` (default "N/m")
+         */
+        distributedLoad?: string | undefined;
+        /**
+         * - The beam's `c0` (default "N/m^2")
+         */
+        foundationStiffness?: string | undefined;
+        /**
+         * - Nodal forces (default "N")
+         */
+        force?: string | undefined;
+        /**
+         * - Nodal moments (default "N*m")
+         */
+        moment?: string | undefined;
+        /**
+         * - The `stiffness` of a spring condition (default "N/m")
+         */
+        springStiffness?: string | undefined;
+        /**
+         * - The beam's `rotation` condition and the result `theta` (default "rad")
+         */
+        angle?: string | undefined;
+    } | null;
+    unitConversions: Record<string, {
+        unit: string;
+        factor: number;
+        offset: number;
+    }> | null;
     /**
      * Method to set the model configuration
      * @param {ModelName} modelConfig - The model: "heatConduction", "generalFormPDE", "frontPropagation",
@@ -50,6 +128,37 @@ export class FEAScriptModel {
     nonlinear: boolean | undefined;
     maxIterations: number | undefined;
     tolerance: number | undefined;
+    /**
+     * Method to set the units of the inputs and results: one unit for each physical quantity, e.g.
+     * { length: "mm", temperature: "C" }. A quantity not named stays in SI. Inputs are read in these units and
+     * results are given back in them; the solve itself runs in SI. The general form PDE and front propagation take
+     * no units, and a quantity that the model does not have is refused when the model is solved
+     * @param {Units | null} units - The units by quantity, or null to remove them (every number is then used as
+     *  given, and no unit is reported)
+     * @throws {FEAScriptError} INVALID_INPUT, listing each problem (an unknown quantity, a unit that is not valid or
+     *  has the wrong dimension)
+     */
+    setUnits(units: Units | null): void;
+    /**
+     * Method to get the unit of a quantity and its conversion to SI: the unit set, or the SI unit when the
+     * quantity is not named
+     * @param {Quantity} quantity - The quantity, e.g. "temperature"
+     * @returns {{ unit: string, factor: number, offset: number } | null} SI value = factor * value + offset, or
+     *  null when no units are set
+     * @private
+     */
+    private unitOf;
+    /**
+     * Method to give the inputs of a solve in SI, when units are set: a copy of the mesh with scaled coordinates,
+     * the boundary values converted, and the coefficients converted or wrapped so that a function still gets the
+     * position in the user's length unit and returns a value in the unit of its quantity. The model is not changed
+     * @param {object} meshData - The prepared mesh, in the user's length unit
+     * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
+     * @returns {{ meshData: object, boundaryConditions: object, coefficientFunctions: object | null }} The inputs
+     *  of the solve
+     * @private
+     */
+    private inputsInSI;
     /**
      * Method to set the geometry of the domain, which setMeshConfig then meshes
      * @param {Geometry} geometry - `{ line: length }` (1D, boundaries "left" and "right"), `{ rectangle: [width,
@@ -96,8 +205,8 @@ export class FEAScriptModel {
     private resolveBoundaryConditions;
     /**
      * Method to set the solver options. Called by setModelConfig with its `solver` option
-     * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", or
-     *  "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
+     * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
+     *  (symmetric positive definite systems), or "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
      *  on the residual relative to the right-hand side
      * @throws {FEAScriptError} INVALID_INPUT, listing each problem
      */
@@ -121,6 +230,25 @@ export class FEAScriptModel {
      *  or missing parameter
      */
     addBoundaryCondition(boundaryKey: string | number, condition: BoundaryCondition | BoundaryCondition[] | ArrayBoundaryCondition | ArrayBoundaryCondition[]): void;
+    /**
+     * Method to set the whole model from one config object, replacing everything set before: the model and its
+     * coefficients, the geometry with its mesh settings or a mesh, the boundary conditions and the solver.
+     * Coefficients and the triangle mesh size may be numbers, formulas as text (e.g. "1 + 0.1 * x") or functions
+     * @param {ModelConfig} config - The config object
+     * @throws {FEAScriptError} INVALID_INPUT, listing each problem (unknown keys, a missing model or domain, unknown
+     *  coefficients, formulas that are not valid, ...)
+     */
+    setConfig(config: ModelConfig): void;
+    /**
+     * Method to get the whole model as one config object, as setConfig takes it. Coefficients come back as they
+     * were given: numbers, formulas as text, or functions
+     * @param {ToConfigOptions} [options] - `json: true` to throw instead of returning a function, which
+     *  JSON.stringify would drop
+     * @returns {ModelConfig} The config object
+     * @throws {FEAScriptError} INVALID_INPUT when no model is set, or with `json: true` for each coefficient or mesh
+     *  size that is a function
+     */
+    toConfig(options?: ToConfigOptions): ModelConfig;
     /**
      * Method to stop a solve with a solver method that the selected model cannot use
      * @throws {FEAScriptError} If the combination is not supported
@@ -169,6 +297,28 @@ export class FEAScriptModel {
      */
     private validateHeatConductionConditions;
     /**
+     * Method to stop an Euler-Bernoulli beam solve whose supports leave a rigid-body motion free. The rigid
+     * motions of a beam are w = a + b x, and the supports fix them only if they hold the deflection at two
+     * nodes, or the deflection at one node and the rotation at one node (a "fixed" support does both).
+     * Otherwise the stiffness matrix is singular; with a single pin the solvers return meaningless values
+     * (around 1e13) instead of failing. An elastic foundation c0(x) can hold the beam on its own, so the check
+     * is skipped when c0 is non-zero at a Gauss point of the assembly
+     * @param {object} boundaryConditions - The boundary conditions by node number, in the internal array form
+     * @param {object} meshData - The prepared mesh (nodesXCoordinates, nop, totalElements and elementOrder)
+     * @throws {FEAScriptError} SINGULAR_MATRIX
+     * @private
+     */
+    private validateBeamConditions;
+    /**
+     * Method to stop a creeping flow solve in which no boundary sets the velocity. With "stressFree" or no
+     * condition on every boundary the velocity is determined only up to a constant, and the solvers
+     * return zeros instead of failing
+     * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
+     * @throws {FEAScriptError} SINGULAR_MATRIX
+     * @private
+     */
+    private validateCreepingFlowConditions;
+    /**
      * Method to stop a solve whose solution contains NaN or infinite values, e.g. from a coefficient function that
      * returns NaN for some x, instead of returning it
      * @param {Float64Array} solutionVector - The solution vector
@@ -186,10 +336,11 @@ export class FEAScriptModel {
     /**
      * Method to solve the finite element problem synchronously
      * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
-     * @returns {SolveResult} An object containing the solution vector (Float64Array, the same for every solver method) and mesh information.
-     *  Models with more than one unknown per node (creeping flow, Euler-Bernoulli beam) also return `fields`, an object of
-     *  named nodal fields (one value per mesh node) that can be plotted directly, e.g. `plotSolution(model, result, "contour", id, { field: "u" })`.
-     *  Every result has `info`, the run report: `{ method, converged, iterations, residual, newton, solveTime }`, where
+     * @returns {SolveResult} The result, the same shape for every model and solver method: the `model` name, the
+     *  `mesh`, the named `fields` (one Float64Array per field, one value per mesh node, e.g. `fields.temperature`) with
+     *  their `fieldInfo`, the run report `info`, and `solutionVector`, the raw unknowns in solver order.
+     *  `nodesCoordinates` is deprecated (use `mesh.nodes`). The run report is
+     *  `{ method, converged, iterations, residual, newton, solveTime }`, where
      *  `iterations` are those of the linear solver (null for the direct solvers), `residual` is ‖R − J u‖₂ / ‖R‖₂ of
      *  the linear system (null for the frontal solver and for nonlinear models), `newton` is `{ iterations, increment }` for nonlinear
      *  models (null otherwise), and `solveTime` is the time of the whole solve in milliseconds
@@ -201,15 +352,26 @@ export class FEAScriptModel {
      *  or null, a temporary one is created for this solve and terminated afterwards. A provided engine is not
      *  terminated, so the caller remains responsible for it
      * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
-     * @returns {Promise<SolveResult>} A promise that resolves to an object containing the solution vector (Float64Array), the
-     *  coordinates of the mesh nodes, and the run report `info` (as for solve)
+     * @returns {Promise<SolveResult>} A promise that resolves to the result, in the same shape as for solve()
      */
     solveAsync(computeEngine?: object | null, options?: SolveOptions): Promise<SolveResult>;
+    /**
+     * Method to build the result of a solve, the same shape for every model and solver method
+     * @param {Float64Array} solutionVector - The solution vector
+     * @param {object} nodesCoordinates - The coordinates of the mesh nodes (deprecated in the result)
+     * @param {object | null} nodalFields - The nodal fields split from the solution vector, for models with more
+     *  than one unknown per node, or null
+     * @param {RunReport} info - The run report
+     * @returns {SolveResult} The result
+     * @private
+     */
+    private buildResult;
 }
 import type { ModelName } from "./types.js";
 import type { SolverMethod } from "./types.js";
-import type { ModelOptions } from "./types.js";
 import type { Geometry } from "./types.js";
+import type { ModelOptions } from "./types.js";
+import type { Units } from "./types.js";
 import type { MeshConfig } from "./types.js";
 import type { MeshInput } from "./types.js";
 import type { Mesh } from "./types.js";

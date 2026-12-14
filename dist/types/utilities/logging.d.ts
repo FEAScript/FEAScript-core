@@ -32,3 +32,14 @@ export function errorLog(message: string): void;
  * @param {string} message - Message to log
  */
 export function warnLog(message: string): void;
+/**
+ * Function to log a warning message the first time it is called with a given key, and never again
+ * @param {string} key - Identifies the warning, e.g. "boundaryKey:0->bottom"
+ * @param {string} message - Message to log
+ */
+export function warnOnce(key: string, message: string): void;
+/**
+ * Function to forget the warnings shown by warnOnce, so that each is shown again. Used only by the tests, to
+ * start each test from a clean state
+ */
+export function resetWarnOnce(): void;
