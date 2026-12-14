@@ -111,7 +111,33 @@ export type Polygon = {
     points: Point[];
 } | Point[];
 /**
- * The domain of setGeometry: a line, a rectangle, or a polygon with holes
+ * One boundary of the path of a block: as a PathBoundary, but the name may be left out (an edge shared with
+ * another block has none, and an outer edge without a name is in "boundary")
+ */
+export type BlockPathBoundary = {
+    /**
+     * - The name of the boundary, used as the key of its boundary condition
+     */
+    name?: string | undefined;
+    /**
+     * - The end point
+     */
+    to?: Point | Point[] | undefined;
+};
+/**
+ * A block of a multi-block geometry: a convex quadrilateral, as a path, a polygon with one name (given to its
+ * outer edges) or a plain list of its four corners
+ */
+export type Block = {
+    start: Point;
+    boundaries: BlockPathBoundary[];
+} | {
+    name: string;
+    points: Point[];
+} | Point[];
+/**
+ * The domain of setGeometry: a line, a rectangle, a polygon with holes, or quadrilateral blocks that meet edge
+ * to edge
  */
 export type Geometry = {
     line: number;
@@ -123,6 +149,8 @@ export type Geometry = {
     shape: Polygon;
     holes?: Polygon[];
     points?: Point[];
+} | {
+    blocks: Block[];
 };
 /**
  * How setMeshConfig meshes the geometry
@@ -142,10 +170,11 @@ export type MeshConfig = {
      */
     size?: number | ((x: number, y: number) => number) | undefined;
     /**
-     * - Instead of size: the number of elements of a line, or
-     * [nx, ny] of a quadrilateral
+     * - Instead of size: the number of
+     * elements of a line, [nx, ny] of a quadrilateral, or for blocks one [nx, ny] for every block or a list of one
+     * per block (nx along the first edge of the block, ny along its last)
      */
-    divisions?: number | [number, number] | undefined;
+    divisions?: number | [number, number] | [number, number][] | undefined;
     /**
      * - Triangles: the smallest angle of the elements, in degrees (default 20)
      */
