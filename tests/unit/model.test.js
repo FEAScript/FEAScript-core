@@ -34,7 +34,7 @@
  *  - A plot type that the function cannot draw for the mesh dimension
  *  - A plot container that does not exist
  *
- * Solution vector format, every model and every applicable solver method (lusolve, jacobi, frontal):
+ * Solution vector format, every model and every applicable solver method (lusolve, jacobi, frontal, pcg):
  *  - The solution vector is a Float64Array with one entry per degree of freedom
  *  - Every solver method gives the same values as lusolve
  *  - The interpolated contour plot is the same whichever solver method produced the solution
@@ -49,8 +49,8 @@
  *
  * Run report (result.info), every model and every applicable solver method:
  *  - The method, converged and a non-negative solveTime are reported
- *  - Iterations: counted for "jacobi", null for the direct solvers
- *  - Residual: ‖R − J u‖₂ / ‖R‖₂ below the solve tolerance for "lusolve" and "jacobi", null for "frontal" and
+ *  - Iterations: counted for "jacobi" and "pcg", null for the direct solvers
+ *  - Residual: ‖R − J u‖₂ / ‖R‖₂ below the solve tolerance for "lusolve", "jacobi" and "pcg", null for "frontal" and
  *    for the nonlinear models
  *  - Newton-Raphson iterations and increment for the nonlinear models, null for the linear ones
  *
@@ -773,7 +773,7 @@ function assert(condition, message) {
         left: { type: "constantTemperature", temperature: 0 },
         right: { type: "constantTemperature", temperature: 1 },
       },
-      solverMethods: ["lusolve", "jacobi", "frontal"],
+      solverMethods: ["lusolve", "jacobi", "frontal", "pcg"],
       degreesOfFreedom: 5,
     },
     {
@@ -786,7 +786,7 @@ function assert(condition, message) {
         top: { type: "convection", h: 1, ambientTemperature: 20 },
         right: { type: "constantTemperature", temperature: 200 },
       },
-      solverMethods: ["lusolve", "jacobi", "frontal"],
+      solverMethods: ["lusolve", "jacobi", "frontal", "pcg"],
       degreesOfFreedom: 15,
       plot: true,
     },
@@ -815,7 +815,7 @@ function assert(condition, message) {
         left: { type: "constantValue", value: 0 },
         right: { type: "constantValue", value: 0 },
       },
-      solverMethods: ["lusolve", "jacobi"],
+      solverMethods: ["lusolve", "jacobi", "pcg"],
       degreesOfFreedom: 5,
     },
     {
@@ -835,7 +835,7 @@ function assert(condition, message) {
       ],
       meshConfig: mesh1D,
       boundaryConditions: { left: { type: "constantValue", value: 1 }, right: { type: "zeroGradient" } },
-      solverMethods: ["lusolve", "frontal"],
+      solverMethods: ["lusolve", "frontal", "pcg"],
       degreesOfFreedom: 5,
     },
     {
@@ -860,7 +860,7 @@ function assert(condition, message) {
       modelConfig: ["eulerBernoulliBeam", { coefficientFunctions: { EI: () => 1, q: () => -1 } }],
       meshConfig: { ...mesh1D, meshConfig: { elementOrder: "linear", divisions: 2 } },
       boundaryConditions: { 1: [{ type: "fixed" }], 3: [{ type: "force", force: -1 }] },
-      solverMethods: ["lusolve"],
+      solverMethods: ["lusolve", "pcg"],
       // Deflection and rotation at 3 nodes
       degreesOfFreedom: 6,
     },
@@ -971,11 +971,10 @@ function assert(condition, message) {
         typeof info.solveTime === "number" && info.solveTime >= 0,
         `${label}: run report has the solve time (${info.solveTime} ms)`,
       );
+      const iterative = solverMethod === "jacobi" || solverMethod === "pcg";
       assert(
-        solverMethod === "jacobi" ? info.iterations > 0 : info.iterations === null,
-        `${label}: run report iterations ${solverMethod === "jacobi" ? "counted" : "null"} (got ${
-          info.iterations
-        })`,
+        iterative ? info.iterations > 0 : info.iterations === null,
+        `${label}: run report iterations ${iterative ? "counted" : "null"} (got ${info.iterations})`,
       );
       assert(
         solverMethod === "frontal" || nonlinear
@@ -1354,6 +1353,7 @@ function assert(condition, message) {
     ["Beam with frontal", beamModel("frontal")],
     ["Creeping flow with frontal", flowModel("frontal")],
     ["Creeping flow with jacobi", flowModel("jacobi")],
+    ["Creeping flow with pcg", flowModel("pcg")],
     ["Beam with jacobi-gpu in solve()", beamModel("jacobi-gpu")],
   ];
   for (const [name, model] of unsupported) {
@@ -1363,6 +1363,25 @@ function assert(condition, message) {
       `${name} throws UNSUPPORTED_SOLVER`,
     );
   }
+
+  // PCG needs a symmetric matrix: an advection term makes the general form PDE non-symmetric
+  const advectionModel = new FEAScriptModel();
+  advectionModel.setModelConfig("generalFormPDE", {
+    solver: { method: "pcg" },
+    coefficientFunctions: { A: () => 1, B: () => 5, C: () => 0, D: () => 1 },
+  });
+  advectionModel.setGeometry({ line: 1 });
+  advectionModel.setMeshConfig({ elementOrder: "linear", divisions: 8 });
+  advectionModel.addBoundaryCondition("left", { type: "constantValue", value: 0 });
+  advectionModel.addBoundaryCondition("right", { type: "constantValue", value: 1 });
+  const nonSymmetric = failureOf(() => advectionModel.solve());
+  assert(
+    nonSymmetric instanceof FEAScriptError &&
+      nonSymmetric.code === "UNSUPPORTED_SOLVER" &&
+      nonSymmetric.message.includes("symmetric") &&
+      nonSymmetric.message.includes('"lusolve"'),
+    `PCG on an advection-diffusion general form PDE (non-symmetric) throws UNSUPPORTED_SOLVER (got ${nonSymmetric?.message})`,
+  );
 
   const diverged = failureOf(() => beamModel("jacobi").solve());
   assert(

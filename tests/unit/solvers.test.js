@@ -14,6 +14,13 @@
  *  - Success case on a diagonally dominant 2x2 system
  *  - Non-convergence when maxIterations is too small
  *
+ * PCG solver:
+ *  - A 1D Laplacian (symmetric positive definite) matches LU, within n iterations
+ *  - The negative definite form the models assemble (J = −K, +1 on the Dirichlet rows) matches LU
+ *  - A zero right-hand side returns zeros without iterating
+ *  - Non-convergence when maxIterations is too small; solveLinearSystem then throws NOT_CONVERGED
+ *  - A non-symmetric matrix, a zero diagonal entry and a symmetric indefinite matrix throw UNSUPPORTED_SOLVER
+ *
  * Sparse matrix:
  *  - Accumulation with addValue and addLocalMatrix, overwriting with setValue and row clearing with clearRow
  *  - Conversion to dense, CSR and CSC formats (sorted indices, exact zeros dropped)
@@ -39,8 +46,9 @@
 
 import { FEAScriptModel } from "../../src/FEAScript.js";
 import { jacobiSolver } from "../../src/solvers/jacobiSolver.js";
+import { pcgSolver } from "../../src/solvers/pcgSolver.js";
 import { SparseMatrix } from "../../src/linalg/sparseMatrix.js";
-import { solveLinearSystemAsync } from "../../src/solvers/linearSystemSolver.js";
+import { solveLinearSystem, solveLinearSystemAsync } from "../../src/solvers/linearSystemSolver.js";
 import { mathjsLUSolver } from "../../src/solvers/mathjsLUSolver.js";
 import { assertWebGPUAvailable } from "../../src/solvers/webgpuAvailability.js";
 import { WebGPUComputeEngine } from "../../src/solvers/webgpuJacobiSolver.js";
@@ -106,6 +114,152 @@ function assert(condition, message) {
   assert(hardResult.converged === false, "Method reports non-convergence with too few iterations");
   assert(hardResult.iterations === 1, "Method reports the configured iteration cap");
   assert(hardResult.solutionVector.length === 2, "Returns a solution vector of expected size");
+}
+
+// PCG solver
+{
+  basicLog("");
+  basicLog("[PCG solver]");
+
+  const failureOf = (run) => {
+    try {
+      run();
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
+  const largestDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
+
+  // 1D Laplacian, tridiagonal [-1, 2, -1], with a varying right-hand side
+  const n = 40;
+  const laplacian = new SparseMatrix(n);
+  const b = new Array(n);
+  for (let i = 0; i < n; i++) {
+    laplacian.setValue(i, i, 2);
+    if (i > 0) laplacian.setValue(i, i - 1, -1);
+    if (i < n - 1) laplacian.setValue(i, i + 1, -1);
+    b[i] = Math.sin(i) + 1;
+  }
+  const reference = mathjsLUSolver(laplacian, b).solutionVector;
+
+  basicLog("");
+  basicLog("[1] Symmetric positive definite system");
+
+  const result = pcgSolver(laplacian, b, new Float64Array(n), { maxIterations: 1000, tolerance: 1e-12 });
+  assert(result.converged === true, "Method converges");
+  assert(
+    result.iterations > 0 && result.iterations <= n,
+    `Converges within n = ${n} iterations, as CG does in exact arithmetic (got ${result.iterations})`,
+  );
+  assert(result.solutionVector instanceof Float64Array, "Solution vector is a Float64Array");
+  const difference = largestDifference(result.solutionVector, reference);
+  assert(difference < 1e-9, `Matches LU (largest difference ${difference.toExponential(3)})`);
+
+  basicLog("");
+  basicLog("[2] Negative definite system with Dirichlet rows, as the models assemble it");
+
+  // −K on the free rows; rows 0 and n − 1 hold a Dirichlet value, decoupled with +1 on the diagonal
+  const assembled = new SparseMatrix(n);
+  const assembledRhs = b.map((value) => -value);
+  for (let i = 0; i < n; i++) laplacian.forEachInRow(i, (j, value) => assembled.setValue(i, j, -value));
+  assembled.imposeDirichletValues(
+    new Map([
+      [0, 3],
+      [n - 1, -2],
+    ]),
+    assembledRhs,
+  );
+  const assembledReference = mathjsLUSolver(assembled, assembledRhs).solutionVector;
+  const assembledResult = pcgSolver(assembled, assembledRhs, new Float64Array(n), {
+    maxIterations: 1000,
+    tolerance: 1e-12,
+  });
+  const assembledDifference = largestDifference(assembledResult.solutionVector, assembledReference);
+  assert(
+    assembledResult.converged === true && assembledDifference < 1e-9,
+    `Converges and matches LU (largest difference ${assembledDifference.toExponential(3)})`,
+  );
+  assert(
+    Math.abs(assembledResult.solutionVector[0] - 3) < 1e-12 &&
+      Math.abs(assembledResult.solutionVector[n - 1] + 2) < 1e-12,
+    "Keeps the Dirichlet values",
+  );
+
+  basicLog("");
+  basicLog("[3] Zero right-hand side");
+
+  const zeroResult = pcgSolver(laplacian, new Array(n).fill(0), new Float64Array(n), {
+    maxIterations: 1000,
+    tolerance: 1e-12,
+  });
+  assert(
+    zeroResult.converged === true &&
+      zeroResult.iterations === 0 &&
+      zeroResult.solutionVector.every((value) => value === 0),
+    "Returns zeros without iterating",
+  );
+
+  basicLog("");
+  basicLog("[4] Non-convergence case");
+
+  const capped = pcgSolver(laplacian, b, new Float64Array(n), { maxIterations: 2, tolerance: 1e-12 });
+  assert(
+    capped.converged === false && capped.iterations === 2,
+    "Reports non-convergence at the iteration cap",
+  );
+  const notConverged = failureOf(() => solveLinearSystem("pcg", laplacian, b, { maxIterations: 2 }));
+  assert(
+    notConverged instanceof FEAScriptError &&
+      notConverged.code === "NOT_CONVERGED" &&
+      notConverged.message.includes("PCG"),
+    `solveLinearSystem throws NOT_CONVERGED naming PCG (got ${notConverged?.message})`,
+  );
+  const solved = solveLinearSystem("pcg", laplacian, b);
+  assert(
+    solved.converged === true && solved.iterations > 0 && solved.residual < 1e-8,
+    `solveLinearSystem reports iterations and a residual below the default tolerance (got ${solved.residual})`,
+  );
+
+  basicLog("");
+  basicLog("[5] Matrices PCG cannot solve");
+
+  const refused = [
+    [
+      "A non-symmetric matrix",
+      [
+        [4, 1],
+        [2, 3],
+      ],
+    ],
+    [
+      "A zero diagonal entry",
+      [
+        [0, 1],
+        [1, 2],
+      ],
+    ],
+    [
+      // The right-hand side lies along the eigenvector of eigenvalue −1, so the first direction has p·Ap < 0
+      "A symmetric indefinite matrix with a positive diagonal",
+      [
+        [1, 2],
+        [2, 1],
+      ],
+      [1, -1],
+    ],
+  ];
+  for (const [name, matrix, rightHandSide = [1, 1]] of refused) {
+    const failure = failureOf(() =>
+      pcgSolver(matrix, rightHandSide, [0, 0], { maxIterations: 100, tolerance: 1e-10 }),
+    );
+    assert(
+      failure instanceof FEAScriptError &&
+        failure.code === "UNSUPPORTED_SOLVER" &&
+        failure.message.includes('"lusolve"'),
+      `${name} throws UNSUPPORTED_SOLVER, naming "lusolve" (got ${failure?.message})`,
+    );
+  }
 }
 
 // Sparse matrix

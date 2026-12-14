@@ -18,6 +18,8 @@
  * edge CD and right edge BC. The published target temperature at point E (x = 0.6 m, y = 0.2 m,
  * on the convective right edge) is 18.3 degC.
  *
+ * The case is solved with "lusolve" and with "pcg"; PCG must match the LU solution at E.
+ *
  * This test is an independent reproduction of the NAFEMS T4 problem and is not sponsored,
  * endorsed, or affiliated with NAFEMS.
  *
@@ -30,11 +32,11 @@ import { basicLog, errorLog } from "../../../../src/utilities/logging.js";
 const POINT_E = { x: 0.6, y: 0.2 };
 const NAFEMS_TARGET_T = 18.3;
 
-function runSimulation(numElementsX, numElementsY) {
+function runSimulation(numElementsX, numElementsY, solver = { method: "lusolve" }) {
   const model = new FEAScriptModel();
 
   model.setModelConfig("heatConduction", {
-    solver: { method: "lusolve" },
+    solver,
     coefficientFunctions: { thermalConductivity: 52 },
   });
   model.setGeometry({ rectangle: [0.6, 1.0] });
@@ -85,6 +87,14 @@ assert(nodeIndex !== -1, `Found node E at (x=${POINT_E.x}, y=${POINT_E.y})`);
 assert(
   Math.abs(temperatureAtE - NAFEMS_TARGET_T) < CONVERGENCE_TOLERANCE,
   `Mesh (12x20): temperature at E expected close to NAFEMS target ${NAFEMS_TARGET_T}, got ${temperatureAtE} (tolerance ${CONVERGENCE_TOLERANCE})`,
+);
+
+// The same mesh with the PCG solver
+const SOLVER_AGREEMENT = 1e-6; // degC
+const pcg = runSimulation(12, 20, { method: "pcg", tolerance: 1e-12 });
+assert(
+  Math.abs(pcg.temperatureAtE - temperatureAtE) < SOLVER_AGREEMENT,
+  `Mesh (12x20), pcg: temperature at E matches lusolve, got ${pcg.temperatureAtE} against ${temperatureAtE} (tolerance ${SOLVER_AGREEMENT})`,
 );
 
 basicLog("");

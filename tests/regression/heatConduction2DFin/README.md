@@ -27,18 +27,20 @@ It replicates the physical problem set up in
 The boundaries are keyed by name (bottom, right, top, left) for the structured mesh and the Gmsh
 meshes alike.
 
-| Mesh                                                             | Solver methods                 |
-| ---------------------------------------------------------------- | ------------------------------ |
-| 8 × 4 linear quadrilaterals (structured)                         | `lusolve`, `frontal`, `jacobi` |
-| 8 × 4 quadratic quadrilaterals (structured)                      | `lusolve`, `frontal`           |
-| Linear quadrilaterals, `tests/meshes/rect_quad_linear.msh`       | `lusolve`, `frontal`           |
-| Quadratic quadrilaterals, `tests/meshes/rect_quad_quadratic.msh` | `lusolve`, `frontal`           |
-| Linear triangles, `tests/meshes/rect_triang_linear.msh`          | `lusolve`, `frontal`, `jacobi` |
-| Quadratic triangles, `tests/meshes/rect_triang_quadratic.msh`    | `lusolve`, `frontal`           |
+| Mesh                                                             | Solver methods                        |
+| ---------------------------------------------------------------- | ------------------------------------- |
+| 8 × 4 linear quadrilaterals (structured)                         | `lusolve`, `frontal`, `jacobi`, `pcg` |
+| 8 × 4 quadratic quadrilaterals (structured)                      | `lusolve`, `frontal`, `pcg`           |
+| Linear quadrilaterals, `tests/meshes/rect_quad_linear.msh`       | `lusolve`, `frontal`, `pcg`           |
+| Quadratic quadrilaterals, `tests/meshes/rect_quad_quadratic.msh` | `lusolve`, `frontal`, `pcg`           |
+| Linear triangles, `tests/meshes/rect_triang_linear.msh`          | `lusolve`, `frontal`, `jacobi`, `pcg` |
+| Quadratic triangles, `tests/meshes/rect_triang_quadratic.msh`    | `lusolve`, `frontal`, `pcg`           |
 
 The Jacobi method requires a diagonally dominant matrix. Quadratic elements and the distorted
 elements of the Gmsh linear quadrilateral mesh do not give one, so it is used with the structured
 linear quadrilaterals and the linear triangles only (with `maxIterations: 200000`, `tolerance: 1e-8`).
+PCG needs a symmetric definite matrix, which heat conduction gives on every mesh, so it runs on all
+of them.
 
 ## Expected values
 

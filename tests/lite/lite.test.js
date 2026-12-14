@@ -141,6 +141,7 @@ const cases = [
   ["heat conduction, 1D wall, jacobi", (lib) => heatWall(lib, "jacobi")],
   ["heat conduction, plate of quadrilaterals, frontal", (lib) => heatPlate(lib, "frontal", "quadrilaterals")],
   ["heat conduction, plate of triangles, frontal", (lib) => heatPlate(lib, "frontal", "triangles")],
+  ["heat conduction, plate of triangles, pcg", (lib) => heatPlate(lib, "pcg", "triangles")],
   ["general-form PDE, advection-diffusion, frontal", (lib) => advectionDiffusion(lib, "frontal")],
   ["general-form PDE, advection-diffusion, jacobi", (lib) => advectionDiffusion(lib, "jacobi")],
   ["front propagation, solidification front, frontal", (lib) => solidificationFront(lib, "frontal")],
@@ -180,13 +181,23 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
   quiet("none");
 
   const results = [];
+  const skipped = [];
   for (const [label, setup] of cases) {
     const expected = Array.from(setup(full).solve(SOLVE).solutionVector);
     for (const [name, lib] of [
       ["ES module", lite],
       ["UMD", umd],
     ]) {
-      const actual = Array.from(setup(lib).solve(SOLVE).solutionVector);
+      // A solver method newer than the built lite files waits for the next build, as a new export does
+      let model;
+      try {
+        model = setup(lib);
+      } catch (error) {
+        if (!/^Unknown solver method "/.test(error?.message)) throw error;
+        skipped.push(`${label} (${name})`);
+        continue;
+      }
+      const actual = Array.from(model.solve(SOLVE).solutionVector);
       const difference = Math.max(...actual.map((value, i) => Math.abs(value - expected[i])));
       results.push([
         `${label} (${name}): matches the full build`,
@@ -209,6 +220,8 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
   ];
   quiet("basic");
   for (const [label, ok] of results) assert(ok, label);
+  for (const label of skipped)
+    basicLog(`SKIP: ${label}: not in the built lite files yet (run npm run build:lite)`);
   quiet("none");
   const refused = [];
   for (const [label, call] of refusals) refused.push([label, await unsupported(call)]);
