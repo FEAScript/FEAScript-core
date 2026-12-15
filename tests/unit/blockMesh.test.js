@@ -115,14 +115,11 @@ function checkConforming(mesh, label) {
   );
 }
 
-/**
- * Function to solve heat conduction with the exact solution u = x: fixed temperatures on the vertical outer edges
- * and no flux through the horizontal ones
- */
-function solveLinear(geometry, meshConfig, conditions) {
+/** Solve heat conduction with an optional source for mesh comparisons. */
+function solveHeat(geometry, meshConfig, conditions, heatSource = 0) {
   return quiet(() => {
     const model = new FEAScriptModel();
-    model.setModelConfig("heatConduction");
+    model.setModelConfig("heatConduction", { coefficientFunctions: { heatSource } });
     model.setGeometry(geometry);
     model.setMeshConfig({ elements: "quadrilaterals", ...meshConfig });
     Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
@@ -161,6 +158,18 @@ function rectangleBlocks(columns, rows) {
 
 /** Function to compare solved nodal results without relying on node numbering */
 function compareRectangleSolutions(reference, candidate, label) {
+  assert(
+    candidate.mesh.nodalNumbering.length === reference.mesh.nodalNumbering.length,
+    `${label}: both meshes have the same number of elements`,
+  );
+  const expectedBoundaries = reference.mesh.boundaryElements;
+  const actualBoundaries = candidate.mesh.boundaryElements;
+  assert(
+    Object.keys(actualBoundaries).length === Object.keys(expectedBoundaries).length &&
+      Object.entries(expectedBoundaries).every(([name, sides]) => actualBoundaries[name]?.length === sides.length),
+    `${label}: each named boundary has the same number of sides`,
+  );
+  const key = (value) => Math.round(value * 1e9);
   const sortedNodes = (result) =>
     result.mesh.nodes.x
       .map((x, index) => ({
@@ -168,7 +177,7 @@ function compareRectangleSolutions(reference, candidate, label) {
         y: result.mesh.nodes.y[index],
         temperature: result.fields.temperature[index],
       }))
-      .sort((a, b) => a.x - b.x || a.y - b.y);
+      .sort((a, b) => key(a.x) - key(b.x) || key(a.y) - key(b.y));
   const expected = sortedNodes(reference);
   const actual = sortedNodes(candidate);
   if (expected.length !== actual.length) {
@@ -251,7 +260,7 @@ checkConforming(
 );
 
 for (const elementOrder of ["linear", "quadratic"]) {
-  const { result } = solveLinear(
+  const { result } = solveHeat(
     step,
     { elementOrder, size: 0.25 },
     { left: temperature(0), step: temperature(1), right: temperature(2), top: insulated, bottom: insulated },
@@ -292,7 +301,7 @@ const slanted = {
 };
 const slantedConditions = { left: temperature(0), right: temperature(2), top: insulated, bottom: insulated };
 for (const elementOrder of ["linear", "quadratic"]) {
-  const { model, result } = solveLinear(
+  const { model, result } = solveHeat(
     slanted,
     {
       elementOrder,
@@ -331,20 +340,25 @@ for (const elementOrder of ["linear", "quadratic"]) {
     top: insulated,
     bottom: insulated,
   };
-  const reference = solveLinear(
+  // A varying source makes the solution sensitive to assembly across block interfaces.
+  const heatSource = (x, y) => 1 + x * y;
+  const reference = solveHeat(
     { rectangle: [2, 1] },
     { elementOrder, divisions: [8, 4] },
     conditions,
+    heatSource,
   ).result;
-  const twoBlocks = solveLinear(
+  const twoBlocks = solveHeat(
     rectangleBlocks(2, 1),
     { elementOrder, divisions: [[4, 4], [4, 4]] },
     conditions,
+    heatSource,
   ).result;
-  const fourBlocks = solveLinear(
+  const fourBlocks = solveHeat(
     rectangleBlocks(2, 2),
     { elementOrder, divisions: [[4, 2], [4, 2], [4, 2], [4, 2]] },
     conditions,
+    heatSource,
   ).result;
   compareRectangleSolutions(reference, twoBlocks, `${elementOrder}: one rectangle vs. two blocks`);
   compareRectangleSolutions(reference, fourBlocks, `${elementOrder}: one rectangle vs. four blocks`);
