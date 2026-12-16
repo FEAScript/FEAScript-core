@@ -115,7 +115,10 @@ function checkConforming(mesh, label) {
   );
 }
 
-/** Solve heat conduction with an optional source for mesh comparisons. */
+/**
+ * Function to solve heat conduction with an optional heat source; without a source, fixed temperatures on the
+ * vertical outer edges and no flux through the horizontal ones give the exact solution u = x
+ */
 function solveHeat(geometry, meshConfig, conditions, heatSource = 0) {
   return quiet(() => {
     const model = new FEAScriptModel();
