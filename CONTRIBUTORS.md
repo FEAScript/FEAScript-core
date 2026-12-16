@@ -16,3 +16,4 @@
 - [sahith](https://github.com/chandrasahith)
 - [sridhar](https://github.com/sridhar-mani)
 - [Unity2003](https://github.com/Unity2003)
+- [Victor Hugo Oliveira](https://github.com/victorhobdev)
