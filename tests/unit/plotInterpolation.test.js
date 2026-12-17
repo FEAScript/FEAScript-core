@@ -180,6 +180,29 @@ for (const { label, meshConfig, fieldName = meshConfig.elementOrder, mustBeLocat
   );
 }
 
+// Changing the unit must not change the sample count. Changing the field must not reuse its values.
+{
+  let sampleCount;
+  for (const scale of [1, 1000]) {
+    const model = new FEAScriptModel();
+    model.setModelConfig("heatConduction");
+    setMeshSource(model, { ...structuredMesh("linear"), geometry: { rectangle: [4 * scale, 2 * scale] } });
+    const { nodesXCoordinates, nodesYCoordinates } = prepareMesh(model);
+    const result = {
+      nodesCoordinates: { nodesXCoordinates, nodesYCoordinates },
+      solutionVector: nodesXCoordinates.map(() => 1),
+    };
+    plotInterpolatedSolution(model, result, "contour", "plotDiv");
+    sampleCount ??= plottedTrace.z.length;
+    assert(plottedTrace.z.length === sampleCount, "same grid density at both length scales");
+    const first = plottedTrace.z;
+    result.solutionVector.fill(3);
+    plotInterpolatedSolution(model, result, "contour", "plotDiv");
+    assert(first.every((v) => Math.abs(v - 1) < TOLERANCE), "first field is unchanged");
+    assert(plottedTrace.z.every((v) => Math.abs(v - 3) < TOLERANCE), "new field uses the current values");
+  }
+}
+
 // Model information in the form of FEAScript 0.3, as built by hand for the plots (FEAScript Studio did this),
 // still plots the same values, with a deprecation warning
 {

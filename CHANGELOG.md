@@ -81,6 +81,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Changed
 
+- Plotly and VTK contour plots reuse point locations across fields and scale the sampling grid to the
+  longest side of the domain, independently of length units ([#162](https://github.com/FEAScript/FEAScript-core/issues/162)).
+
 - `importGmshMesh` returns the mesh in the common format instead of the mesh as read from the file. Its properties
   of 0.4 (`nodalNumbering.quadElements` and `.triangleElements`, `boundaryNodePairs`, `physicalPropMap`,
   `boundaryConditions`, `elementTypes`, `gmshV`, `ascii`, `fltBytes`) can still be read, with a deprecation

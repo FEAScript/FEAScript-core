@@ -10,9 +10,8 @@
 // Internal imports
 import { getModelMeshDimension } from "../mesh/meshUtils.js";
 import { selectSolutionField } from "./solutionFields.js";
-import { createSolutionLocator } from "./solutionEvaluation.js";
+import { interpolateGrid } from "./solutionEvaluation.js";
 import { FEAScriptError } from "../utilities/errors.js";
-import { parseUnit } from "../utilities/units.js";
 
 /** @import { PlotModel, PlotResult } from "../types.js" */
 /**
@@ -208,46 +207,14 @@ export function plotInterpolatedSolution(model, result, plotType, plotDivId, opt
   validatePlotContainer(plotDivId);
   console.time("plottingTime");
   const { values, fieldName } = selectSolutionField(model, result, options.field);
-  const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
   const meshDimension = getModelMeshDimension(model);
 
   if (meshDimension === "2D" && plotType === "contour") {
-    const visNodeXCoordinates = [];
-    const visNodeYCoordinates = [];
-    const lengthX = Math.max(...nodesXCoordinates) - Math.min(...nodesXCoordinates);
-    const lengthY = Math.max(...nodesYCoordinates) - Math.min(...nodesYCoordinates);
-    // Nodes of the visualization grid per metre, so that a model in mm gets the same grid as in m
     const lengthUnit = result.units?.length ?? null;
-    const visPoinsPerUnit = 50 * (lengthUnit ? parseUnit(lengthUnit).factor : 1); // Per length unit of the coordinates
-    const visNodesX = Math.round(lengthX * visPoinsPerUnit); // Number of nodes along the x-axis of the visualization grid
-    const visNodesY = Math.round(lengthY * visPoinsPerUnit); // Number of nodes along the y-axis of the visualization grid
-    const deltavisX = lengthX / (visNodesX - 1);
-    const deltavisY = lengthY / (visNodesY - 1);
-    let visSolution = [];
-
-    visNodeXCoordinates[0] = Math.min(...nodesXCoordinates);
-    visNodeYCoordinates[0] = Math.min(...nodesYCoordinates);
-
-    for (let visNodeIndexY = 1; visNodeIndexY < visNodesY; visNodeIndexY++) {
-      visNodeXCoordinates[visNodeIndexY] = visNodeXCoordinates[0];
-      visNodeYCoordinates[visNodeIndexY] = visNodeYCoordinates[0] + visNodeIndexY * deltavisY;
-    }
-
-    for (let visNodeIndexX = 1; visNodeIndexX < visNodesX; visNodeIndexX++) {
-      const nnode = visNodeIndexX * visNodesY;
-      visNodeXCoordinates[nnode] = visNodeXCoordinates[0] + visNodeIndexX * deltavisX;
-      visNodeYCoordinates[nnode] = visNodeYCoordinates[0];
-
-      for (let visNodeIndexY = 1; visNodeIndexY < visNodesY; visNodeIndexY++) {
-        visNodeXCoordinates[nnode + visNodeIndexY] = visNodeXCoordinates[nnode];
-        visNodeYCoordinates[nnode + visNodeIndexY] = visNodeYCoordinates[nnode] + visNodeIndexY * deltavisY;
-      }
-    }
-
-    // Locate each visualization node in the mesh and interpolate the solution there (null outside the domain)
-    const locateSolution = createSolutionLocator(model, result.nodesCoordinates, values);
-    visSolution = visNodeXCoordinates.map((visNodeX, visNodeIndex) =>
-      locateSolution(visNodeX, visNodeYCoordinates[visNodeIndex]),
+    const { visNodeXCoordinates, visNodeYCoordinates, visSolution } = interpolateGrid(
+      model,
+      result.nodesCoordinates,
+      values,
     );
 
     // Create the plot
