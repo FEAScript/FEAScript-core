@@ -81,6 +81,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Changed
 
+- Interpolated contour plots (Plotly and VTK) locate their grid points in the mesh once and reuse them for other
+  fields and solves on that mesh. The grid has 200 points along the longer side of the domain, whatever the length
+  unit, instead of 50 points per meter (Plotly) or per length unit (VTK)
 - `importGmshMesh` returns the mesh in the common format instead of the mesh as read from the file. Its properties
   of 0.4 (`nodalNumbering.quadElements` and `.triangleElements`, `boundaryNodePairs`, `physicalPropMap`,
   `boundaryConditions`, `elementTypes`, `gmshV`, `ascii`, `fltBytes`) can still be read, with a deprecation

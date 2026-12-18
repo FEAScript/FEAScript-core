@@ -84,19 +84,103 @@ export function evaluateSolution(model, result, points, options = {}) {
  *  for a point outside the mesh
  */
 export function createSolutionLocator(model, nodesCoordinates, nodalValues) {
+  const locate = createPointLocator(prepareMesh(model), nodesCoordinates);
+  return (x, y) => interpolate(locate(x, y), nodalValues);
+}
+
+function interpolate(location, values) {
+  if (!location) return null;
+  const { nodes, weights } = location;
+  let value = 0;
+  for (let i = 0; i < nodes.length; i++) value += values[nodes[i] - 1] * weights[i];
+  return value;
+}
+
+// The located grid of each mesh, by its array of x-coordinates, which every solve on the same mesh shares. Only the
+// geometry is kept: a new field or a new solve always reads its own nodal values
+const grids = new WeakMap();
+
+/**
+ * Function to interpolate nodal values on a regular grid over a 2D mesh, for the contour plots. The longer side of
+ * the domain gets 200 points, whatever the length unit. The grid points are located in the mesh once and reused for
+ * other fields and solves on that mesh, so the coordinate arrays must not be changed in place between plots
+ * @param {PlotModel} model - The FEAScriptModel, or the model information of a worker
+ * @param {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates: ArrayLike<number> }} coordinates - The node
+ *  coordinates of the result
+ * @param {ArrayLike<number>} values - One value per mesh node
+ * @returns {object} The grid (minX, minY, deltaX, deltaY, visNodesX, visNodesY), the coordinates of its points
+ *  (visNodeXCoordinates, visNodeYCoordinates; y varies fastest) and the values there (visSolution; null outside the
+ *  mesh)
+ */
+export function interpolateGrid(model, coordinates, values) {
+  const mesh = prepareMesh(model);
+  const { nodesXCoordinates: xs, nodesYCoordinates: ys } = coordinates;
+  let grid = grids.get(xs);
+  if (!grid || grid.nop !== mesh.nop || grid.ys !== ys) {
+    let minX = xs[0];
+    let maxX = xs[0];
+    let minY = ys[0];
+    let maxY = ys[0];
+    for (let i = 1; i < xs.length; i++) {
+      minX = Math.min(minX, xs[i]);
+      maxX = Math.max(maxX, xs[i]);
+      minY = Math.min(minY, ys[i]);
+      maxY = Math.max(maxY, ys[i]);
+    }
+    const width = maxX - minX;
+    const height = maxY - minY;
+    // Bound the grid by the longest side, independently of the physical length unit.
+    const scale = 200 / Math.max(width, height);
+    const visNodesX = Math.max(2, Math.round(width * scale));
+    const visNodesY = Math.max(2, Math.round(height * scale));
+    const deltaX = width / (visNodesX - 1);
+    const deltaY = height / (visNodesY - 1);
+    const visNodeXCoordinates = [];
+    const visNodeYCoordinates = [];
+    const locations = [];
+    const boundary = getBoundarySegments(mesh);
+    const locate = createPointLocator(mesh, coordinates, boundary);
+    // A horizontal ray only crosses segments spanning its row.
+    const rows = Array.from({ length: visNodesY }, () => []);
+    for (const segment of boundary) {
+      const [[x1, y1], [x2, y2]] = segment;
+      const tolerance = 1e-9 * (Math.abs(x2 - x1) + Math.abs(y2 - y1));
+      const first = Math.max(0, Math.floor((Math.min(y1, y2) - tolerance - minY) / deltaY));
+      const last = Math.min(visNodesY - 1, Math.ceil((Math.max(y1, y2) + tolerance - minY) / deltaY));
+      for (let row = first; row <= last; row++) rows[row].push(segment);
+    }
+    for (let ix = 0; ix < visNodesX; ix++) {
+      for (let iy = 0; iy < visNodesY; iy++) {
+        const x = minX + ix * deltaX;
+        const y = minY + iy * deltaY;
+        visNodeXCoordinates.push(x);
+        visNodeYCoordinates.push(y);
+        locations.push(locate(x, y, rows[iy]));
+      }
+    }
+    grid = {
+      ys,
+      nop: mesh.nop,
+      locations,
+      layout: { minX, minY, deltaX, deltaY, visNodesX, visNodesY, visNodeXCoordinates, visNodeYCoordinates },
+    };
+    grids.set(xs, grid);
+  }
+  return { ...grid.layout, visSolution: grid.locations.map((point) => interpolate(point, values)) };
+}
+
+function createPointLocator(meshData, nodesCoordinates, boundarySegments = getBoundarySegments(meshData)) {
   const { nodesXCoordinates, nodesYCoordinates } = nodesCoordinates;
-  const meshData = prepareMesh(model);
   const { nop, elementShape } = meshData;
   const basisFunctions = new BasisFunctions({
     meshDimension: "2D",
     elementOrder: meshData.elementOrder,
     elementShape,
   });
-  const boundarySegments = getBoundarySegments(meshData);
   const { nodeNeighbors, neighborCount } = computeNodeNeighbors(meshData);
 
-  // Function to interpolate the nodal values at a point of an element, or give null if the point is not in it
-  const valueInElement = (elementIndex, x, y) => {
+  // Find the nodes and interpolation weights for a point, or give null if the point is not in it
+  const locationInElement = (elementIndex, x, y) => {
     // All element nodes are passed, as the edges of quadratic elements may be curved
     const elementNodes = nop[elementIndex].map((globalNodeNumber) => [
       nodesXCoordinates[globalNodeNumber - 1],
@@ -105,23 +189,19 @@ export function createSolutionLocator(model, nodesCoordinates, nodalValues) {
     const pointCheck = locatePointInElement(x, y, elementNodes, elementShape, basisFunctions);
     if (!pointCheck.inside) return null;
     const { basisFunction } = basisFunctions.getBasisFunctions(pointCheck.ksi, pointCheck.eta);
-    let value = 0;
-    for (let localNodeIndex = 0; localNodeIndex < nop[elementIndex].length; localNodeIndex++) {
-      value += nodalValues[nop[elementIndex][localNodeIndex] - 1] * basisFunction[localNodeIndex];
-    }
-    return value;
+    return { nodes: nop[elementIndex], weights: basisFunction };
   };
 
   let lastParentElement = 0;
-  return (x, y) => {
-    if (!pointInsidePolygon(x, y, boundarySegments)) return null;
+  return (x, y, segments = boundarySegments) => {
+    if (!pointInsidePolygon(x, y, segments)) return null;
 
     // Quick search: the elements around the nodes of the last element that held a point
     for (const globalNodeNumber of nop[lastParentElement]) {
       const globalNodeIndex = globalNodeNumber - 1;
       for (let neighborIndex = 0; neighborIndex < neighborCount[globalNodeIndex]; neighborIndex++) {
         const elementIndex = nodeNeighbors[globalNodeIndex][neighborIndex];
-        const value = valueInElement(elementIndex, x, y);
+        const value = locationInElement(elementIndex, x, y);
         if (value !== null) {
           lastParentElement = elementIndex;
           return value;
@@ -131,7 +211,7 @@ export function createSolutionLocator(model, nodesCoordinates, nodalValues) {
 
     // Slow search: all elements
     for (let elementIndex = 0; elementIndex < nop.length; elementIndex++) {
-      const value = valueInElement(elementIndex, x, y);
+      const value = locationInElement(elementIndex, x, y);
       if (value !== null) {
         lastParentElement = elementIndex;
         return value;

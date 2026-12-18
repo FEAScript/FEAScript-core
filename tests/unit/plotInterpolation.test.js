@@ -32,6 +32,7 @@ import { prepareMesh } from "../../src/mesh/meshUtils.js";
 import { FEAScriptModel } from "../../src/FEAScript.js";
 import { importGmshMesh } from "../../src/io/gmshReader.js";
 import { plotInterpolatedSolution } from "../../src/visualization/plotlyPlot.js";
+import { interpolateGrid } from "../../src/visualization/solutionEvaluation.js";
 import { basicLog, errorLog } from "../../src/utilities/logging.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -177,6 +178,57 @@ for (const { label, meshConfig, fieldName = meshConfig.elementOrder, mustBeLocat
     `${label}: interpolated ${fieldName} field, largest deviation ${maxError.toExponential(
       3,
     )} (tolerance ${TOLERANCE})`,
+  );
+}
+
+// Changing the unit must not change the sample count. Changing the field must not reuse its values.
+{
+  let sampleCount;
+  for (const scale of [1, 1000]) {
+    const model = new FEAScriptModel();
+    model.setModelConfig("heatConduction");
+    setMeshSource(model, { ...structuredMesh("linear"), geometry: { rectangle: [4 * scale, 2 * scale] } });
+    const { nodesXCoordinates, nodesYCoordinates } = prepareMesh(model);
+    const result = {
+      nodesCoordinates: { nodesXCoordinates, nodesYCoordinates },
+      solutionVector: nodesXCoordinates.map(() => 1),
+    };
+    plotInterpolatedSolution(model, result, "contour", "plotDiv");
+    sampleCount ??= plottedTrace.z.length;
+    assert(plottedTrace.z.length === sampleCount, "same grid density at both length scales");
+    const first = plottedTrace.z;
+    result.solutionVector.fill(3);
+    plotInterpolatedSolution(model, result, "contour", "plotDiv");
+    assert(
+      first.every((v) => Math.abs(v - 1) < TOLERANCE),
+      "first field is unchanged",
+    );
+    assert(
+      plottedTrace.z.every((v) => Math.abs(v - 3) < TOLERANCE),
+      "new field uses the current values",
+    );
+  }
+}
+
+// A second solve on the same mesh reuses the located grid (the same coordinate arrays come back) with its own values
+{
+  const model = new FEAScriptModel();
+  model.setModelConfig("heatConduction");
+  setMeshSource(model, structuredMesh("linear"));
+  const plotSolve = async (temperature) => {
+    for (const boundary of ["0", "1", "2", "3"]) {
+      model.addBoundaryCondition(boundary, ["constantTemperature", temperature]);
+    }
+    const result = await model.solve();
+    return interpolateGrid(model, result.nodesCoordinates, result.solutionVector);
+  };
+  const first = await plotSolve(1);
+  const second = await plotSolve(5);
+  assert(second.visNodeXCoordinates === first.visNodeXCoordinates, "second solve reuses the located grid");
+  assert(
+    first.visSolution.every((v) => Math.abs(v - 1) < TOLERANCE) &&
+      second.visSolution.every((v) => Math.abs(v - 5) < TOLERANCE),
+    "each solve is plotted with its own values",
   );
 }
 

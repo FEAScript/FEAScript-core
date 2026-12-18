@@ -8,14 +8,8 @@
  */
 
 // Internal imports
-import {
-  prepareMesh,
-  computeNodeNeighbors,
-  getBoundarySegments,
-  getModelMeshDimension,
-} from "../mesh/meshUtils.js";
-import { locatePointInElement } from "../elements/elementGeometry.js";
-import { BasisFunctions } from "../elements/basisFunctions.js";
+import { prepareMesh, getModelMeshDimension } from "../mesh/meshUtils.js";
+import { interpolateGrid } from "./solutionEvaluation.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { warnLog } from "../utilities/logging.js";
 import { selectSolutionField } from "./solutionFields.js";
@@ -151,8 +145,7 @@ export async function plotInterpolatedSolutionVtk(model, result, plotType, plotD
     console.timeEnd("plottingTime");
     return;
   }
-  const meshData = prepareMesh(model);
-  const interpolatedVtkData = await buildInterpolatedVtkData(model, result, meshData);
+  const interpolatedVtkData = await buildInterpolatedVtkData(model, result);
   await renderVtkScene(
     interpolatedVtkData,
     plotDivId,
@@ -591,128 +584,11 @@ function buildVTPString(vtkData) {
 
 // Interpolation helpers
 
-async function buildInterpolatedGridValues(model, result, meshData) {
-  const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
-  const basisFunctions = new BasisFunctions({
-    meshDimension: getModelMeshDimension(model),
-    elementOrder: meshData.elementOrder,
-    elementShape: meshData.elementShape,
-  });
-
-  let minX = nodesXCoordinates[0];
-  let maxX = nodesXCoordinates[0];
-  let minY = nodesYCoordinates[0];
-  let maxY = nodesYCoordinates[0];
-  for (let i = 1; i < nodesXCoordinates.length; i++) {
-    const x = nodesXCoordinates[i];
-    const y = nodesYCoordinates[i];
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-
-  const lengthX = maxX - minX;
-  const lengthY = maxY - minY;
-  const visPointsPerUnit = 50;
-
-  const visNodesX = Math.max(2, Math.round(lengthX * visPointsPerUnit));
-  const visNodesY = Math.max(2, Math.round(lengthY * visPointsPerUnit));
-
-  const deltaX = lengthX / (visNodesX - 1);
-  const deltaY = lengthY / (visNodesY - 1);
-
-  const totalVisNodes = visNodesX * visNodesY;
-  const visNodeXCoordinates = new Float32Array(totalVisNodes);
-  const visNodeYCoordinates = new Float32Array(totalVisNodes);
-  const visSolution = new Float32Array(totalVisNodes);
-  visSolution.fill(Number.NaN);
-  const insideMask = new Uint8Array(totalVisNodes);
-
-  const boundarySegments = getBoundarySegments(meshData);
-  const { nodeNeighbors, neighborCount } = computeNodeNeighbors(meshData);
-
-  let lastParentElement = 0;
-  for (let ix = 0; ix < visNodesX; ix++) {
-    for (let iy = 0; iy < visNodesY; iy++) {
-      const visNodeIndex = ix * visNodesY + iy;
-      const x = minX + ix * deltaX;
-      const y = minY + iy * deltaY;
-
-      visNodeXCoordinates[visNodeIndex] = x;
-      visNodeYCoordinates[visNodeIndex] = y;
-
-      if (!pointInsidePolygon(x, y, boundarySegments)) {
-        continue;
-      }
-
-      let found = false;
-      for (
-        let localNodeIndex = 0;
-        localNodeIndex < meshData.nop[lastParentElement].length;
-        localNodeIndex++
-      ) {
-        const globalNodeIndex = meshData.nop[lastParentElement][localNodeIndex] - 1;
-        for (let ni = 0; ni < neighborCount[globalNodeIndex]; ni++) {
-          const currentElement = nodeNeighbors[globalNodeIndex][ni];
-          const searchResult = pointSearch(model, meshData, result, currentElement, x, y, basisFunctions);
-
-          if (searchResult.inside) {
-            lastParentElement = currentElement;
-            visSolution[visNodeIndex] = searchResult.value;
-            insideMask[visNodeIndex] = 1;
-            found = true;
-            break;
-          }
-        }
-        if (found) break;
-      }
-
-      if (!found) {
-        for (let currentElement = 0; currentElement < meshData.nop.length; currentElement++) {
-          const searchResult = pointSearch(model, meshData, result, currentElement, x, y, basisFunctions);
-
-          if (searchResult.inside) {
-            lastParentElement = currentElement;
-            visSolution[visNodeIndex] = searchResult.value;
-            insideMask[visNodeIndex] = 1;
-            break;
-          }
-        }
-      }
-    }
-  }
-
-  return {
-    visNodesX,
-    visNodesY,
-    minX,
-    minY,
-    deltaX,
-    deltaY,
-    lengthX,
-    lengthY,
-    visNodeXCoordinates,
-    visNodeYCoordinates,
-    visSolution,
-    insideMask,
-  };
-}
-
-async function buildInterpolatedVtkData(model, result, meshData) {
-  const grid = await buildInterpolatedGridValues(model, result, meshData);
-  const {
-    visNodesX,
-    visNodesY,
-    minX,
-    minY,
-    deltaX,
-    deltaY,
-    visNodeXCoordinates,
-    visNodeYCoordinates,
-    visSolution,
-    insideMask,
-  } = grid;
+async function buildInterpolatedVtkData(model, result) {
+  const grid = interpolateGrid(model, result.nodesCoordinates, result.solutionVector);
+  const { visNodesX, visNodesY, minX, minY, deltaX, deltaY, visNodeXCoordinates, visNodeYCoordinates } = grid;
+  const visSolution = Float32Array.from(grid.visSolution, (value) => value ?? Number.NaN);
+  const insideMask = Uint8Array.from(grid.visSolution, (value) => (value === null ? 0 : 1));
 
   const points = buildPointsArray(visNodeXCoordinates, visNodeYCoordinates);
   const cells = buildStructuredGridCells(visNodesX, visNodesY, insideMask);
@@ -770,82 +646,4 @@ function buildStructuredGridCells(nx, ny, insideMask) {
   }
 
   return Uint32Array.from(packed);
-}
-
-// Point search & solution interpolation
-
-function pointSearch(
-  model,
-  meshData,
-  result,
-  currentElement,
-  visNodeXCoordinate,
-  visNodeYCoordinate,
-  basisFunctions,
-) {
-  const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
-  // All element nodes are passed, as the edges of quadratic elements may be curved
-  const elementNodes = meshData.nop[currentElement].map((globalNodeNumber) => [
-    nodesXCoordinates[globalNodeNumber - 1],
-    nodesYCoordinates[globalNodeNumber - 1],
-  ]);
-  const pointCheck = locatePointInElement(
-    visNodeXCoordinate,
-    visNodeYCoordinate,
-    elementNodes,
-    meshData.elementShape,
-    basisFunctions,
-  );
-  if (!pointCheck.inside) return { inside: false, value: null };
-  return {
-    inside: true,
-    value: solutionInterpolation(
-      model,
-      meshData,
-      result,
-      currentElement,
-      pointCheck.ksi,
-      pointCheck.eta,
-      basisFunctions,
-    ),
-  };
-}
-
-function solutionInterpolation(model, meshData, result, elementIndex, ksi, eta, basisFunctions) {
-  const solutionVector = result.solutionVector;
-  const nodesPerElement = meshData.nop[elementIndex].length;
-  const basisFunctionsAndDerivatives = basisFunctions.getBasisFunctions(ksi, eta);
-  const basisFunction = basisFunctionsAndDerivatives.basisFunction;
-
-  let interpolatedValue = 0;
-  for (let localNodeIndex = 0; localNodeIndex < nodesPerElement; localNodeIndex++) {
-    interpolatedValue +=
-      solutionVector[meshData.nop[elementIndex][localNodeIndex] - 1] * basisFunction[localNodeIndex];
-  }
-
-  return interpolatedValue;
-}
-
-function pointInsidePolygon(x, y, segments) {
-  // Points on the boundary count as inside: ray casting alone keeps the bottom and left edges of a
-  // domain but drops the top and right ones, so the plot would stop one grid step short there
-  let inside = false;
-  for (let i = 0; i < segments.length; i++) {
-    const [[x1, y1], [x2, y2]] = segments[i];
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const tolerance = 1e-9 * (Math.abs(dx) + Math.abs(dy)); // Relative to the segment length
-    if (
-      x >= Math.min(x1, x2) - tolerance &&
-      x <= Math.max(x1, x2) + tolerance &&
-      y >= Math.min(y1, y2) - tolerance &&
-      y <= Math.max(y1, y2) + tolerance &&
-      Math.abs(dx * (y - y1) - dy * (x - x1)) <= tolerance * Math.hypot(dx, dy)
-    ) {
-      return true;
-    }
-    const intersect = y1 > y !== y2 > y && x < (dx * (y - y1)) / dy + x1;
-    if (intersect) inside = !inside;
-  }
-  return inside;
 }
