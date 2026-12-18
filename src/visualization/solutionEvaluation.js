@@ -96,14 +96,27 @@ function interpolate(location, values) {
   return value;
 }
 
-// Cache geometry only. A new field or a time step must always read its own nodal values.
+// The located grid of each mesh, by its array of x-coordinates, which every solve on the same mesh shares. Only the
+// geometry is kept: a new field or a new solve always reads its own nodal values
 const grids = new WeakMap();
 
+/**
+ * Function to interpolate nodal values on a regular grid over a 2D mesh, for the contour plots. The longer side of
+ * the domain gets 200 points, whatever the length unit. The grid points are located in the mesh once and reused for
+ * other fields and solves on that mesh, so the coordinate arrays must not be changed in place between plots
+ * @param {PlotModel} model - The FEAScriptModel, or the model information of a worker
+ * @param {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates: ArrayLike<number> }} coordinates - The node
+ *  coordinates of the result
+ * @param {ArrayLike<number>} values - One value per mesh node
+ * @returns {object} The grid (minX, minY, deltaX, deltaY, visNodesX, visNodesY), the coordinates of its points
+ *  (visNodeXCoordinates, visNodeYCoordinates; y varies fastest) and the values there (visSolution; null outside the
+ *  mesh)
+ */
 export function interpolateGrid(model, coordinates, values) {
   const mesh = prepareMesh(model);
   const { nodesXCoordinates: xs, nodesYCoordinates: ys } = coordinates;
-  let grid = grids.get(coordinates);
-  if (!grid || grid.nop !== mesh.nop || grid.xs !== xs || grid.ys !== ys) {
+  let grid = grids.get(xs);
+  if (!grid || grid.nop !== mesh.nop || grid.ys !== ys) {
     let minX = xs[0];
     let maxX = xs[0];
     let minY = ys[0];
@@ -146,13 +159,12 @@ export function interpolateGrid(model, coordinates, values) {
       }
     }
     grid = {
-      xs,
       ys,
       nop: mesh.nop,
       locations,
       layout: { minX, minY, deltaX, deltaY, visNodesX, visNodesY, visNodeXCoordinates, visNodeYCoordinates },
     };
-    grids.set(coordinates, grid);
+    grids.set(xs, grid);
   }
   return { ...grid.layout, visSolution: grid.locations.map((point) => interpolate(point, values)) };
 }
