@@ -117,7 +117,7 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
 
   // Solve the linear system based on the specified solver method
   basicLog(`Solving system using ${solverMethod}...`);
-  console.time("systemSolving");
+  const solveStart = performance.now();
 
   if (solverMethod === "lusolve") {
     // Use LU decomposition method
@@ -167,11 +167,10 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
     iterations = gmresSolverResult.iterations;
     if (converged) debugLog(`GMRES method converged in ${iterations} iterations`);
   } else {
-    console.timeEnd("systemSolving");
     throw new FEAScriptError("UNSUPPORTED_SOLVER", `Unknown solver method: ${solverMethod}`);
   }
 
-  console.timeEnd("systemSolving");
+  debugLog(`${solverMethod}: system solved in ${(performance.now() - solveStart).toFixed(1)} ms`);
   if (!converged) {
     const methodName = { pcg: "PCG", gmres: "GMRES" }[solverMethod] ?? "Jacobi";
     throw new FEAScriptError(
@@ -231,7 +230,7 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
   const { maxIterations = 10000, tolerance = 1e-8 } = options;
 
   basicLog(`Solving system using ${solverMethod}...`);
-  console.time("systemSolving");
+  const solveStart = performance.now();
 
   // Normalize inputs (the WebGPU Jacobi solver works on the matrix in CSR format)
   const systemMatrix =
@@ -272,11 +271,10 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
     iterations = result.iterations;
     if (converged) debugLog(`Jacobi method converged in ${iterations} iterations`);
   } else {
-    console.timeEnd("systemSolving");
     throw new FEAScriptError("UNSUPPORTED_SOLVER", `Unknown solver method: ${solverMethod}`);
   }
 
-  console.timeEnd("systemSolving");
+  debugLog(`${solverMethod}: system solved in ${(performance.now() - solveStart).toFixed(1)} ms`);
 
   if (created) {
     await computeEngine?.destroy?.().catch(() => {});

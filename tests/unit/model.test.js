@@ -48,6 +48,10 @@
  *  - A model with one unknown per node returns a copy of the solution vector as its field
  *  - The result survives structuredClone, as the worker sends it with postMessage
  *
+ * Console output:
+ *  - With logSystem("none"), a solve prints nothing to the console, also after solves that threw: no timing
+ *    lines, and no "Label already exists" warnings from timers left running
+ *
  * Run report (result.info), every model and every applicable solver method:
  *  - The method, converged and a non-negative solveTime are reported
  *  - Iterations: counted for "jacobi", "pcg" and "gmres", null for the direct solvers
@@ -85,7 +89,7 @@ import { serializeFunctions, deserializeFunctions } from "../../src/workers/func
 import { FEAScriptWorker } from "../../src/workers/worker.js";
 import * as Comlink from "../../src/vendor/comlink.mjs";
 import { FEAScriptError } from "../../src/utilities/errors.js";
-import { basicLog, errorLog, resetWarnOnce } from "../../src/utilities/logging.js";
+import { basicLog, errorLog, getLogLevel, logSystem, resetWarnOnce } from "../../src/utilities/logging.js";
 import { version, printVersion } from "../../src/index.js";
 import { readFileSync } from "fs";
 
@@ -1715,6 +1719,69 @@ function assert(condition, message) {
 
   const failure = await new FailingWorker().ping().catch((error) => error.message);
   assert(failure === "No worker", "A worker that fails to start reports the failure to the waiting call");
+}
+
+// ─── Console output ─────────────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[Console output]");
+
+  const level = getLogLevel();
+  const printed = [];
+  const nodeWarnings = [];
+  const original = { log: console.log, info: console.info };
+  const onWarning = (warning) => nodeWarnings.push(warning.message);
+  // Warnings still print at "none" (errors and warnings only), so only the other lines are kept
+  console.log = (...parts) => {
+    if (!String(parts[0]).includes("[WARN]")) printed.push(parts.join(" "));
+  };
+  console.info = console.log;
+  process.on("warning", onWarning);
+  logSystem("none");
+
+  const advection = (method) =>
+    new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 1, C: 0, D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { divisions: 8 },
+      boundaryConditions: {
+        left: { type: "constantValue", value: 0 },
+        right: { type: "constantValue", value: 1 },
+      },
+      solver: { method },
+    });
+  const attempt = (run) => {
+    try {
+      run();
+    } catch {
+      // The failures are the point here: they must not leave a timer running
+    }
+  };
+  attempt(() => advection("pcg").solve()); // Throws in the linear solver: the matrix is not symmetric
+  attempt(() => {
+    const model = advection("lusolve");
+    model.setConfig({ ...model.toConfig(), coefficients: { A: 1, B: 0, C: 0, D: "sqrt(x - 2)" } });
+    model.solve(); // Throws NON_FINITE_VALUES
+  });
+  for (const method of ["lusolve", "frontal", "gmres"]) advection(method).solve();
+  // Node reports a timer label used twice on a later turn of the event loop
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  process.off("warning", onWarning);
+  Object.assign(console, original);
+  logSystem(level);
+  assert(
+    printed.length === 0,
+    `with logSystem("none"), solves print nothing but warnings (got ${printed.length} lines: ${printed
+      .slice(0, 2)
+      .join(" | ")})`,
+  );
+  assert(
+    !nodeWarnings.some((message) => message.includes("already exists")),
+    `solves that throw leave no timer running (got ${nodeWarnings.join(" | ")})`,
+  );
 }
 
 basicLog("");

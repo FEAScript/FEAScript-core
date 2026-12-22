@@ -11,7 +11,7 @@
 import { prepareMesh, getModelMeshDimension } from "../mesh/meshUtils.js";
 import { interpolateGrid } from "./solutionEvaluation.js";
 import { FEAScriptError } from "../utilities/errors.js";
-import { warnLog } from "../utilities/logging.js";
+import { debugLog, warnLog } from "../utilities/logging.js";
 import { selectSolutionField } from "./solutionFields.js";
 
 /** @import { PlotModel, PlotResult } from "../types.js" */
@@ -111,7 +111,7 @@ export function createContourLineOptions(options = {}) {
  *  field to plot, for models with more than one unknown per node)
  */
 export async function plotSolutionVtk(model, result, plotType, plotDivId, renderOptions = {}) {
-  console.time("plottingTime");
+  const plotStart = performance.now();
   const meshDimension = getModelMeshDimension(model);
   const meshData = prepareMesh(model);
   const vtkData = await transformSolverOutputToVtkData(model, result, meshData, {
@@ -119,7 +119,7 @@ export async function plotSolutionVtk(model, result, plotType, plotDivId, render
     field: renderOptions.field,
   });
   await renderVtkScene(vtkData, plotDivId, model.solverConfig, plotType, renderOptions);
-  console.timeEnd("plottingTime");
+  debugLog(`Plotted in ${(performance.now() - plotStart).toFixed(1)} ms`);
 }
 
 /**
@@ -132,7 +132,7 @@ export async function plotSolutionVtk(model, result, plotType, plotDivId, render
  *  field to plot, for models with more than one unknown per node)
  */
 export async function plotInterpolatedSolutionVtk(model, result, plotType, plotDivId, renderOptions = {}) {
-  console.time("plottingTime");
+  const plotStart = performance.now();
   const { values } = selectSolutionField(model, result, renderOptions.field);
   result = { ...result, solutionVector: values, fields: undefined }; // Plot the selected field
   if (getModelMeshDimension(model) !== "2D" || plotType !== "contour") {
@@ -142,7 +142,7 @@ export async function plotInterpolatedSolutionVtk(model, result, plotType, plotD
       mode: getModelMeshDimension(model) === "1D" && plotType === "line" ? "line" : "surface",
     });
     await renderVtkScene(vtkData, plotDivId, model.solverConfig, plotType, renderOptions);
-    console.timeEnd("plottingTime");
+    debugLog(`Plotted in ${(performance.now() - plotStart).toFixed(1)} ms`);
     return;
   }
   const interpolatedVtkData = await buildInterpolatedVtkData(model, result);
@@ -153,7 +153,7 @@ export async function plotInterpolatedSolutionVtk(model, result, plotType, plotD
     `${plotType}-interpolated`,
     renderOptions,
   );
-  console.timeEnd("plottingTime");
+  debugLog(`Plotted in ${(performance.now() - plotStart).toFixed(1)} ms`);
 }
 
 /**

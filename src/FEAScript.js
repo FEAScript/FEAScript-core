@@ -1435,7 +1435,6 @@ export class FEAScriptModel {
 
     // Select and execute the appropriate solver based on solverConfig
     basicLog("Beginning solving process...");
-    console.time("totalSolvingTime");
     basicLog(`Using solver ${this.solverConfig}`);
     if (this.solverConfig === "heatConduction") {
       // Check if using frontal solver
@@ -1664,16 +1663,16 @@ export class FEAScriptModel {
       fields = extractEulerBernoulliBeamFields(solutionVector, beamResult.dofsPerNode);
     }
 
-    console.timeEnd("totalSolvingTime");
     this.validateSolution(solutionVector);
-    basicLog("Solving process completed");
+    const solveTime = performance.now() - startTime;
+    basicLog(`Solving process completed in ${solveTime.toFixed(1)} ms`);
 
     // A solve that does not converge throws NOT_CONVERGED, so a returned result has converged
     const info = {
       method: this.solverMethod,
       converged: true,
       ...report,
-      solveTime: performance.now() - startTime,
+      solveTime,
     };
     return this.buildResult(solutionVector, nodesCoordinates, fields, info);
   }
@@ -1845,7 +1844,6 @@ export class FEAScriptModel {
     ({ meshData, boundaryConditions, coefficientFunctions } = this.inputsInSI(meshData, boundaryConditions));
 
     basicLog("Beginning solving process...");
-    console.time("totalSolvingTime");
 
     basicLog(`Using solver: ${this.solverConfig}`);
     if (this.solverConfig === "heatConduction") {
@@ -1856,7 +1854,6 @@ export class FEAScriptModel {
       ));
 
       if (this.solverMethod !== "jacobi-gpu") {
-        console.timeEnd("totalSolvingTime");
         throw refuse();
       }
 
@@ -1867,15 +1864,15 @@ export class FEAScriptModel {
       solutionVector = linearSystemResult.solutionVector;
       recordLinearSolve(report, linearSystemResult);
     }
-    console.timeEnd("totalSolvingTime");
     this.validateSolution(solutionVector);
-    basicLog("Solving process completed");
+    const solveTime = performance.now() - startTime;
+    basicLog(`Solving process completed in ${solveTime.toFixed(1)} ms`);
 
     const info = {
       method: this.solverMethod,
       converged: true,
       ...report,
-      solveTime: performance.now() - startTime,
+      solveTime,
     };
     return this.buildResult(solutionVector, nodesCoordinates, null, info);
   }

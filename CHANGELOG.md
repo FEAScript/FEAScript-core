@@ -131,6 +131,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- The timings of a solve follow `logSystem`. They were printed with `console.time` at every level, also at
+  `"none"`, and a solve that threw left its timers running, so every later solve printed "Label 'totalSolvingTime'
+  already exists" warnings in Node.js. The time of the whole solve is now in the last progress message, "Solving
+  process completed in ... ms" (`"basic"`), and the times of the linear solve and of the plots are debug messages.
 - `importGmshMesh` also takes the text of the `.msh` file, e.g. `importGmshMesh(fs.readFileSync(path, "utf8"))` in
   Node.js. Given a string, it threw a raw `TypeError` ("text is not a function"). Anything that is not a `File`,
   a `Blob`, a string or an object with a `text()` method throws `INVALID_INPUT`, and a path given in place of the

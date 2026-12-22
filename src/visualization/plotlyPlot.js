@@ -12,6 +12,7 @@ import { getModelMeshDimension } from "../mesh/meshUtils.js";
 import { selectSolutionField } from "./solutionFields.js";
 import { interpolateGrid } from "./solutionEvaluation.js";
 import { FEAScriptError } from "../utilities/errors.js";
+import { debugLog } from "../utilities/logging.js";
 
 /** @import { PlotModel, PlotResult } from "../types.js" */
 /**
@@ -124,7 +125,7 @@ function drawContourPlot(
  */
 export function plotSolution(model, result, plotType, plotDivId, options = {}) {
   validatePlotContainer(plotDivId);
-  console.time("plottingTime");
+  const plotStart = performance.now();
   const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
   const { values: solutionVector, fieldName } = selectSolutionField(model, result, options.field);
   const solutionLabel = withUnit(fieldName ?? "Solution", fieldName && result.fieldInfo?.[fieldName]?.unit);
@@ -154,7 +155,7 @@ export function plotSolution(model, result, plotType, plotDivId, options = {}) {
     };
 
     Plotly.newPlot(plotDivId, [lineData], layout, { responsive: true });
-    console.timeEnd("plottingTime");
+    debugLog(`Plotted in ${(performance.now() - plotStart).toFixed(1)} ms`);
   } else if (meshDimension === "2D" && plotType === "contour") {
     const zData = Array.from(solutionVector);
 
@@ -184,9 +185,8 @@ export function plotSolution(model, result, plotType, plotDivId, options = {}) {
       solutionLabel,
       lengthUnit,
     );
-    console.timeEnd("plottingTime");
+    debugLog(`Plotted in ${(performance.now() - plotStart).toFixed(1)} ms`);
   } else {
-    console.timeEnd("plottingTime");
     throw new FEAScriptError(
       "INVALID_INPUT",
       `plotSolution cannot draw a "${plotType}" plot of a ${meshDimension} mesh. Supported: "line" for 1D and "contour" for 2D meshes.`,
@@ -205,7 +205,7 @@ export function plotSolution(model, result, plotType, plotDivId, options = {}) {
  */
 export function plotInterpolatedSolution(model, result, plotType, plotDivId, options = {}) {
   validatePlotContainer(plotDivId);
-  console.time("plottingTime");
+  const plotStart = performance.now();
   const { values, fieldName } = selectSolutionField(model, result, options.field);
   const meshDimension = getModelMeshDimension(model);
 
@@ -245,9 +245,8 @@ export function plotInterpolatedSolution(model, result, plotType, plotDivId, opt
       withUnit(fieldName ?? "Solution", fieldName && result.fieldInfo?.[fieldName]?.unit),
       lengthUnit,
     );
-    console.timeEnd("plottingTime");
+    debugLog(`Plotted in ${(performance.now() - plotStart).toFixed(1)} ms`);
   } else {
-    console.timeEnd("plottingTime");
     throw new FEAScriptError(
       "INVALID_INPUT",
       `plotInterpolatedSolution cannot draw a "${plotType}" plot of a ${meshDimension} mesh. Supported: "contour" for 2D meshes (use plotSolution for 1D).`,

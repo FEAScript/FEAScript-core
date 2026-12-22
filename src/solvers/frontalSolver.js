@@ -53,9 +53,8 @@ export function runFrontalSolver(assembleFront, meshData, boundaryConditionsHand
   frontalState.elementOrder = elementOrder;
   debugLog(`Frontal solver: maximum front width ${maxFrontWidth} of ${totalNodes} nodes`);
 
-  // Start timing for system solving (frontal algorithm)
   basicLog("Solving system using frontal...");
-  console.time("systemSolving");
+  const solveStart = performance.now();
 
   // Initialize basis functions
   basisFunctions = new BasisFunctions({
@@ -125,7 +124,7 @@ export function runFrontalSolver(assembleFront, meshData, boundaryConditionsHand
     }
   }
 
-  console.timeEnd("systemSolving");
+  debugLog(`Frontal solver: system solved in ${(performance.now() - solveStart).toFixed(1)} ms`);
   basicLog("System solved successfully");
 
   const { nodesXCoordinates: finalNodesX, nodesYCoordinates: finalNodesY } = meshData;
