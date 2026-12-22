@@ -38,6 +38,7 @@
  */
 
 // External imports
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -298,6 +299,30 @@ logSystem("none");
       "the model keeps its units after the batch",
     );
   }
+}
+
+if (bundleBuilt) {
+  // The workers print nothing at the level "none", and start from a script run with node --input-type=module -e,
+  // whose option stopped them. A new process, so that its output can be read
+  const source = new URL("../../src/index.js", import.meta.url).href;
+  const script = `
+    const { FEAScriptModel, logSystem } = await import(${JSON.stringify(source)});
+    logSystem("none");
+    const model = new FEAScriptModel({ model: "heatConduction", geometry: { line: 1 }, meshConfig: { divisions: 4 },
+      boundaryConditions: { left: { type: "constantTemperature", temperature: 0 },
+        right: { type: "constantTemperature", temperature: 1 } } });
+    console.log("BATCH START");
+    const results = await model.solveBatch([{}, {}, {}], { threads: 2 });
+    console.log("BATCH END", results.filter((result) => !(result instanceof Error)).length);`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  const output = `${run.stdout}${run.stderr}`;
+  const during = output.slice(output.indexOf("BATCH START") + 11, output.indexOf("BATCH END")).trim();
+  assert(
+    run.status === 0 && output.includes("BATCH END 3") && during === "",
+    `A batch from node --input-type=module solves in workers that print nothing at "none" (got ${JSON.stringify(
+      during || output.slice(0, 300),
+    )})`,
+  );
 }
 
 // Errors
