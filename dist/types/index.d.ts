@@ -25,5 +25,6 @@ export { version };
 export const printVersion: "0.4.3";
 import { version } from "./version.js";
 export { resultToCsv, downloadResultCsv } from "./io/csvExport.js";
+export { parseUnit, quantityUnits } from "./utilities/units.js";
 export { plotSolution, plotInterpolatedSolution } from "./visualization/plotlyPlot.js";
 export { plotSolutionVtk, plotInterpolatedSolutionVtk, createColorScale, createContourLineOptions, transformSolverOutputToVtkData, transformSolverOutputToVTP, transformSolverOutputToMLBuffers } from "./visualization/vtkPlot.js";
