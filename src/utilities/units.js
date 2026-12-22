@@ -107,7 +107,7 @@ const prefixes = [
 /**
  * The physical quantities of a model and their SI units, the default of each quantity in setUnits
  */
-export const quantityUnits = {
+export const quantityUnits = Object.freeze({
   length: "m",
   temperature: "K",
   thermalConductivity: "W/(m*K)",
@@ -123,7 +123,7 @@ export const quantityUnits = {
   moment: "N*m",
   springStiffness: "N/m",
   angle: "rad",
-};
+});
 
 const superscripts = { "⁰": 0, "¹": 1, "²": 2, "³": 3, "⁴": 4, "⁵": 5, "⁶": 6, "⁷": 7, "⁸": 8, "⁹": 9 };
 const tokenPattern = /\s*([A-Za-z°µμ]+)(\d*)|\s*(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\s*(\d+)|\s*([*·/^()+-])/y;
@@ -163,15 +163,48 @@ function lookUpSymbol(name) {
 }
 
 /**
- * Function to read a unit as text
+ * Function to read a unit as text, and with a quantity to check that the unit is one of that quantity. This is the
+ * parser of setUnits, for apps that take a unit from their users (a form field, a value typed with its unit)
  * @param {string} text - The unit, e.g. "mm", "kN*m", "W/(m*K)", "W/(m² K)" or "C"
- * @param {string} [label] - What the unit is for, e.g. "unit of thermalConductivity", for the messages
+ * @param {{ quantity?: import("../types.js").Quantity }} [options] - The `quantity` the unit is for, e.g.
+ *  "temperature"; a unit of another dimension is then refused
  * @returns {{ factor: number, offset: number, dimension: number[] }} The value in SI is factor * value + offset.
  *  The offset is not 0 only for a Celsius or Fahrenheit temperature given alone; the dimension holds the exponents
  *  of length, mass, time, temperature and angle
- * @throws {FEAScriptError} INVALID_INPUT for a unit that is not valid, naming the position in the text
+ * @throws {FEAScriptError} INVALID_INPUT for a unit that is not valid, naming the position in the text, for an
+ *  unknown quantity, and for a unit of another dimension than the quantity
  */
-export function parseUnit(text, label = "unit") {
+export function parseUnit(text, options = {}) {
+  const quantity = options?.quantity;
+  if (quantity === undefined) return parseUnitText(text, "unit");
+  if (typeof quantity !== "string" || !Object.hasOwn(quantityUnits, quantity)) {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `Unknown quantity ${String(quantity)}. Quantities: ${Object.keys(quantityUnits).join(", ")}.`,
+    );
+  }
+  const parsed = parseUnitText(text, `unit of ${quantity}`);
+  const siUnit = quantityUnits[quantity];
+  const expected = parseUnitText(siUnit, "unit").dimension;
+  if (parsed.dimension.some((exponent, i) => exponent !== expected[i])) {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `The unit of ${quantity} "${text}" has the wrong dimension: it is ${describeDimension(
+        parsed.dimension,
+      )}, expected ${siUnit} (${describeDimension(expected)}).`,
+    );
+  }
+  return parsed;
+}
+
+/**
+ * Function to read a unit as text, see parseUnit
+ * @param {string} text - The unit
+ * @param {string} label - What the unit is for, e.g. "unit of thermalConductivity", for the messages
+ * @returns {{ factor: number, offset: number, dimension: number[] }} The factor and offset to SI, and the dimension
+ * @private
+ */
+function parseUnitText(text, label) {
   const fail = (message, position) => {
     const where = position === undefined ? "" : ` at position ${position}`;
     throw new FEAScriptError("INVALID_INPUT", `The ${label} "${text}" is not valid: ${message}${where}.`);
@@ -352,19 +385,10 @@ export function readUnits(units) {
     }
     let parsed;
     try {
-      parsed = parseUnit(unit, `unit of ${quantity}`);
+      parsed = parseUnit(unit, { quantity });
     } catch (error) {
       if (!(error instanceof FEAScriptError)) throw error;
       problems.push(error.message);
-      continue;
-    }
-    const expected = parseUnit(siUnit).dimension;
-    if (parsed.dimension.some((exponent, i) => exponent !== expected[i])) {
-      problems.push(
-        `The unit of ${quantity} "${unit}" has the wrong dimension: it is ${describeDimension(
-          parsed.dimension,
-        )}, expected ${siUnit} (${describeDimension(expected)}).`,
-      );
       continue;
     }
     // Only a temperature alone has an offset, and only the temperature quantity has that dimension

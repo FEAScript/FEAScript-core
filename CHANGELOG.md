@@ -8,6 +8,12 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- The unit parser in the public API ([#237](https://github.com/FEAScript/FEAScript-core/issues/237)): `parseUnit(text)`
+  reads a unit as `setUnits` does and returns its `factor` and `offset` to SI (SI value = `factor * value +
+  offset`) and its `dimension`; `parseUnit(text, { quantity })` also refuses a unit of another dimension than the
+  quantity, with the message of `setUnits`. `quantityUnits` gives the SI unit of each quantity and cannot be
+  changed. For apps that take a unit from their users, such as a value typed with its unit in a form. Both are in
+  the lite build
 - GMRES solver for non-symmetric systems ([#118](https://github.com/FEAScript/FEAScript-core/issues/118)):
   `solver: { method: "gmres" }`, the restarted generalized minimal residual method, GMRES(50), with right
   preconditioning, for heat conduction, the general-form PDE (with advection too, also nonlinear), front
