@@ -21,6 +21,7 @@
  *    solution (w_tip = P*L^3/(3EI), theta_tip = P*L^2/(2EI))
  *
  *  - Uniform load on simply supported and cantilever beams: nodal deflections and rotations
+ *  - Cantilever made of two parts with different EI under a tip point load: tip deflection and rotation
  *
  * Run: node tests/verification/analytical/eulerBernoulliBeam1DCantilever/analytical.test.js (or npm test)
  */
@@ -162,6 +163,38 @@ for (const { label, supports, deflection, rotation } of [
       `${label}: rotation at x=${x} (got ${theta}, expected ${expectedTheta})`,
     );
   });
+}
+
+basicLog("");
+basicLog("[4] Cantilever with two bending stiffnesses under a tip point load");
+
+const a = 2; // EI changes here, so every mesh below has a node at x = a
+const EI1 = 2.0e5; // On [0, a]
+const EI2 = 5.0e4; // On [a, L]
+const steppedW = (P / 3) * ((L ** 3 - (L - a) ** 3) / EI1 + (L - a) ** 3 / EI2);
+const steppedTheta = (P / 2) * ((L ** 2 - (L - a) ** 2) / EI1 + (L - a) ** 2 / EI2);
+
+for (const divisions of [2, 4, 8]) {
+  const steppedMesh = prepareMesh({
+    getMesh: () => generateLineMesh(L, { elementOrder: "linear", divisions }),
+  });
+  const tipNode = steppedMesh.totalNodesX;
+  const system = assembleEulerBernoulliBeamMat(
+    steppedMesh,
+    { 1: [["fixed"]], [tipNode]: [["force", P]] },
+    { EI: (x) => (x < a ? EI1 : EI2) },
+  );
+  const { solutionVector } = solveLinearSystem("lusolve", system.jacobianMatrix, system.residualVector);
+  const w = solutionVector[2 * (tipNode - 1)];
+  const theta = solutionVector[2 * (tipNode - 1) + 1];
+  assert(
+    Math.abs(w - steppedW) < tolerance,
+    `Two stiffnesses, ${divisions} elements: tip deflection (got ${w}, expected ${steppedW})`,
+  );
+  assert(
+    Math.abs(theta - steppedTheta) < tolerance,
+    `Two stiffnesses, ${divisions} elements: tip rotation (got ${theta}, expected ${steppedTheta})`,
+  );
 }
 
 basicLog("");

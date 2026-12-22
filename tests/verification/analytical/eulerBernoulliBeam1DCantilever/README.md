@@ -15,10 +15,12 @@ checks to cross-validate its own baseline values.
 
 ## Problem setup
 
-| Case | Setup                                                      | Exact result                                         |
-| ---- | ---------------------------------------------------------- | ---------------------------------------------------- |
-| 1    | Single element, constant EI, no boundary conditions        | Hermite beam element stiffness matrix (EI/L³ scaled) |
-| 2    | Cantilever, L = 4, EI = 1e5, tip load P = −1000, 1 element | w_tip = P·L³/(3EI), θ_tip = P·L²/(2EI)               |
+| Case | Setup                                                                                            | Exact result                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 1    | Single element, constant EI, no boundary conditions                                              | Hermite beam element stiffness matrix (EI/L³ scaled)                                           |
+| 2    | Cantilever, L = 4, EI = 1e5, tip load P = −1000, 1 element                                       | w_tip = P·L³/(3EI), θ_tip = P·L²/(2EI)                                                         |
+| 3    | Simply supported beam and cantilever, L = 4, EI = 1e5, uniform load q = −250, 4 elements         | Classical deflection and rotation curves, checked at every node                                |
+| 4    | Cantilever, L = 4, EI = 2e5 on [0, 2] and 5e4 on [2, 4], tip load P = −1000, 2, 4 and 8 elements | w_tip = (P/3)·[(L³ − (L−a)³)/EI1 + (L−a)³/EI2], θ_tip = (P/2)·[(L² − (L−a)²)/EI1 + (L−a)²/EI2] |
 
 Case 1 is run for two independent EI/L combinations (`EI = 2e6, L = 5` and `EI = 7.5e4, L = 2.5`),
 so that both the `EI` and the `L` scaling of every entry are checked. DOF order is
@@ -30,6 +32,9 @@ so that both the `EI` and the `L` scaling of every entry are checked. DOF order 
   (entries are of order `EI/L³`).
 - Case 2: the clamped-end deflection and rotation must be zero, and the tip deflection and rotation
   must match the closed form, to within `1e-9`.
+- Case 3: the deflection and rotation must match the closed form at every node, to within `1e-9`.
+- Case 4: the tip deflection and rotation must match the closed form to within `1e-9` on every mesh. Each
+  mesh has a node at `a = 2`, where EI changes, so the elements reproduce the solution exactly.
 
 ## How to run
 
@@ -41,7 +46,7 @@ node tests/verification/analytical/eulerBernoulliBeam1DCantilever/analytical.tes
 
 The `test` script in `package.json` also runs this file, so `npm test` works too.
 
-A passing run prints five `PASS:` lines followed by `5 passed, 0 failed.`. A failing run prints one or
+A passing run prints 31 `PASS:` lines followed by `31 passed, 0 failed.`. A failing run prints one or
 more `FAIL:` lines, ends with the same summary line format, and exits with code 1.
 
 ## After modifying the code
