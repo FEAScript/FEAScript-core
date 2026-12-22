@@ -259,10 +259,43 @@ for (const [text, expected] of invalid) {
   const error = errorOf(() => parseUnit("Ns"));
   assert(
     error?.code === "INVALID_INPUT" &&
-      error.message.includes('"Ns" is not a known unit. Units: m, g, s, K, rad, N, Pa') &&
+      error.message.includes('"Ns" is not a known unit at position 1. Units: m, g, s, K, rad, N, Pa') &&
       error.message.includes("with SI prefixes"),
-    "an unknown unit lists the known units",
+    "an unknown unit gives its position, then lists the known units",
   );
+  // A unit in the wrong case gets the units it could be, the fewest letters changed first
+  for (const [text, expected] of [
+    ["MM", 'at position 1. Did you mean "Mm" or "mm"? Units:'],
+    ["KN", 'Did you mean "kN"?'],
+    ["MPA", 'Did you mean "MPa" or "mPa"?'],
+    ["W/(M*k)", '"M" is not a known unit at position 4. Did you mean "m"?'],
+  ]) {
+    const message = errorOf(() => parseUnit(text))?.message ?? "";
+    assert(message.includes(expected), `"${text}" says ${expected} (got ${message.slice(0, 140)})`);
+  }
+  assert(
+    ["xyz", "Ns", "Nm"].every((text) => !errorOf(() => parseUnit(text)).message.includes("Did you mean")),
+    'an unknown name, or one in mixed case such as "Ns" (N*s), gets no suggestion',
+  );
+  // "." and "⋅" multiply, as "N.m" is often written; a unit has no decimal numbers
+  for (const text of ["N.m", "N⋅m", "kN.m^2", "W/(m.K)"]) {
+    const parsed = errorOf(() => parseUnit(text)) ?? parseUnit(text);
+    const same = parseUnit(text.replace(/[.⋅]/g, "*"));
+    assert(
+      !(parsed instanceof Error) &&
+        parsed.factor === same.factor &&
+        parsed.dimension.join() === same.dimension.join(),
+      `"${text}" is the same unit as with "*"`,
+    );
+  }
+  // A unit that is not text says what it got, once
+  const nullUnit = errorOf(() => readUnits({ length: null }))?.details?.[0];
+  assert(
+    nullUnit === 'The unit of length must be text, e.g. "m"; got null.',
+    `a null unit says "got null" (got ${nullUnit})`,
+  );
+  const numberUnit = errorOf(() => readUnits({ length: 5 }))?.details?.[0];
+  assert(numberUnit?.endsWith("got number 5."), `a number unit says "got number 5" (got ${numberUnit})`);
   const prefixed = ["kmin", "mdeg", "kC", "kF", "kpsi", "mft"].filter(
     (text) => errorOf(() => parseUnit(text)) === null,
   );
