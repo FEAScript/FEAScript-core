@@ -37,8 +37,9 @@
 
 /**
  * A linear solver method. "pcg" (preconditioned conjugate gradient) needs a symmetric positive definite system;
- * "jacobi-gpu" runs with solveAsync()
- * @typedef {"lusolve" | "jacobi" | "frontal" | "pcg" | "jacobi-gpu"} SolverMethod
+ * "gmres" (restarted generalized minimal residual) also solves non-symmetric systems, such as advection; "jacobi-gpu"
+ * runs with solveAsync()
+ * @typedef {"lusolve" | "jacobi" | "frontal" | "pcg" | "gmres" | "jacobi-gpu"} SolverMethod
  */
 
 /**
@@ -48,14 +49,19 @@
  * @property {number} [maxIterations] - Iteration limit of the iterative linear solvers
  * @property {number} [tolerance] - Tolerance of the iterative linear solvers, on the residual relative to the
  *  right-hand side
- * @property {PcgPreconditioner} [preconditioner] - The preconditioner of "pcg" (default "jacobi"); only with that
- *  method
+ * @property {PcgPreconditioner | GmresPreconditioner} [preconditioner] - The preconditioner of "pcg" (default
+ *  "jacobi") or "gmres" (default "ilu0"); only with those methods
  */
 
 /**
  * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel) or "ic0"
  * (incomplete Cholesky with no fill-in)
  * @typedef {"jacobi" | "ssor" | "ic0"} PcgPreconditioner
+ */
+
+/**
+ * A preconditioner of the "gmres" solver: "ilu0" (incomplete LU with no fill-in) or "jacobi" (the diagonal)
+ * @typedef {"ilu0" | "jacobi"} GmresPreconditioner
  */
 
 /**

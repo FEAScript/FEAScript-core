@@ -29,6 +29,18 @@
  *  - IC(0) on Kershaw's matrix (positive definite, but a pivot turns negative) succeeds with a diagonal shift
  *  - An unknown preconditioner throws INVALID_INPUT
  *
+ * GMRES solver (with the "ilu0" and "jacobi" preconditioners):
+ *  - A 2D convection-diffusion matrix (non-symmetric) matches LU with both preconditioners, with fewer iterations
+ *    for ILU(0), the default
+ *  - ILU(0) of a tridiagonal matrix has no dropped fill-in, so it is the exact LU: GMRES takes one iteration
+ *  - A symmetric indefinite matrix and the negative definite form the models assemble, which PCG refuses or needs
+ *    row signs for, match LU
+ *  - GMRES(5) restarts and still matches LU
+ *  - A zero right-hand side returns zeros without iterating
+ *  - Non-convergence when maxIterations is too small; solveLinearSystem then throws NOT_CONVERGED
+ *  - A zero or missing diagonal entry (a saddle point) and a zero ILU(0) pivot throw UNSUPPORTED_SOLVER
+ *  - An unknown preconditioner throws INVALID_INPUT
+ *
  * Sparse matrix:
  *  - Accumulation with addValue and addLocalMatrix, overwriting with setValue and row clearing with clearRow
  *  - Conversion to dense, CSR and CSC formats (sorted indices, exact zeros dropped)
@@ -54,6 +66,7 @@
 
 import { FEAScriptModel } from "../../src/FEAScript.js";
 import { jacobiSolver } from "../../src/solvers/jacobiSolver.js";
+import { gmresSolver } from "../../src/solvers/gmresSolver.js";
 import { pcgSolver } from "../../src/solvers/pcgSolver.js";
 import { createPreconditioner } from "../../src/solvers/preconditioners.js";
 import { SparseMatrix } from "../../src/linalg/sparseMatrix.js";
@@ -402,6 +415,249 @@ function assert(condition, message) {
   assert(
     unknown instanceof FEAScriptError && unknown.code === "INVALID_INPUT" && unknown.message.includes("ic0"),
     `"ilu0" throws INVALID_INPUT listing the preconditioners (got ${unknown?.message})`,
+  );
+}
+
+// GMRES solver
+{
+  basicLog("");
+  basicLog("[GMRES solver]");
+
+  const failureOf = (run) => {
+    try {
+      run();
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
+  const largestDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
+  const options = { maxIterations: 2000, tolerance: 1e-12 };
+
+  // Convection-diffusion −Δu + c·∇u on a 20 × 20 grid of unknowns with central differences: a non-symmetric
+  // matrix. With a cell Péclet number c h of 2 the downwind entry is zero and the upwind entry −2
+  const side = 20;
+  const n = side * side;
+  const peclet = 2; // The x-neighbor entries are −1 ∓ Pe / 2
+  const convectionDiffusion = new SparseMatrix(n);
+  for (let row = 0; row < side; row++) {
+    for (let column = 0; column < side; column++) {
+      const i = row * side + column;
+      convectionDiffusion.setValue(i, i, 4);
+      if (column > 0) convectionDiffusion.setValue(i, i - 1, -1 - peclet / 2);
+      if (column < side - 1) convectionDiffusion.setValue(i, i + 1, -1 + peclet / 2);
+      if (row > 0) convectionDiffusion.setValue(i, i - side, -1);
+      if (row < side - 1) convectionDiffusion.setValue(i, i + side, -1);
+    }
+  }
+  const b = Array.from({ length: n }, (_, i) => 1 + Math.sin(i));
+  const reference = mathjsLUSolver(convectionDiffusion, b).solutionVector;
+
+  basicLog("");
+  basicLog("[1] Non-symmetric system");
+
+  const iterations = {};
+  for (const preconditioner of ["ilu0", "jacobi"]) {
+    const result = gmresSolver(convectionDiffusion, b, new Float64Array(n), { ...options, preconditioner });
+    const difference = largestDifference(result.solutionVector, reference);
+    iterations[preconditioner] = result.iterations;
+    assert(
+      result.converged && result.solutionVector instanceof Float64Array && difference < 1e-9,
+      `${preconditioner}: matches LU in ${
+        result.iterations
+      } iterations (largest difference ${difference.toExponential(3)})`,
+    );
+  }
+  assert(
+    iterations.ilu0 < iterations.jacobi,
+    `ILU(0) needs fewer iterations than Jacobi (${iterations.ilu0} against ${iterations.jacobi})`,
+  );
+  const byDefault = gmresSolver(convectionDiffusion, b, new Float64Array(n), options);
+  assert(byDefault.iterations === iterations.ilu0, "ILU(0) is the default preconditioner");
+
+  basicLog("");
+  basicLog("[2] ILU(0) of a tridiagonal matrix is exact");
+
+  // A tridiagonal matrix has no fill-in in its LU factors, so ILU(0) is the exact LU: one iteration
+  const m = 30;
+  const tridiagonal = new SparseMatrix(m);
+  for (let i = 0; i < m; i++) {
+    tridiagonal.setValue(i, i, 3);
+    if (i > 0) tridiagonal.setValue(i, i - 1, -2);
+    if (i < m - 1) tridiagonal.setValue(i, i + 1, 0.5);
+  }
+  const bm = Array.from({ length: m }, (_, i) => Math.cos(i));
+  const exact = gmresSolver(tridiagonal, bm, new Float64Array(m), options);
+  const exactDifference = largestDifference(
+    exact.solutionVector,
+    mathjsLUSolver(tridiagonal, bm).solutionVector,
+  );
+  assert(
+    exact.converged && exact.iterations === 1 && exactDifference < 1e-12,
+    `Converges in one iteration and matches LU (got ${
+      exact.iterations
+    }, largest difference ${exactDifference.toExponential(3)})`,
+  );
+
+  basicLog("");
+  basicLog("[3] Systems PCG refuses");
+
+  const indefinite = gmresSolver(
+    [
+      [1, 2],
+      [2, 1],
+    ],
+    [1, -1],
+    [0, 0],
+    options,
+  );
+  assert(
+    indefinite.converged && largestDifference(indefinite.solutionVector, [-1, 1]) < 1e-12,
+    `A symmetric indefinite matrix: solution [-1, 1] (got [${Array.from(indefinite.solutionVector)}])`,
+  );
+
+  // −A on the free rows, as the models assemble it, with Dirichlet rows of +1: rows of both signs
+  const assembled = new SparseMatrix(n);
+  const assembledRhs = b.map((value) => -value);
+  for (let i = 0; i < n; i++)
+    convectionDiffusion.forEachInRow(i, (j, value) => assembled.setValue(i, j, -value));
+  assembled.imposeDirichletValues(
+    new Map([
+      [0, 3],
+      [n - 1, -2],
+    ]),
+    assembledRhs,
+  );
+  const assembledResult = gmresSolver(assembled, assembledRhs, new Float64Array(n), options);
+  const assembledDifference = largestDifference(
+    assembledResult.solutionVector,
+    mathjsLUSolver(assembled, assembledRhs).solutionVector,
+  );
+  assert(
+    assembledResult.converged && assembledDifference < 1e-9,
+    `Negative definite rows with Dirichlet rows: matches LU (largest difference ${assembledDifference.toExponential(
+      3,
+    )})`,
+  );
+
+  basicLog("");
+  basicLog("[4] Restarts");
+
+  const restarted = gmresSolver(convectionDiffusion, b, new Float64Array(n), {
+    ...options,
+    preconditioner: "jacobi",
+    restart: 5,
+  });
+  const restartedDifference = largestDifference(restarted.solutionVector, reference);
+  assert(
+    restarted.converged && restarted.iterations > 5 && restartedDifference < 1e-9,
+    `GMRES(5) restarts and matches LU in ${
+      restarted.iterations
+    } iterations (largest difference ${restartedDifference.toExponential(3)})`,
+  );
+
+  basicLog("");
+  basicLog("[5] Zero right-hand side");
+
+  const zeroResult = gmresSolver(convectionDiffusion, new Array(n).fill(0), new Float64Array(n), options);
+  assert(
+    zeroResult.converged === true &&
+      zeroResult.iterations === 0 &&
+      zeroResult.solutionVector.every((value) => value === 0),
+    "Returns zeros without iterating",
+  );
+
+  basicLog("");
+  basicLog("[6] Non-convergence case");
+
+  const capped = gmresSolver(convectionDiffusion, b, new Float64Array(n), {
+    ...options,
+    preconditioner: "jacobi",
+    maxIterations: 2,
+  });
+  assert(
+    capped.converged === false && capped.iterations === 2,
+    "Reports non-convergence at the iteration cap",
+  );
+  const notConverged = failureOf(() =>
+    solveLinearSystem("gmres", convectionDiffusion, b, { maxIterations: 2, preconditioner: "jacobi" }),
+  );
+  assert(
+    notConverged instanceof FEAScriptError &&
+      notConverged.code === "NOT_CONVERGED" &&
+      notConverged.message.includes("GMRES"),
+    `solveLinearSystem throws NOT_CONVERGED naming GMRES (got ${notConverged?.message})`,
+  );
+  const solved = solveLinearSystem("gmres", convectionDiffusion, b);
+  assert(
+    solved.converged === true && solved.iterations > 0 && solved.residual < 1e-8,
+    `solveLinearSystem reports iterations and a residual below the default tolerance (got ${solved.residual})`,
+  );
+
+  basicLog("");
+  basicLog("[7] Matrices the preconditioners cannot handle");
+
+  // A saddle-point matrix [[A, Bᵀ], [B, 0]] with the zero block not stored, as in creeping flow
+  const saddlePoint = new SparseMatrix(3);
+  saddlePoint.setValue(0, 0, 2);
+  saddlePoint.setValue(1, 1, 2);
+  saddlePoint.setValue(0, 2, 1);
+  saddlePoint.setValue(1, 2, -1);
+  saddlePoint.setValue(2, 0, 1);
+  saddlePoint.setValue(2, 1, -1);
+  const refused = [
+    [
+      "A zero diagonal entry",
+      [
+        [0, 1],
+        [1, 2],
+      ],
+    ],
+    ["A diagonal entry that is not stored (saddle point)", saddlePoint],
+  ];
+  for (const [name, matrix] of refused) {
+    for (const preconditioner of ["ilu0", "jacobi"]) {
+      const size = matrix instanceof SparseMatrix ? matrix.size : matrix.length;
+      const failure = failureOf(() =>
+        gmresSolver(matrix, new Array(size).fill(1), new Float64Array(size), { ...options, preconditioner }),
+      );
+      assert(
+        failure instanceof FEAScriptError &&
+          failure.code === "UNSUPPORTED_SOLVER" &&
+          failure.message.includes('"lusolve"'),
+        `${name}, ${preconditioner}: throws UNSUPPORTED_SOLVER, naming "lusolve" (got ${failure?.message})`,
+      );
+    }
+  }
+
+  // Non-zero diagonal, but elimination produces a zero pivot: [[1, 1], [1, 1]] gives U[1][1] = 0
+  const zeroPivot = failureOf(() =>
+    gmresSolver(
+      [
+        [1, 1],
+        [1, 1],
+      ],
+      [1, 1],
+      [0, 0],
+      { ...options, preconditioner: "ilu0" },
+    ),
+  );
+  assert(
+    zeroPivot instanceof FEAScriptError &&
+      zeroPivot.code === "UNSUPPORTED_SOLVER" &&
+      zeroPivot.message.includes("pivot"),
+    `A zero ILU(0) pivot throws UNSUPPORTED_SOLVER (got ${zeroPivot?.message})`,
+  );
+
+  basicLog("");
+  basicLog("[8] Unknown preconditioner");
+
+  const unknown = failureOf(() =>
+    gmresSolver(convectionDiffusion, b, new Float64Array(n), { ...options, preconditioner: "ic0" }),
+  );
+  assert(
+    unknown instanceof FEAScriptError && unknown.code === "INVALID_INPUT" && unknown.message.includes("ilu0"),
+    `"ic0" throws INVALID_INPUT listing the preconditioners (got ${unknown?.message})`,
   );
 }
 

@@ -8,6 +8,17 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- GMRES solver for non-symmetric systems ([#118](https://github.com/FEAScript/FEAScript-core/issues/118)):
+  `solver: { method: "gmres" }`, the restarted generalized minimal residual method, GMRES(50), with right
+  preconditioning, for heat conduction, the general-form PDE (with advection too, also nonlinear), front
+  propagation and the Euler–Bernoulli beam. It takes `maxIterations` and `tolerance` (on the residual relative to
+  the right-hand side, the same measure as `"jacobi"` and `"pcg"`), throws `NOT_CONVERGED` when it does not reach
+  the tolerance and reports its iterations in `result.info`. Its `preconditioner` is `"ilu0"` (incomplete LU with
+  no fill-in, the default) or `"jacobi"`. With `"ilu0"` it solves a 6,561-node heat conduction plate in 50
+  iterations, and on 1D meshes ILU(0) is the exact LU factorization, so it converges in one iteration; `"jacobi"` is
+  much weaker and can stall on fine meshes. A zero or missing diagonal entry, or a zero ILU(0) pivot, throws
+  `UNSUPPORTED_SOLVER` before iterating. Creeping flow does not take it yet: its pressure rows have no diagonal
+  entry, so it needs a block preconditioner. It is also in the lite build
 - Multi-block quadrilateral meshes ([#142](https://github.com/FEAScript/FEAScript-core/issues/142)):
   `setGeometry({ blocks: [...] })` takes a domain made of convex quadrilaterals that meet edge to edge, such as an
   L-shape, and `elements: "quadrilaterals"` meshes each block with a mapped grid, linear or quadratic, and merges

@@ -13,17 +13,17 @@ for linear and quadratic elements, and asserts known good values.
 
 ## Problem setup
 
-| Parameter           | Value                                            |
-| ------------------- | ------------------------------------------------ |
-| Domain              | 1D, x ∈ [0, 10]                                  |
-| Mesh                | 20 elements                                      |
-| Coefficients        | A = 1, B = 0, C = 0                              |
-| Nonlinear term      | D = Da u², dD/du = 2 Da u, with Da = 1           |
-| Boundary 0 (x = 0)  | `constantValue`, u = 1                           |
-| Boundary 1 (x = 10) | `zeroGradient`                                   |
-| Solver              | Newton-Raphson with `lusolve` and with `frontal` |
+| Parameter           | Value                                                |
+| ------------------- | ---------------------------------------------------- |
+| Domain              | 1D, x ∈ [0, 10]                                      |
+| Mesh                | 20 elements                                          |
+| Coefficients        | A = 1, B = 0, C = 0                                  |
+| Nonlinear term      | D = Da u², dD/du = 2 Da u, with Da = 1               |
+| Boundary 0 (x = 0)  | `constantValue`, u = 1                               |
+| Boundary 1 (x = 10) | `zeroGradient`                                       |
+| Solver              | Newton-Raphson with `lusolve`, `frontal` and `gmres` |
 
-Both solver methods are asserted against the same expected values.
+All three solver methods are asserted against the same expected values.
 
 ## Expected values
 

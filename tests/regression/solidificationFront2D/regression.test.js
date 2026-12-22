@@ -12,7 +12,7 @@
  *
  * Replicates the physical setup from solidificationFront2D.js for linear and quadratic
  * quadrilaterals (structured and Gmsh meshes) and triangles (Gmsh meshes) and every applicable
- * solver method (lusolve, frontal), and asserts the value at (x=2, y=2) and the nodal mean value
+ * solver method (lusolve, frontal, gmres), and asserts the value at (x=2, y=2) and the nodal mean value
  * against known good values
  *
  * Run: node tests/regression/solidificationFront2D/regression.test.js (or npm test)
@@ -31,7 +31,7 @@ const meshesDirectory = path.join(__dirname, "../../meshes");
 const EXPECTED_X = 2;
 const EXPECTED_Y = 2;
 const TOLERANCE = 1e-4;
-const solverMethods = ["lusolve", "frontal"];
+const solverMethods = ["lusolve", "frontal", "gmres"];
 
 const structuredMesh = (elementOrder) => ({
   geometry: { rectangle: [4, 2] },

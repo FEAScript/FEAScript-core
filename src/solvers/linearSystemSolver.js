@@ -10,6 +10,7 @@
 // Internal imports
 import { jacobiSolver } from "./jacobiSolver.js";
 import { mathjsLUSolver } from "./mathjsLUSolver.js";
+import { gmresSolver } from "./gmresSolver.js";
 import { pcgSolver } from "./pcgSolver.js";
 import { assertWebGPUAvailable } from "./webgpuAvailability.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
@@ -84,11 +85,11 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
 
 /**
  * Function to solve a system of linear equations using different solver methods
- * @param {string} solverMethod - The solver method to use ("lusolve", "jacobi" or "pcg")
+ * @param {string} solverMethod - The solver method to use ("lusolve", "jacobi", "pcg" or "gmres")
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
- *  and PCG), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"),
+ *  PCG and GMRES), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
@@ -99,7 +100,14 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
  */
 export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, options = {}) {
   // Extract options (the Jacobi and PCG tolerance applies to the residual relative to the right-hand side)
-  const { maxIterations = 10000, tolerance = 1e-8, ordering, pivotThreshold, preconditioner } = options;
+  const {
+    maxIterations = 10000,
+    tolerance = 1e-8,
+    ordering,
+    pivotThreshold,
+    preconditioner,
+    restart,
+  } = options;
 
   let solutionVector = new Float64Array(0);
   let converged = true;
@@ -144,6 +152,20 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
     converged = pcgSolverResult.converged;
     iterations = pcgSolverResult.iterations;
     if (converged) debugLog(`PCG method converged in ${iterations} iterations`);
+  } else if (solverMethod === "gmres") {
+    // Use the restarted GMRES method (general, also non-symmetric, systems)
+    const initialGuess = new Float64Array(residualVector.length);
+    const gmresSolverResult = gmresSolver(jacobianMatrix, residualVector, initialGuess, {
+      maxIterations,
+      tolerance,
+      preconditioner,
+      restart,
+    });
+
+    solutionVector = gmresSolverResult.solutionVector;
+    converged = gmresSolverResult.converged;
+    iterations = gmresSolverResult.iterations;
+    if (converged) debugLog(`GMRES method converged in ${iterations} iterations`);
   } else {
     console.timeEnd("systemSolving");
     throw new FEAScriptError("UNSUPPORTED_SOLVER", `Unknown solver method: ${solverMethod}`);
@@ -151,7 +173,7 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
 
   console.timeEnd("systemSolving");
   if (!converged) {
-    const methodName = solverMethod === "pcg" ? "PCG" : "Jacobi";
+    const methodName = { pcg: "PCG", gmres: "GMRES" }[solverMethod] ?? "Jacobi";
     throw new FEAScriptError(
       "NOT_CONVERGED",
       `${methodName} method did not converge after ${iterations} iterations`,

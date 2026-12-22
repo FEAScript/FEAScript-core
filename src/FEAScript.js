@@ -11,7 +11,7 @@
 import { newtonRaphson } from "./solvers/newtonRaphson.js";
 import { solveLinearSystem } from "./solvers/linearSystemSolver.js";
 import { solveLinearSystemAsync } from "./solvers/linearSystemSolver.js";
-import { pcgPreconditioners } from "./solvers/preconditioners.js";
+import { gmresPreconditioners, pcgPreconditioners } from "./solvers/preconditioners.js";
 import { generateMesh, prepareMesh, readMesh, readMeshConfig } from "./mesh/meshUtils.js";
 import { readGeometry, translateOldMeshConfig } from "./mesh/geometry.js";
 import { assembleFrontPropagationMat, assembleFrontPropagationFront } from "./physics/frontPropagation.js";
@@ -112,15 +112,18 @@ const describeValue = (value) => (typeof value === "string" ? `"${value}"` : Str
 
 // Solver methods of solve() for each model. "jacobi-gpu" runs through solveAsync()
 const supportedSolverMethods = {
-  heatConduction: ["lusolve", "jacobi", "frontal", "pcg"],
-  generalFormPDE: ["lusolve", "jacobi", "frontal", "pcg"],
-  frontPropagation: ["lusolve", "jacobi", "frontal"],
+  heatConduction: ["lusolve", "jacobi", "frontal", "pcg", "gmres"],
+  generalFormPDE: ["lusolve", "jacobi", "frontal", "pcg", "gmres"],
+  frontPropagation: ["lusolve", "jacobi", "frontal", "gmres"],
   creepingFlow: ["lusolve"],
-  eulerBernoulliBeam: ["lusolve", "jacobi", "pcg"],
+  eulerBernoulliBeam: ["lusolve", "jacobi", "pcg", "gmres"],
 };
 
 // Every solver method, for the check of the solver options
-const solverMethods = ["lusolve", "jacobi", "frontal", "pcg", "jacobi-gpu"];
+const solverMethods = ["lusolve", "jacobi", "frontal", "pcg", "gmres", "jacobi-gpu"];
+
+// The preconditioners of each iterative method that takes one
+const preconditionersOfMethod = { pcg: pcgPreconditioners, gmres: gmresPreconditioners };
 
 // Keys of the solver options
 const solverOptionKeys = ["method", "maxIterations", "tolerance", "preconditioner"];
@@ -644,9 +647,10 @@ export class FEAScriptModel {
   /**
    * Method to set the solver options. Called by setModelConfig with its `solver` option
    * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
-   *  (symmetric positive definite systems), or "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
-   *  on the residual relative to the right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor"
-   *  or "ic0"
+   *  (symmetric positive definite systems), "gmres" (also non-symmetric systems), or "jacobi-gpu" (with solveAsync);
+   *  maxIterations and tolerance of the iterative linear solvers, the tolerance on the residual relative to the
+   *  right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor" or "ic0", or of "gmres": "ilu0"
+   *  (default) or "jacobi"
    * @throws {FEAScriptError} INVALID_INPUT, listing each problem
    */
   setSolverOptions(solver) {
@@ -683,17 +687,19 @@ export class FEAScriptModel {
       );
     }
     if (solver.preconditioner !== undefined) {
-      if (!pcgPreconditioners.includes(solver.preconditioner)) {
+      const method = solver.method ?? this.solverMethod;
+      const preconditioners = preconditionersOfMethod[method];
+      if (!preconditioners) {
         problems.push(
-          `Unknown preconditioner ${describeValue(
-            solver.preconditioner,
-          )}. Preconditioners of "pcg": ${pcgPreconditioners.join(", ")}.`,
-        );
-      } else if ((solver.method ?? this.solverMethod) !== "pcg") {
-        problems.push(
-          `Solver option preconditioner applies only to the "pcg" method; got method ${describeValue(
-            solver.method ?? this.solverMethod,
+          `Solver option preconditioner applies only to the "pcg" and "gmres" methods; got method ${describeValue(
+            method,
           )}.`,
+        );
+      } else if (!preconditioners.includes(solver.preconditioner)) {
+        problems.push(
+          `Unknown preconditioner ${describeValue(solver.preconditioner)}. Preconditioners of ${describeValue(
+            method,
+          )}: ${preconditioners.join(", ")}.`,
         );
       }
     }

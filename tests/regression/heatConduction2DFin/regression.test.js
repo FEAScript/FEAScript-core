@@ -12,7 +12,7 @@
  *
  * Replicates the physical setup from heatConduction2DFin.js (structured mesh) and
  * heatConduction2DFinGmsh.js (Gmsh meshes) for linear and quadratic quadrilaterals and triangles
- * and every applicable solver method (lusolve, frontal, jacobi, pcg)
+ * and every applicable solver method (lusolve, frontal, jacobi, pcg, gmres)
  *
  * Covers:
  *  - Temperature at (x=0, y=2) and nodal mean temperature against known good values
@@ -65,14 +65,14 @@ const cases = [
   {
     label: "8 × 4 linear quadrilaterals",
     mesh: structuredMesh("linear"),
-    solverMethods: ["lusolve", "frontal", "jacobi", "pcg"],
+    solverMethods: ["lusolve", "frontal", "jacobi", "pcg", "gmres"],
     expectedT: 81.18725,
     expectedMeanT: 154.46251,
   },
   {
     label: "8 × 4 quadratic quadrilaterals",
     mesh: structuredMesh("quadratic"),
-    solverMethods: ["lusolve", "frontal", "pcg"],
+    solverMethods: ["lusolve", "frontal", "pcg", "gmres"],
     expectedT: 81.31873,
     expectedMeanT: 153.8364,
   },
@@ -80,7 +80,7 @@ const cases = [
     label: "Gmsh linear quadrilaterals (rect_quad_linear.msh)",
     meshFile: "rect_quad_linear.msh",
     elementOrder: "linear",
-    solverMethods: ["lusolve", "frontal", "pcg"],
+    solverMethods: ["lusolve", "frontal", "pcg", "gmres"],
     expectedT: 81.22583,
     expectedMeanT: 155.7903,
   },
@@ -88,7 +88,7 @@ const cases = [
     label: "Gmsh quadratic quadrilaterals (rect_quad_quadratic.msh)",
     meshFile: "rect_quad_quadratic.msh",
     elementOrder: "quadratic",
-    solverMethods: ["lusolve", "frontal", "pcg"],
+    solverMethods: ["lusolve", "frontal", "pcg", "gmres"],
     expectedT: 81.32071,
     expectedMeanT: 154.97068,
   },
@@ -96,7 +96,7 @@ const cases = [
     label: "Gmsh linear triangles (rect_triang_linear.msh)",
     meshFile: "rect_triang_linear.msh",
     elementOrder: "linear",
-    solverMethods: ["lusolve", "frontal", "jacobi", "pcg"],
+    solverMethods: ["lusolve", "frontal", "jacobi", "pcg", "gmres"],
     expectedT: 81.19625,
     expectedMeanT: 154.83616,
   },
@@ -104,7 +104,7 @@ const cases = [
     label: "Gmsh quadratic triangles (rect_triang_quadratic.msh)",
     meshFile: "rect_triang_quadratic.msh",
     elementOrder: "quadratic",
-    solverMethods: ["lusolve", "frontal", "pcg"],
+    solverMethods: ["lusolve", "frontal", "pcg", "gmres"],
     expectedT: 81.32257,
     expectedMeanT: 154.05011,
   },

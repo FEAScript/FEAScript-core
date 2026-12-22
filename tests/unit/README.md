@@ -7,7 +7,7 @@ and utilities.
 
 | Test file                        | Covers                                                                                                                                                            |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `solvers.test.js`                | Jacobi solver convergence; sparse matrix assembly and CSR/CSC/dense conversion; sparse solver input; WebGPU check                                                 |
+| `solvers.test.js`                | Jacobi solver convergence; PCG and GMRES with their preconditioners against LU; sparse matrix assembly and CSR/CSC/dense conversion; sparse solver input; WebGPU check                                                 |
 | `model.test.js`                  | Boundary condition input checks; solution format for every model and solver method; `FEAScriptWorker` options, start                                              |
 | `elements1D.test.js`             | Basis functions and quadrature rules of linear, quadratic and Hermite cubic line elements                                                                         |
 | `elements2D.test.js`             | Basis functions and quadrature rules of linear and quadratic quadrilaterals and triangles                                                                         |

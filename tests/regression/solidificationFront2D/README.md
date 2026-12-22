@@ -24,14 +24,14 @@ and asserts known good values. The exact distance function is checked separately
 The boundaries are keyed by name (bottom, left and right fixed, top free) for the structured mesh and
 the Gmsh meshes alike.
 
-| Mesh                                                             | Solver methods       |
-| ---------------------------------------------------------------- | -------------------- |
-| 12 × 8 linear quadrilaterals (structured)                        | `lusolve`, `frontal` |
-| 12 × 8 quadratic quadrilaterals (structured)                     | `lusolve`, `frontal` |
-| Linear quadrilaterals, `tests/meshes/rect_quad_linear.msh`       | `lusolve`, `frontal` |
-| Quadratic quadrilaterals, `tests/meshes/rect_quad_quadratic.msh` | `lusolve`, `frontal` |
-| Linear triangles, `tests/meshes/rect_triang_linear.msh`          | `lusolve`, `frontal` |
-| Quadratic triangles, `tests/meshes/rect_triang_quadratic.msh`    | `lusolve`, `frontal` |
+| Mesh                                                             | Solver methods                |
+| ---------------------------------------------------------------- | ----------------------------- |
+| 12 × 8 linear quadrilaterals (structured)                        | `lusolve`, `frontal`, `gmres` |
+| 12 × 8 quadratic quadrilaterals (structured)                     | `lusolve`, `frontal`, `gmres` |
+| Linear quadrilaterals, `tests/meshes/rect_quad_linear.msh`       | `lusolve`, `frontal`, `gmres` |
+| Quadratic quadrilaterals, `tests/meshes/rect_quad_quadratic.msh` | `lusolve`, `frontal`, `gmres` |
+| Linear triangles, `tests/meshes/rect_triang_linear.msh`          | `lusolve`, `frontal`, `gmres` |
+| Quadratic triangles, `tests/meshes/rect_triang_quadratic.msh`    | `lusolve`, `frontal`, `gmres` |
 
 ## Expected values
 
