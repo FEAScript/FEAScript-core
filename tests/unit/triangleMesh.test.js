@@ -657,6 +657,38 @@ expectError("too few points", "INVALID_INPUT", () =>
   }),
 );
 expectError("a line for triangles", "INVALID_INPUT", () => generateTriangleMesh({ line: 1 }));
+// A size function that gives no usable size somewhere is refused there: NaN refined nothing, and a negative size
+// was squared into an area, both without a word
+for (const [label, size, shown] of [
+  ["NaN", () => NaN, "gave NaN"],
+  ["a negative size", () => -1, "gave -1"],
+  ["zero", () => 0, "gave 0"],
+  ["Infinity", () => Infinity, "gave Infinity"],
+  ["text", () => "0.1", 'gave "0.1"'],
+  ["NaN in one corner only", (x, y) => (x > 0.8 && y > 0.8 ? NaN : 0.1), "gave NaN"],
+]) {
+  expectError(
+    `a size function that gives ${label}`,
+    "INVALID_INPUT",
+    () => generateTriangleMesh({ shape: square }, { size }),
+    `The mesh size must be a positive number everywhere in the domain; at (`,
+  );
+  expectError(
+    `a size function that gives ${label}: the value`,
+    "INVALID_INPUT",
+    () => generateTriangleMesh({ shape: square }, { size }),
+    shown,
+  );
+}
+expectError(
+  "a size of NaN",
+  "INVALID_INPUT",
+  () => generateTriangleMesh({ shape: square }, { size: NaN }),
+  "got NaN",
+);
+expectError("a size of Infinity", "INVALID_INPUT", () =>
+  generateTriangleMesh({ shape: square }, { size: Infinity }),
+);
 expectError(
   "maxNodes passed by the estimate",
   "MESH_TOO_FINE",

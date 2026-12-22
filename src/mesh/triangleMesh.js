@@ -92,10 +92,25 @@ export function generateTriangleMesh(
   // The largest element area from the element side: the area of the equilateral triangle of that side
   const areaOf = (side) => (Math.sqrt(3) / 4) * side * side;
   let maxArea;
+  const isSize = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
   if (typeof size === "function") {
-    maxArea = (x, y) => areaOf(size(x, y));
+    // Each value is checked where it is used: NaN would refine nothing, and a negative value would be squared
+    // into an area, both without a word
+    const coordinate = (value) => String(Number(value.toPrecision(6)));
+    maxArea = (x, y) => {
+      const side = size(x, y);
+      if (!isSize(side)) {
+        throw new FEAScriptError(
+          "INVALID_INPUT",
+          `The mesh size must be a positive number everywhere in the domain; at (${coordinate(
+            x,
+          )}, ${coordinate(y)}) it gave ${shown(side)}`,
+        );
+      }
+      return areaOf(side);
+    };
   } else if (size !== undefined) {
-    if (!(typeof size === "number" && size > 0)) {
+    if (!isSize(size)) {
       throw new FEAScriptError(
         "INVALID_INPUT",
         `size must be a positive number or a function (x, y) => size; got ${shown(size)}`,

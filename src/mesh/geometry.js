@@ -46,6 +46,7 @@ export const isPoint = (point) =>
 export const shown = (value) => {
   if (typeof value === "function") return "a function";
   if (value === undefined) return "undefined";
+  if (typeof value === "number" && !Number.isFinite(value)) return String(value);
   try {
     return JSON.stringify(value);
   } catch {

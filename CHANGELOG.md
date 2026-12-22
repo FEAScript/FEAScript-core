@@ -131,6 +131,11 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- A triangle mesh `size` function, or formula, that gives NaN, zero, a negative number, Infinity or a value that is
+  not a number at some point throws `INVALID_INPUT`, which names the point and the value. NaN refined nothing and
+  a negative size was squared into an area, so both gave a coarse mesh without a word; zero refined until
+  `maxNodes`. A `size` of `Infinity` is refused too. Messages show NaN and Infinity as such, not as `null`, e.g.
+  "divisions must be a positive integer; got NaN".
 - The timings of a solve follow `logSystem`. They were printed with `console.time` at every level, also at
   `"none"`, and a solve that threw left its timers running, so every later solve printed "Label 'totalSolvingTime'
   already exists" warnings in Node.js. The time of the whole solve is now in the last progress message, "Solving
