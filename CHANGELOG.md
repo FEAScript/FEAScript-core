@@ -131,6 +131,12 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `generateTriangleMesh` refuses at once, with `MESH_TOO_FINE`, an element `size` that gives clearly more nodes than
+  `maxNodes`, instead of refining for seconds before stopping. Its too-fine message names `size`, an option it takes,
+  in place of the internal `maxArea`.
+- A shape or hole that crosses itself or another one is named in the message, as in
+  `holes[0] ("a") and holes[1] ("b") cross or touch near (0.435, 0.343497)`, once for each pair of polygons and
+  not once for each pair of edges. Coordinates in the geometry messages are given to 6 significant digits.
 - The triangle mesh generator no longer leaves a triangle with two sides on the boundary, as it did in some corners
   of a domain ([#147](https://github.com/FEAScript/FEAScript-core/issues/147)). With velocity set on both walls,
   five of the six velocity nodes of such a quadratic triangle were fixed, and the creeping flow near the corner
