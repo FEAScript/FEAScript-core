@@ -16,9 +16,11 @@
  * @param {string} functionName - The name of the generator, for the message
  * @param {unknown} options - The options as given
  * @param {string[]} known - The options the generator takes
+ * @param {string} elements - The elements the generator makes: the elements setting of a meshConfig is accepted
+ *   when it matches, so a meshConfig can be passed as it is
  * @throws {FEAScriptError} INVALID_INPUT, naming each unknown option and the options of the generator
  */
-export function checkOptions(functionName: string, options: unknown, known: string[]): void;
+export function checkOptions(functionName: string, options: unknown, known: string[], elements: string): void;
 /**
  * Function to read one polygon of the input, in one of its three forms (see above), into its points and one
  * boundary name per edge (the edge i goes from point i to point i + 1, and the last edge closes the polygon)
