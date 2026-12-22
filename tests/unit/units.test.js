@@ -18,12 +18,15 @@
  *  - The dimension check accepts the units of each quantity and rejects the others, with the expected unit
  *  - A unit that is not valid, or ambiguous after "/", throws INVALID_INPUT naming the position in the text
  *  - readUnits lists every problem at once, and refuses names of JavaScript objects as quantities and units
+ *  - The public parseUnit (#237): exported with quantityUnits, and with a quantity it checks the dimension with the
+ *    message of setUnits
  *
  * Run: node tests/unit/units.test.js (or npm test)
  */
 
 import { parseUnit, readUnits, quantityUnits } from "../../src/utilities/units.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
+import * as feascript from "../../src/index.js";
 import { basicLog, errorLog } from "../../src/utilities/logging.js";
 
 basicLog("");
@@ -243,7 +246,7 @@ const invalid = [
   ["m*", "it ends too early at position 3"],
 ];
 for (const [text, expected] of invalid) {
-  const error = errorOf(() => parseUnit(text, "unit of length"));
+  const error = errorOf(() => parseUnit(text, { quantity: "length" }));
   assert(
     error instanceof FEAScriptError &&
       error.code === "INVALID_INPUT" &&
@@ -300,6 +303,45 @@ for (const [text, expected] of invalid) {
   assert(
     close(temperature.offset, (459.67 * 5) / 9) && thermalConductivity.offset === 0,
     "only the temperature quantity keeps an offset",
+  );
+}
+
+// The public parser (#237)
+{
+  assert(
+    feascript.parseUnit === parseUnit && feascript.quantityUnits === quantityUnits,
+    "parseUnit and quantityUnits are exported from the package",
+  );
+  assert(Object.isFrozen(quantityUnits), "quantityUnits cannot be changed by an app");
+  const millimeter = parseUnit("mm", { quantity: "length" });
+  assert(
+    close(millimeter.factor, 1e-3) && millimeter.offset === 0,
+    "a unit of its quantity is read as without one",
+  );
+  const celsius = parseUnit("degC", { quantity: "temperature" });
+  assert(close(celsius.factor * 20 + celsius.offset, 293.15), "20 degC is 293.15 K, with the offset");
+  const wrong = errorOf(() => parseUnit("mm", { quantity: "temperature" }));
+  assert(
+    wrong?.code === "INVALID_INPUT" &&
+      wrong.message === 'The unit of temperature "mm" has the wrong dimension: it is m, expected K (K).',
+    `a unit of another dimension is refused as setUnits refuses it (got ${wrong?.message})`,
+  );
+  const sameMessage = errorOf(() => readUnits({ temperature: "mm" }))?.details?.[0];
+  assert(sameMessage === wrong?.message, "parseUnit and setUnits give the same message");
+  const unknown = errorOf(() => parseUnit("m", { quantity: "speed" }));
+  assert(
+    unknown?.code === "INVALID_INPUT" &&
+      unknown.message.startsWith("Unknown quantity speed. Quantities: length,"),
+    "an unknown quantity is refused, with the list of quantities",
+  );
+  assert(
+    errorOf(() => parseUnit("m", { quantity: "toString" }))?.code === "INVALID_INPUT",
+    "the name of a JavaScript object is not a quantity",
+  );
+  const invalid = errorOf(() => parseUnit("W/m K", { quantity: "thermalConductivity" }));
+  assert(
+    invalid?.message.startsWith('The unit of thermalConductivity "W/m K" is not valid:'),
+    "a unit that is not valid names its quantity",
   );
 }
 

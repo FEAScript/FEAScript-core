@@ -27,6 +27,8 @@ import {
   plotInterpolatedSolution,
   evaluateSolution,
   logSystem,
+  parseUnit,
+  quantityUnits,
   version,
 } from "feascript";
 import type {
@@ -258,6 +260,14 @@ async function unitsInWorker() {
   await worker.setUnits(heatUnits);
 }
 const fahrenheitConfig: ModelConfig = { ...heatConfig, units: { temperature: "F" } };
+// The unit parser, for a unit typed by a user, checked against its quantity
+const millimeters: { factor: number; offset: number; dimension: number[] } = parseUnit("mm", {
+  quantity: "length",
+});
+const inSI: number = millimeters.factor * 50 + millimeters.offset;
+const siOfLength: string = quantityUnits.length;
+// @ts-expect-error: not a quantity
+parseUnit("m", { quantity: "speed" });
 
 const conductivity: (...values: number[]) => number = compileFormula(
   "1 + 0.1 * x",
