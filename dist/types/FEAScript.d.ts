@@ -165,6 +165,14 @@ export class FEAScriptModel {
      */
     private inputsInSI;
     /**
+     * Method to make a number a constant function, for each coefficient that the model uses as a function (EI, c0
+     * and q of the beam, A, B, C, D and dDdu of the general-form PDE)
+     * @param {object | null} coefficients - The coefficients of the solve
+     * @returns {object | null} The same coefficients, with those numbers made functions
+     * @private
+     */
+    private asFunctions;
+    /**
      * Method to set the geometry of the domain, which setMeshConfig then meshes
      * @param {Geometry} geometry - `{ line: length }` (1D, boundaries "left" and "right"), `{ rectangle: [width,
      *  height] }` (boundaries "bottom", "right", "top", "left") or `{ shape, holes, points }`, a
