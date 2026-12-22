@@ -712,5 +712,66 @@ for (const { meshFile, solverMethods } of meshCases) {
   );
 }
 
+// ─── A file that is cut off ─────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[A file that is cut off]");
+
+  // A file cut off anywhere after its $MeshFormat section, as by an upload that stopped, is refused as
+  // incomplete: it is never read as a smaller mesh. Cut at the end of every line, and in the middle of each line
+  for (const meshFile of ["rect_quad_linear.msh", "rect_quad_linear_2.2.msh"]) {
+    const text = readMeshFile(meshFile).replace(/\r\n/g, "\n");
+    const fullCount = (await importMesh(text)).elementBlocks.reduce(
+      (sum, block) => sum + block.connectivity.length,
+      0,
+    );
+    const start = text.indexOf("$EndMeshFormat") + "$EndMeshFormat\n".length;
+    const end = text.trimEnd().lastIndexOf("\n");
+    const cuts = [];
+    for (let i = start; i < end; i = text.indexOf("\n", i) + 1) {
+      const lineEnd = text.indexOf("\n", i);
+      cuts.push(lineEnd, Math.floor((i + lineEnd) / 2));
+    }
+    const wrong = [];
+    for (const cut of cuts) {
+      try {
+        const mesh = await importMesh(text.slice(0, cut));
+        const count = mesh.elementBlocks.reduce((sum, block) => sum + block.connectivity.length, 0);
+        wrong.push(`cut at ${cut}: read ${count} of ${fullCount} elements`);
+      } catch (error) {
+        const refused =
+          error instanceof FEAScriptError &&
+          error.code === "INVALID_INPUT" &&
+          /^The Gmsh file is incomplete/.test(error.message);
+        if (!refused) wrong.push(`cut at ${cut}: ${error.code}: ${error.message}`);
+      }
+    }
+    assert(
+      wrong.length === 0,
+      `${meshFile}: every one of ${cuts.length} cuts is refused as incomplete${
+        wrong.length ? ` (${wrong.slice(0, 3).join("; ")})` : ""
+      }`,
+    );
+  }
+
+  // A section that ends with fewer elements than it declares, e.g. a file edited by hand
+  const legacy = readMeshFile("rect_quad_linear_2.2.msh").replace(/\r\n/g, "\n");
+  const elementsAt = legacy.indexOf("$Elements\n") + "$Elements\n".length;
+  const declared = parseInt(legacy.slice(elementsAt), 10);
+  const fewer =
+    legacy.slice(0, elementsAt) + `${declared + 1}` + legacy.slice(legacy.indexOf("\n", elementsAt));
+  try {
+    await importMesh(fewer);
+    assert(false, "a $Elements section with one element fewer than declared: throws");
+  } catch (error) {
+    assert(
+      error.code === "INVALID_INPUT" &&
+        error.message.includes(`declares ${declared + 1} elements but has ${declared}`),
+      `a $Elements section with one element fewer than declared is refused (got ${error.code}: ${error.message})`,
+    );
+  }
+}
+
 basicLog(`Gmsh reader tests: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -131,6 +131,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `importGmshMesh` refuses a file that is incomplete, for example cut off by an upload that stopped, with
+  `INVALID_INPUT` ("The Gmsh file is incomplete: ..."). Such a file was read as a smaller mesh: a file cut off
+  inside `$Elements` gave only the elements before the cut, with no error. A section that is not closed, a missing
+  `$Nodes` or `$Elements` section, and a section with fewer nodes or elements than it declares are found.
 - In the lite build, a model built from a config object (`new FEAScriptModel(config)` or `setConfig`) with no
   `solver` now uses the lite default, `"frontal"`. It used `"lusolve"`, which lite does not have, so `solve()` threw
   `UNSUPPORTED_SOLVER`.

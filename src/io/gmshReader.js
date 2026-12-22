@@ -189,8 +189,34 @@ const parseGmshMesh = async (file) => {
   let processedCurves = 0;
   let processedSurfaces = 0;
 
+  // The sections opened and not closed yet, and every section seen, to find a file that is cut off
+  const openSections = new Set();
+  const seenSections = new Set();
+  const sectionMarkers = ["MeshFormat", "PhysicalNames", "Entities", "Nodes", "Elements"];
+  // A count that sizes the node arrays: a line cut off in the middle can leave it missing
+  const readNodeCount = (text) => {
+    const count = Number(text);
+    if (!Number.isInteger(count) || count < 0) {
+      throw new FEAScriptError(
+        "INVALID_INPUT",
+        `The Gmsh file is incomplete or damaged: the $Nodes section starts with "${lines[lineIndex]}", which ` +
+          "has no valid node count. It may be cut off; save or download it again.",
+      );
+    }
+    return count;
+  };
+
   while (lineIndex < lines.length) {
     const line = lines[lineIndex];
+
+    const marker = sectionMarkers.find((name) => line === `$${name}` || line === `$End${name}`);
+    if (marker) {
+      if (line.startsWith("$End")) openSections.delete(marker);
+      else {
+        openSections.add(marker);
+        seenSections.add(marker);
+      }
+    }
 
     // Section switches
     if (line === "$MeshFormat") {
@@ -291,7 +317,7 @@ const parseGmshMesh = async (file) => {
     else if (section === "nodes") {
       if (version === 2.2) {
         if (!legacyNodeCountRead) {
-          totalNodes = Number(parts[0]);
+          totalNodes = readNodeCount(parts[0]);
 
           result.nodesXCoordinates = new Array(totalNodes).fill(0);
           result.nodesYCoordinates = new Array(totalNodes).fill(0);
@@ -315,7 +341,7 @@ const parseGmshMesh = async (file) => {
         }
       } else if (nodeEntityBlocks === 0) {
         nodeEntityBlocks = parseInt(parts[0], 10);
-        totalNodes = parseInt(parts[1], 10);
+        totalNodes = readNodeCount(parts[1]);
         const maxNodeTag = parseInt(parts[3], 10);
         if (maxNodeTag !== totalNodes) {
           nodeTagToIndex = new Map();
@@ -492,6 +518,40 @@ const parseGmshMesh = async (file) => {
       }
     }
     lineIndex++;
+  }
+
+  // A file that is cut off, e.g. by an upload that stopped, must not be read as a smaller mesh
+  const cutOff = (what) =>
+    new FEAScriptError(
+      "INVALID_INPUT",
+      `The Gmsh file is incomplete: ${what}. It may be cut off; save or download it again.`,
+    );
+  if (openSections.size > 0) {
+    const open = [...openSections].at(-1);
+    throw cutOff(`it ends inside its $${open} section, before $End${open}`);
+  }
+  const missing = ["Nodes", "Elements"].find((name) => !seenSections.has(name));
+  if (missing) throw cutOff(`it has no $${missing} section`);
+  if (version === 2.2) {
+    if (legacyNodeCountRead && legacyNodesProcessed < totalNodes) {
+      throw cutOff(`its $Nodes section declares ${totalNodes} nodes but has ${legacyNodesProcessed}`);
+    }
+    if (legacyElementCountRead && legacyElementsProcessed < legacyElementCount) {
+      throw cutOff(
+        `its $Elements section declares ${legacyElementCount} elements but has ${legacyElementsProcessed}`,
+      );
+    }
+  } else {
+    if (nodeBlocksProcessed < nodeEntityBlocks) {
+      throw cutOff(
+        `its $Nodes section declares ${nodeEntityBlocks} blocks but has ${nodeBlocksProcessed} complete`,
+      );
+    }
+    if (elementBlocksProcessed < elementEntityBlocks) {
+      throw cutOff(
+        `its $Elements section declares ${elementEntityBlocks} blocks but has ${elementBlocksProcessed} complete`,
+      );
+    }
   }
 
   // Boundary conditions
