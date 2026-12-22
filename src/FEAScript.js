@@ -31,16 +31,19 @@ import {
 } from "./physics/eulerBernoulliBeam.js";
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
+import { functionsInConfig, mergeRunConfig, runError } from "./utilities/batchConfig.js";
 import { FEAScriptError } from "./utilities/errors.js";
 import { compileFormula } from "./utilities/formula.js";
 import { quantityUnits, readUnits } from "./utilities/units.js";
 import { version } from "./version.js";
 import { buildResultFields } from "./visualization/solutionFields.js";
+import { logicalCores, runBatchInWorkers, workersAvailable } from "./workers/batchPool.js";
 import { basicLog, debugLog, warnLog, warnOnce } from "./utilities/logging.js";
 
 /**
  * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverOptions, SolverMethod,
- *  BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult, Units, Quantity } from "./types.js"
+ *  BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult, Units, Quantity, BatchRun,
+ *  SolveBatchOptions } from "./types.js"
  */
 
 // Model names. The names of FEAScript 0.3, with the "Script" suffix, still work with a warning
@@ -106,6 +109,10 @@ const coefficientFunctionNames = {
   creepingFlow: { required: [], optional: ["viscosity"] },
   eulerBernoulliBeam: { required: ["EI"], optional: [], functions: ["c0", "q"] },
 };
+
+// Milliseconds. About the time workers take to start and load the library, from Node.js on a desktop. A batch on
+// "auto" threads stays in the calling thread when its runs would take less than this there
+const workerStartupTime = 2000;
 
 // Text of a value in a message: strings in quotes, so that "5" and 5 can be told apart
 const describeValue = (value) => (typeof value === "string" ? `"${value}"` : String(value));
@@ -1666,6 +1673,134 @@ export class FEAScriptModel {
       solveTime: performance.now() - startTime,
     };
     return this.buildResult(solutionVector, nodesCoordinates, fields, info);
+  }
+
+  /**
+   * Method to solve the model for a list of runs, each a change to it, spread over workers: a parameter sweep,
+   * for example one solve for each value of a coefficient or a boundary condition. The runs are independent, so
+   * they need no shared memory and work on any page; each gives the result that solve() gives for the model with
+   * its changes, bit for bit. The model itself is not changed
+   * @param {BatchRun[]} runs - The changes of each run, in the form of a config object (see setConfig), e.g.
+   *  `{ coefficients: { k: 50 } }` or `{ boundaryConditions: { top: { type: "convection", h: 10,
+   *  ambientTemperature: 20 } } }`
+   * @param {SolveBatchOptions} [options] - threads ("auto" or a number), signal and onResult
+   * @returns {Promise<Array<SolveResult | Error>>} The results, in the order of the runs. A run that fails while
+   *  solving (e.g. NOT_CONVERGED) does not stop the others: its error, with "Run i: " before its message and its
+   *  code kept, is in its place among the results, so check each with `result instanceof Error`
+   * @throws {FEAScriptError} INVALID_INPUT before any solve, naming each run that is not valid (and, with more
+   *  than one thread, each coefficient given as a function, which a worker cannot receive); INTERNAL_ERROR when a
+   *  worker itself fails; the reason of the signal when it aborts
+   */
+  async solveBatch(runs, options = {}) {
+    const problems = [];
+    if (!Array.isArray(runs) || runs.length === 0) {
+      problems.push(
+        `The runs must be a non-empty list of config changes, e.g. [{ coefficients: { k: 50 } }].`,
+      );
+    } else {
+      runs.forEach((run, index) => {
+        if (!isPlainObject(run)) problems.push(`Run ${index} must be an object; got ${describeValue(run)}.`);
+      });
+    }
+    if (!isPlainObject(options)) {
+      problems.push(`The options must be an object, e.g. { threads: 4 }; got ${describeValue(options)}.`);
+    } else {
+      const optionKeys = ["threads", "signal", "onResult"];
+      Object.keys(options)
+        .filter((key) => !optionKeys.includes(key))
+        .forEach((key) =>
+          problems.push(`Unknown option ${key}. Options of solveBatch: ${optionKeys.join(", ")}.`),
+        );
+      const { threads, signal, onResult } = options;
+      if (threads !== undefined && threads !== "auto" && !(Number.isInteger(threads) && threads > 0)) {
+        problems.push(`Option threads must be "auto" or a positive integer; got ${describeValue(threads)}.`);
+      }
+      if (signal !== undefined && typeof signal?.addEventListener !== "function") {
+        problems.push("Option signal must be an AbortSignal.");
+      }
+      if (onResult !== undefined && typeof onResult !== "function") {
+        problems.push("Option onResult must be a function.");
+      }
+    }
+    FEAScriptError.throwIfAny("INVALID_INPUT", problems);
+
+    const { threads = "auto", signal, onResult } = options;
+    signal?.throwIfAborted?.();
+
+    // Every run is checked here, so that a misspelled key or a formula that is not valid stops the batch before
+    // anything is solved
+    const base = this.toConfig();
+    const configs = runs.map((run) => mergeRunConfig(base, run));
+    configs.forEach((config, index) => {
+      try {
+        new FEAScriptModel().setConfig(config);
+      } catch (error) {
+        const details = error?.details ?? [String(error?.message ?? error)];
+        problems.push(...details.map((detail) => `Run ${index}: ${detail}`));
+      }
+    });
+    FEAScriptError.throwIfAny("INVALID_INPUT", problems);
+
+    // A function reaches a worker only as its source, without the variables around it. With a number of threads
+    // it is refused here, rather than failing in the worker or giving a different result; "auto" then stays in the
+    // calling thread
+    const functionProblems = configs.flatMap((config, index) =>
+      functionsInConfig(config).map(
+        (name) =>
+          `Run ${index}: the ${name} is a function, which a worker cannot receive; give it as a formula, e.g. ` +
+          `"1 + 0.1 * x", or use { threads: 1 }.`,
+      ),
+    );
+    let workerCount = threads === "auto" ? await logicalCores() : threads;
+    workerCount = workersAvailable ? Math.min(workerCount, configs.length) : 1;
+    if (workerCount > 1 && functionProblems.length > 0) {
+      if (threads !== "auto") FEAScriptError.throwIfAny("INVALID_INPUT", functionProblems);
+      workerCount = 1;
+    }
+
+    // The runs solved one after another in the calling thread, from run `first` on
+    const results = new Array(configs.length);
+    const solveHere = (first, last) => {
+      for (let index = first; index < last; index++) {
+        signal?.throwIfAborted?.();
+        const model = new FEAScriptModel();
+        model.setConfig(configs[index]);
+        try {
+          results[index] = model.solve();
+        } catch (error) {
+          results[index] = runError(error, index);
+        }
+        onResult?.(index, results[index]);
+      }
+    };
+
+    if (workerCount <= 1) {
+      solveHere(0, configs.length);
+      return results;
+    }
+
+    // "auto" solves the first run here and measures it: starting workers takes about a second or two (they load
+    // the library), so they are used only when the other runs would take longer than that in this thread
+    let first = 0;
+    if (threads === "auto") {
+      const start = performance.now();
+      solveHere(0, 1);
+      first = 1;
+      const remaining = configs.length - 1;
+      if ((performance.now() - start) * remaining < workerStartupTime) {
+        solveHere(1, configs.length);
+        return results;
+      }
+      workerCount = Math.min(workerCount, remaining);
+    }
+    const rest = await runBatchInWorkers(configs.slice(first), {
+      threads: workerCount,
+      signal,
+      firstIndex: first,
+      onResult,
+    });
+    rest.forEach((result, offset) => (results[first + offset] = result));
+    return results;
   }
 
   /**

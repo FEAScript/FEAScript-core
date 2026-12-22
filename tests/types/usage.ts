@@ -32,6 +32,7 @@ import {
   version,
 } from "feascript";
 import type {
+  BatchRun,
   BoundaryCondition,
   FieldInfo,
   Geometry,
@@ -278,6 +279,23 @@ const conductivityAt: number = conductivity(0.5, 0.2);
 const configModel = new FEAScriptModel(heatConfig);
 configModel.setConfig(beamConfig);
 const savedConfig: ModelConfig = configModel.toConfig({ json: true });
+
+// Batch runs
+const batchRuns: BatchRun[] = [10, 20].map((h) => ({
+  boundaryConditions: { top: { type: "convection", h, ambientTemperature: 20 } },
+}));
+async function sweep(): Promise<number[]> {
+  const results: (SolveResult | Error)[] = await configModel.solveBatch(batchRuns, {
+    threads: "auto",
+    signal: new AbortController().signal,
+    onResult: (index: number, result: SolveResult | Error) =>
+      console.log(index, result instanceof Error ? result.message : result.info.solveTime),
+  });
+  return results.map((result) => (result instanceof Error ? NaN : result.solutionVector[0]));
+}
+void sweep();
+// @ts-expect-error: threads is "auto" or a number
+configModel.solveBatch(batchRuns, { threads: "all" });
 
 // Errors
 try {
