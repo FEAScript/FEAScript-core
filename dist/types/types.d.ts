@@ -591,6 +591,36 @@ export type ToConfigOptions = {
     json?: boolean | undefined;
 };
 /**
+ * The changes of one run of solveBatch(), in the form of a config object, applied to the config object of the
+ * model. Coefficients, meshConfig, boundaryConditions, solver, newton and units change entry by entry (each entry
+ * replaced whole); every other key is replaced whole. A geometry drops the mesh of the model, and a mesh drops its
+ * geometry and mesh settings
+ */
+export type BatchRun = Partial<ModelConfigBase> & {
+    geometry?: Geometry;
+    meshConfig?: ConfigMeshConfig;
+    mesh?: MeshInput;
+};
+/**
+ * The options of solveBatch()
+ */
+export type SolveBatchOptions = {
+    /**
+     * - The number of workers: "auto" (default) for one per logical processor,
+     * at most one per run; 1 solves the runs one after another in the calling thread, as the lite build always does
+     */
+    threads?: number | "auto" | undefined;
+    /**
+     * - Stops the batch and its workers; the promise then rejects with its reason
+     */
+    signal?: AbortSignal | undefined;
+    /**
+     * - Called as each run finishes, with
+     * the index of the run and its result, or its error when it fails
+     */
+    onResult?: ((index: number, result: SolveResult | Error) => void) | undefined;
+};
+/**
  * The options of solve() and solveAsync(), which take precedence over those of setModelConfig for one solve
  */
 export type SolveOptions = {

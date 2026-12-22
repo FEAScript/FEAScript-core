@@ -13,6 +13,11 @@
  */
 export function logSystem(level: "none" | "basic" | "debug"): void;
 /**
+ * Function to get the current logging level, so that work run elsewhere (the workers of a batch) can log at it
+ * @returns {string} "basic", "debug" or "none"
+ */
+export function getLogLevel(): string;
+/**
  * Function to log debug messages - only logs if level is 'debug'
  * @param {string} message - Message to log
  */
