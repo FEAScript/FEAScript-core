@@ -22,7 +22,7 @@ export { version };
  * The version of FEAScript, as text
  * @deprecated Use `version`; printVersion will be removed in a future version
  */
-export const printVersion: "0.4.3";
+export const printVersion: "0.5.0";
 import { version } from "./version.js";
 export { resultToCsv, downloadResultCsv } from "./io/csvExport.js";
 export { parseUnit, quantityUnits } from "./utilities/units.js";
