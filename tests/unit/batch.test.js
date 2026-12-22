@@ -262,6 +262,44 @@ logSystem("none");
   );
 }
 
+{
+  // Units: a run can remove the units of the model with units: null, as setUnits(null) does, or change them
+  const wallConfig = {
+    model: "heatConduction",
+    units: { length: "mm" },
+    geometry: { line: 1000 },
+    meshConfig: { divisions: 4 },
+    boundaryConditions: {
+      left: { type: "constantTemperature", temperature: 0 },
+      right: { type: "convection", h: 10, ambientTemperature: 100 },
+    },
+  };
+  const unitRuns = [
+    {},
+    { units: null, geometry: { line: 1 } },
+    { units: { length: "m" }, geometry: { line: 1 } },
+  ];
+  for (const threads of bundleBuilt ? [1, 2] : [1]) {
+    const model = new FEAScriptModel(wallConfig);
+    const results = await model.solveBatch(unitRuns, { threads });
+    const lengthUnits = results.map((result) =>
+      result instanceof Error ? result.message : result.units?.length ?? null,
+    );
+    const right = results.map((result) => result.fields?.temperature.at(-1));
+    assert(
+      JSON.stringify(lengthUnits) === '["mm",null,"m"]' &&
+        right.every((value) => Math.abs(value - 1000 / 11) < 1e-9),
+      `With ${threads} thread(s), a run with units: null has no units and the same wall solves alike (got ${JSON.stringify(
+        lengthUnits,
+      )})`,
+    );
+    assert(
+      JSON.stringify(model.toConfig().units) === '{"length":"mm"}',
+      "the model keeps its units after the batch",
+    );
+  }
+}
+
 // Errors
 {
   basicLog("");

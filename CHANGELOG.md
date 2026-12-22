@@ -131,6 +131,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- A config object, and so a run of `solveBatch`, takes `units: null` for no units, as `setUnits(null)` does. It was
+  refused with "Units must be an object", so a run could not remove the units of the model.
 - `setModelConfig` accepts numbers for the coefficients of the beam (`EI`, `c0`, `q`) and of the general-form PDE
   (`A`, `B`, `C`, `D`, `dDdu`), as `setConfig` already did and as the other models do: `EI: 2e6` is the same as
   `EI: (x) => 2e6`. A number was refused with "needs the coefficient function". `toConfig` keeps the numbers.

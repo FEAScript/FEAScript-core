@@ -963,7 +963,8 @@ export class FEAScriptModel {
         }
       });
     }
-    if (config.units !== undefined) {
+    // units: null is no units, as with setUnits(null), so that a run of a batch can remove the units of the model
+    if (config.units !== undefined && config.units !== null) {
       try {
         readUnits(config.units);
       } catch (error) {
@@ -997,7 +998,7 @@ export class FEAScriptModel {
       units: null,
       unitConversions: null,
     });
-    if (config.units !== undefined) this.setUnits(config.units);
+    if (config.units !== undefined && config.units !== null) this.setUnits(config.units);
 
     // The domain first: the dimension decides the variables of the formulas
     if (config.mesh !== undefined) {
