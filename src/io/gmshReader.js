@@ -65,6 +65,41 @@ const gmshTypeNames = {
 };
 
 /**
+ * Function to read the text of the .msh file that importGmshMesh is given
+ * @param {*} file - The text itself, a File or Blob, or any object with a text() method
+ * @returns {Promise<string>} The text of the file
+ * @throws {FEAScriptError} "INVALID_INPUT" for anything else, and for a path given in place of the text
+ */
+async function readFileText(file) {
+  if (typeof file === "string") {
+    // A path, e.g. "mesh.msh", given in place of the text: one line, with no Gmsh section in it
+    if (!file.includes("$") && !file.includes("\n") && /\.msh$/i.test(file.trim())) {
+      throw new FEAScriptError(
+        "INVALID_INPUT",
+        `importGmshMesh takes the text of a .msh file, not its path ("${file}"). In Node.js, read the file ` +
+          `first: importGmshMesh(fs.readFileSync("${file}", "utf8")).`,
+      );
+    }
+    return file;
+  }
+  if (typeof file?.text !== "function") {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `importGmshMesh takes the .msh file as a File or Blob, as its text, or as an object with a text() method; ` +
+        `got ${file === null ? "null" : Array.isArray(file) ? "an array" : typeof file}.`,
+    );
+  }
+  const text = await file.text();
+  if (typeof text !== "string") {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `The text() method of the file given to importGmshMesh must return the text of the file; got ${typeof text}.`,
+    );
+  }
+  return text;
+}
+
+/**
  * Function to import a Gmsh mesh (.msh v2.2 or v4.1 ASCII) of quadrilateral or triangular elements, in the common
  * mesh format (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
  *
@@ -74,7 +109,7 @@ const gmshTypeNames = {
  *
  * Elements of other types, e.g. the tetrahedra of a 3D mesh or 8-node quadrilaterals, are left out with a warning
  * and listed in `mesh.importReport.skippedElements`
- * @param {Blob | { text(): Promise<string> }} file - The .msh file: a File or Blob, or any object with a text()
+ * @param {string | Blob | { text(): Promise<string> }} file - The .msh file: its text, a File or Blob, or any object with a text()
  *  method that resolves to the file contents
  * @returns {Promise<Mesh>} The mesh, for `model.setMesh(mesh)`
  */
@@ -86,7 +121,7 @@ const importGmshMesh = async (file) => {
 /**
  * Function to read a Gmsh mesh (.msh v2.2 or v4.1 ASCII) into the raw import of FEAScript 0.4: the Gmsh node order and the
  * boundary lines as node pairs by physical tag. setMesh still takes this form
- * @param {Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
+ * @param {string | Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
  * @returns {Promise<object>} The raw import
  */
 const parseGmshMesh = async (file) => {
@@ -117,7 +152,7 @@ const parseGmshMesh = async (file) => {
   result.physicalNodes = {};
   result.physicalElements = {};
 
-  let content = await file.text();
+  let content = await readFileText(file);
   let lines = content
     .split("\n")
     .map((l) => l.trim())

@@ -712,6 +712,46 @@ for (const { meshFile, solverMethods } of meshCases) {
   );
 }
 
+// ─── What importGmshMesh takes ──────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[What importGmshMesh takes]");
+
+  const text = readMeshFile("rect_quad_linear.msh");
+  const expected = (await importMesh(text)).nodes.x.length;
+  for (const [label, file] of [
+    ["the text itself", text],
+    ["a Blob", new Blob([text])],
+  ]) {
+    const mesh = await importGmshMesh(file);
+    assert(mesh.nodes.x.length === expected, `importGmshMesh reads the file given as ${label}`);
+  }
+
+  const refusal = async (file) => {
+    try {
+      await importGmshMesh(file);
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
+  for (const [label, file, says] of [
+    ["a path", "meshes/rect_quad_linear.msh", "not its path"],
+    ["a number", 5, "got number"],
+    ["nothing", undefined, "got undefined"],
+    ["null", null, "got null"],
+    ["an array", [text], "got an array"],
+    ["an object whose text() gives no text", { text: async () => 5 }, "must return the text"],
+  ]) {
+    const error = await refusal(file);
+    assert(
+      error instanceof FEAScriptError && error.code === "INVALID_INPUT" && error.message.includes(says),
+      `importGmshMesh refuses ${label} with INVALID_INPUT saying "${says}" (got ${error?.code}: ${error?.message})`,
+    );
+  }
+}
+
 // ─── A file that is cut off ─────────────────────────────────────
 
 {

@@ -131,6 +131,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `importGmshMesh` also takes the text of the `.msh` file, e.g. `importGmshMesh(fs.readFileSync(path, "utf8"))` in
+  Node.js. Given a string, it threw a raw `TypeError` ("text is not a function"). Anything that is not a `File`,
+  a `Blob`, a string or an object with a `text()` method throws `INVALID_INPUT`, and a path given in place of the
+  text is named as such.
 - `importGmshMesh` refuses a file that is incomplete, for example cut off by an upload that stopped, with
   `INVALID_INPUT` ("The Gmsh file is incomplete: ..."). Such a file was read as a smaller mesh: a file cut off
   inside `$Elements` gave only the elements before the cut, with no error. A section that is not closed, a missing
