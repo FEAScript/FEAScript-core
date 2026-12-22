@@ -61,7 +61,7 @@ const deprecatedModelNames = {
 const boundaryConditionParameters = {
   heatConduction: {
     constantTemperature: [{ name: "temperature" }],
-    convection: [{ name: "h" }, { name: "ambientTemperature" }],
+    convection: [{ name: "h", nonNegative: true }, { name: "ambientTemperature" }],
     symmetry: [],
   },
   generalFormPDE: { constantValue: [{ name: "value" }], zeroGradient: [] },
@@ -100,6 +100,36 @@ const boundaryConditionValueCounts = Object.fromEntries(
     ),
   ]),
 );
+
+// Coefficients that must be positive: a number is checked with the input, a function or formula where it is used
+const positiveCoefficients = { heatConduction: ["thermalConductivity"] };
+
+/**
+ * Function to check a coefficient function where it is used, in the user's units: one that gives zero or a
+ * negative value somewhere makes the problem meaningless, and would solve without a word
+ * @param {string} name - The name of the coefficient
+ * @param {Function} coefficient - The function of the user, of the position in the user's length unit
+ * @returns {Function} The same function, which throws INVALID_INPUT, naming the point, for a value that is not positive
+ */
+function checkedPositive(name, coefficient) {
+  const coordinate = (value) => String(Number(value.toPrecision(6)));
+  return (...position) => {
+    const value = coefficient(...position);
+    if (typeof value === "number" && value <= 0) {
+      const point = position
+        .slice(0, 2)
+        .filter((entry) => typeof entry === "number")
+        .map(coordinate);
+      throw new FEAScriptError(
+        "INVALID_INPUT",
+        `The coefficient ${name} must be positive everywhere in the domain; at (${point.join(
+          ", ",
+        )}) it is ${value}.`,
+      );
+    }
+    return value;
+  };
+}
 
 // Coefficient functions of each model: the required ones must be functions, the optional ones may also be numbers
 const coefficientFunctionNames = {
@@ -480,8 +510,17 @@ export class FEAScriptModel {
    * @private
    */
   inputsInSI(meshData, boundaryConditions) {
+    const positive = positiveCoefficients[this.solverConfig] ?? [];
+    const userCoefficients = this.coefficientFunctions
+      ? Object.fromEntries(
+          Object.entries(this.coefficientFunctions).map(([name, value]) => [
+            name,
+            typeof value === "function" && positive.includes(name) ? checkedPositive(name, value) : value,
+          ]),
+        )
+      : this.coefficientFunctions;
     if (!this.unitConversions) {
-      return { meshData, boundaryConditions, coefficientFunctions: this.coefficientFunctions };
+      return { meshData, boundaryConditions, coefficientFunctions: userCoefficients };
     }
     const lengthFactor = this.unitOf("length").factor;
     const scale = (coordinates) => coordinates && coordinates.map((value) => value * lengthFactor);
@@ -510,9 +549,9 @@ export class FEAScriptModel {
       ]),
     );
 
-    const coefficientsInSI = this.coefficientFunctions
+    const coefficientsInSI = userCoefficients
       ? Object.fromEntries(
-          Object.entries(this.coefficientFunctions).map(([name, value]) => {
+          Object.entries(userCoefficients).map(([name, value]) => {
             const quantity = coefficientQuantities[name];
             if (!quantity) return [name, value];
             const { factor } = this.unitOf(quantity);
@@ -1113,14 +1152,18 @@ export class FEAScriptModel {
         );
       }
       values.slice(0, largestCount).forEach((value, valueIndex) => {
+        const parameter = parametersByType[type][valueIndex];
         if (typeof value !== "number" || !Number.isFinite(value)) {
-          const parameterName = parametersByType[type][valueIndex].name;
           problems.push(
-            `Value ${
-              valueIndex + 1
-            } (${parameterName}) of boundary condition "${type}" on ${place} must be a finite number; got ${describeValue(
+            `Value ${valueIndex + 1} (${
+              parameter.name
+            }) of boundary condition "${type}" on ${place} must be a finite number; got ${describeValue(
               value,
             )}.`,
+          );
+        } else if (parameter.nonNegative && value < 0) {
+          problems.push(
+            `The parameter ${parameter.name} of boundary condition "${type}" on ${place} must be 0 or more; got ${value}.`,
           );
         }
       });
@@ -1183,6 +1226,8 @@ export class FEAScriptModel {
         problems.push(
           `Coefficient ${name} must be a finite number or a function; got ${describeValue(value)}.`,
         );
+      } else if (isNumber && value <= 0 && positiveCoefficients[this.solverConfig]?.includes(name)) {
+        problems.push(`Coefficient ${name} must be positive; got ${value}.`);
       }
     });
 

@@ -1463,22 +1463,98 @@ function assert(condition, message) {
     );
   assert(asyncFailure?.code === "UNSUPPORTED_SOLVER", "solveAsync refuses what it cannot solve");
 
+  // A singular system reaches the solver, which finds it: the general-form PDE with no diffusion
   for (const solverMethod of ["frontal", "lusolve"]) {
     const model = new FEAScriptModel();
-    model.setModelConfig("heatConduction", {
+    model.setModelConfig("generalFormPDE", {
       solver: { method: solverMethod },
-      coefficientFunctions: { thermalConductivity: () => 0 },
+      coefficientFunctions: { A: () => 0, B: () => 0, C: () => 0, D: () => 1 },
     });
     model.setGeometry({ line: 1 });
     model.setMeshConfig({ elementOrder: "linear", divisions: 4 });
-    model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 1 });
-    model.addBoundaryCondition("right", { type: "convection", h: 1, ambientTemperature: 0 });
+    model.addBoundaryCondition("left", { type: "constantValue", value: 1 });
     const failure = failureOf(() => model.solve());
     assert(
       failure?.code === "SINGULAR_MATRIX",
-      `Zero conductivity with ${solverMethod} throws SINGULAR_MATRIX`,
+      `No diffusion in the general-form PDE with ${solverMethod} throws SINGULAR_MATRIX`,
     );
   }
+
+  // A conductivity that is not positive, or a negative h, is refused before the solve: as a number with the input,
+  // and as a function or formula at the first point where it is used, in the user's units
+  const heatWall = (changes, solverMethod = "lusolve") =>
+    new FEAScriptModel({
+      model: "heatConduction",
+      coefficients: { thermalConductivity: 1, heatSource: 0 },
+      geometry: { line: 1 },
+      meshConfig: { divisions: 4 },
+      boundaryConditions: {
+        left: { type: "constantTemperature", temperature: 1 },
+        right: { type: "convection", h: 1, ambientTemperature: 0 },
+      },
+      solver: { method: solverMethod },
+      ...changes,
+    });
+  for (const [label, changes, text, solverMethod] of [
+    [
+      "a negative conductivity",
+      { coefficients: { thermalConductivity: -1 } },
+      "thermalConductivity must be positive; got -1",
+    ],
+    [
+      "a zero conductivity",
+      { coefficients: { thermalConductivity: 0 } },
+      "thermalConductivity must be positive; got 0",
+    ],
+    [
+      "a conductivity function that gives 0",
+      { coefficients: { thermalConductivity: () => 0 } },
+      "must be positive everywhere in the domain; at (0.0528312) it is 0",
+    ],
+    [
+      "a conductivity formula that is negative on the right, with the frontal solver",
+      { coefficients: { thermalConductivity: "if(x > 0.5, -1, 1)" } },
+      "at (0.552831) it is -1",
+      "frontal",
+    ],
+    [
+      "a conductivity formula that is negative on the right, in mm",
+      {
+        units: { length: "mm" },
+        geometry: { line: 1000 },
+        coefficients: { thermalConductivity: "if(x > 500, -1, 1)" },
+      },
+      "at (552.831) it is -1",
+    ],
+    [
+      "a negative h",
+      {
+        boundaryConditions: {
+          left: { type: "constantTemperature", temperature: 1 },
+          right: { type: "convection", h: -5, ambientTemperature: 0 },
+        },
+      },
+      'h of boundary condition "convection" on boundary right must be 0 or more; got -5',
+    ],
+  ]) {
+    const failure = failureOf(() => heatWall(changes, solverMethod).solve());
+    assert(
+      failure instanceof FEAScriptError && failure.code === "INVALID_INPUT" && failure.message.includes(text),
+      `${label} throws INVALID_INPUT saying "${text}" (got ${failure?.code}: ${failure?.message})`,
+    );
+  }
+  assert(
+    !failureOf(() =>
+      heatWall({
+        coefficients: { thermalConductivity: 1, heatSource: -3 },
+        boundaryConditions: {
+          left: { type: "constantTemperature", temperature: 1 },
+          right: { type: "convection", h: 0, ambientTemperature: 0 },
+        },
+      }).solve(),
+    ),
+    "h = 0 and a negative heat source (a sink) still solve",
+  );
 
   // Zero heat flux on every boundary: the temperature is not determined, for every solver method, in 1D and 2D
   const zeroFluxCases = [
