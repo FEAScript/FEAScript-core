@@ -131,6 +131,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- A unit of the wrong dimension no longer names a base unit twice: "expected K", not "expected K (K)". The
+  dimension is still given when it says more than the unit, as in "expected W/(m*K) (kg*m*s^-3*K^-1)".
 - The triangle mesh generator no longer leaves a triangle with two sides on the boundary, as it did in some corners
   of a domain ([#147](https://github.com/FEAScript/FEAScript-core/issues/147)). With velocity set on both walls,
   five of the six velocity nodes of such a quadratic triangle were fixed, and the creeping flow near the corner

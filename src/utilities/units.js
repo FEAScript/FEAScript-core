@@ -187,11 +187,13 @@ export function parseUnit(text, options = {}) {
   const siUnit = quantityUnits[quantity];
   const expected = parseUnitText(siUnit, "unit").dimension;
   if (parsed.dimension.some((exponent, i) => exponent !== expected[i])) {
+    // The dimension of the expected unit only when it says more than the unit itself: "expected K", not "K (K)"
+    const dimension = describeDimension(expected);
     throw new FEAScriptError(
       "INVALID_INPUT",
       `The unit of ${quantity} "${text}" has the wrong dimension: it is ${describeDimension(
         parsed.dimension,
-      )}, expected ${siUnit} (${describeDimension(expected)}).`,
+      )}, expected ${siUnit}${dimension === siUnit ? "" : ` (${dimension})`}.`,
     );
   }
   return parsed;
