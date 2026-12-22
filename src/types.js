@@ -317,8 +317,8 @@
  *  conditions by boundary name (for the Euler-Bernoulli beam, by 1-based node number, one condition or a list)
  * @property {SolverOptions} [solver] - The linear solver
  * @property {NewtonOptions} [newton] - The Newton-Raphson method, for the nonlinear models
- * @property {Units} [units] - The units of the inputs and results, as setUnits() takes them; without it, every
- *  number is used as given and no unit is reported
+ * @property {Units | null} [units] - The units of the inputs and results, as setUnits() takes them; without it, or
+ *  with null, every number is used as given and no unit is reported
  */
 
 /**
