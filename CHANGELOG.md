@@ -131,6 +131,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `setModelConfig` accepts numbers for the coefficients of the beam (`EI`, `c0`, `q`) and of the general-form PDE
+  (`A`, `B`, `C`, `D`, `dDdu`), as `setConfig` already did and as the other models do: `EI: 2e6` is the same as
+  `EI: (x) => 2e6`. A number was refused with "needs the coefficient function". `toConfig` keeps the numbers.
 - `generateTriangleMesh` and `generateQuadrilateralMesh` refuse an option they do not take, and options that are not
   an object, with `INVALID_INPUT`, e.g. "Unknown option maxArea. Options of generateTriangleMesh: size, minAngle,
   elementOrder, maxNodes. Give the element side as size.". Such an option was ignored without a word, so `maxArea`

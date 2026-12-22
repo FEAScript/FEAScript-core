@@ -135,7 +135,8 @@ function checkedPositive(name, coefficient) {
   };
 }
 
-// Coefficient functions of each model: the required ones must be functions, the optional ones may also be numbers
+// Coefficient functions of each model: each is a function or a number. The required, nonlinear and functions ones
+// are used as functions by the model, so a number is made a constant function for the solve
 const coefficientFunctionNames = {
   heatConduction: { required: [], optional: ["thermalConductivity", "heatSource"] },
   generalFormPDE: { required: ["A", "B", "C", "D"], optional: [], nonlinear: ["dDdu"] },
@@ -526,7 +527,7 @@ export class FEAScriptModel {
         )
       : this.coefficientFunctions;
     if (!this.unitConversions) {
-      return { meshData, boundaryConditions, coefficientFunctions: userCoefficients };
+      return { meshData, boundaryConditions, coefficientFunctions: this.asFunctions(userCoefficients) };
     }
     const lengthFactor = this.unitOf("length").factor;
     const scale = (coordinates) => coordinates && coordinates.map((value) => value * lengthFactor);
@@ -577,7 +578,30 @@ export class FEAScriptModel {
         )
       : null;
 
-    return { meshData: meshInSI, boundaryConditions: conditionsInSI, coefficientFunctions: coefficientsInSI };
+    return {
+      meshData: meshInSI,
+      boundaryConditions: conditionsInSI,
+      coefficientFunctions: this.asFunctions(coefficientsInSI),
+    };
+  }
+
+  /**
+   * Method to make a number a constant function, for each coefficient that the model uses as a function (EI, c0
+   * and q of the beam, A, B, C, D and dDdu of the general-form PDE)
+   * @param {object | null} coefficients - The coefficients of the solve
+   * @returns {object | null} The same coefficients, with those numbers made functions
+   * @private
+   */
+  asFunctions(coefficients) {
+    if (!coefficients) return coefficients;
+    const { required, nonlinear = [], functions = [] } = coefficientFunctionNames[this.solverConfig] ?? {};
+    const needsFunction = [...(required ?? []), ...nonlinear, ...functions];
+    return Object.fromEntries(
+      Object.entries(coefficients).map(([name, value]) => [
+        name,
+        typeof value === "number" && needsFunction.includes(name) ? () => value : value,
+      ]),
+    );
   }
 
   /**
@@ -1208,33 +1232,30 @@ export class FEAScriptModel {
     const requiredFunctions = this.nonlinear ? [...required, ...nonlinear] : required;
     const coefficientFunctions = this.coefficientFunctions ?? {};
 
+    const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
     requiredFunctions.forEach((name) => {
-      if (typeof coefficientFunctions[name] !== "function") {
+      const value = coefficientFunctions[name];
+      if (!isNumber(value) && typeof value !== "function") {
         problems.push(
           `${
             this.solverConfig
-          } needs the coefficient function ${name}, e.g. coefficientFunctions: { ${name}: (x) => 1 }; got ${describeValue(
-            coefficientFunctions[name],
+          } needs the coefficient ${name}, a number or a function, e.g. coefficientFunctions: { ${name}: 1 } or { ${name}: (x) => 1 }; got ${describeValue(
+            value,
           )}.`,
         );
       }
     });
-    functions.forEach((name) => {
+    [...optional, ...functions].forEach((name) => {
       const value = coefficientFunctions[name];
-      if (value !== undefined && typeof value !== "function") {
-        problems.push(`Coefficient ${name} must be a function of x; got ${describeValue(value)}.`);
-      }
-    });
-    optional.forEach((name) => {
-      const value = coefficientFunctions[name];
-      const isNumber = typeof value === "number" && Number.isFinite(value);
-      if (value !== undefined && !isNumber && typeof value !== "function") {
+      if (value !== undefined && !isNumber(value) && typeof value !== "function") {
         problems.push(
           `Coefficient ${name} must be a finite number or a function; got ${describeValue(value)}.`,
         );
-      } else if (isNumber && value <= 0 && positiveCoefficients[this.solverConfig]?.includes(name)) {
-        problems.push(`Coefficient ${name} must be positive; got ${value}.`);
       }
+    });
+    (positiveCoefficients[this.solverConfig] ?? []).forEach((name) => {
+      const value = coefficientFunctions[name];
+      if (isNumber(value) && value <= 0) problems.push(`Coefficient ${name} must be positive; got ${value}.`);
     });
 
     const knownNames = [...required, ...optional, ...nonlinear, ...functions];
@@ -1333,7 +1354,8 @@ export class FEAScriptModel {
     // Leave a mesh that the beam assembly does not accept to the assembly, which reports it
     if (meshData.elementOrder !== "linear") return;
 
-    const c0 = this.coefficientFunctions?.c0;
+    const c0Input = this.coefficientFunctions?.c0;
+    const c0 = typeof c0Input === "number" ? () => c0Input : c0Input;
     if (typeof c0 === "function") {
       // Evaluate c0 at the same points as assembleEulerBernoulliBeamMat, so the check is skipped exactly when
       // the stiffness matrix receives a foundation term

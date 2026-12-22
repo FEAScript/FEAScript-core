@@ -622,7 +622,7 @@ function assert(condition, message) {
       solveGeneralForm({ type: "zeroGradient" }, { A: (x) => 1, B: (x) => 0, C: (x) => 0 }),
     );
     assert(
-      threw(missingFunction, "INVALID_INPUT", "needs the coefficient function D"),
+      threw(missingFunction, "INVALID_INPUT", "needs the coefficient D, a number or a function"),
       "a missing coefficient function throws INVALID_INPUT",
     );
 
@@ -1613,6 +1613,63 @@ function assert(condition, message) {
   assert(
     !failureOf(() => cavity((x) => 1 + x).solve()) && !failureOf(() => cantilever("2 - x").solve()),
     "a positive viscosity function and a positive EI formula still solve",
+  );
+
+  // Numbers for the coefficients that a model uses as functions, through setModelConfig: the beam refused them,
+  // though setConfig took them. They solve as the constant functions, and toConfig keeps them as numbers
+  const beamOf = (
+    coefficientFunctions,
+    conditions = { 1: { type: "fixed" }, 9: { type: "force", force: -1 } },
+  ) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("eulerBernoulliBeam", { coefficientFunctions });
+    model.setGeometry({ line: 2 });
+    model.setMeshConfig({ elementOrder: "linear", divisions: 8 });
+    Object.entries(conditions).forEach(([node, condition]) => model.addBoundaryCondition(node, condition));
+    return model;
+  };
+  const deflectionOf = (model) => Array.from(model.solve().fields.w);
+  const sameNumbers = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
+  assert(
+    sameNumbers(
+      deflectionOf(beamOf({ EI: 2, c0: 0.5, q: -1 })),
+      deflectionOf(beamOf({ EI: () => 2, c0: () => 0.5, q: () => -1 })),
+    ),
+    "a beam with numbers for EI, c0 and q solves as with the constant functions",
+  );
+  const tip = deflectionOf(beamOf({ EI: 2 })).at(-1);
+  assert(Math.abs(tip - -8 / 6) < 1e-9, `a cantilever with EI: 2 bends -PL³/3EI at the tip (got ${tip})`);
+  assert(
+    JSON.stringify(beamOf({ EI: 2, q: -1 }).toConfig().coefficients) === '{"EI":2,"q":-1}',
+    "toConfig keeps the numbers of setModelConfig as numbers",
+  );
+  assert(
+    failureOf(() => beamOf({ EI: 1, c0: 2 }, { 5: { type: "force", force: -1 } }).solve()) === null,
+    "a beam on a foundation c0: 2, with no supports, solves",
+  );
+  for (const [label, coefficients, text] of [
+    ["EI: -2", { EI: -2 }, "Coefficient EI must be positive; got -2."],
+    ["EI: NaN", { EI: NaN }, "needs the coefficient EI, a number or a function"],
+    ['c0: "a"', { EI: 1, c0: "a" }, 'Coefficient c0 must be a finite number or a function; got "a".'],
+  ]) {
+    const failure = failureOf(() => beamOf(coefficients).solve());
+    assert(
+      failure?.code === "INVALID_INPUT" && failure.message.includes(text),
+      `a beam with ${label} throws INVALID_INPUT saying "${text}" (got ${failure?.code}: ${failure?.message})`,
+    );
+  }
+  const pdeOf = (coefficientFunctions) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("generalFormPDE", { coefficientFunctions });
+    model.setGeometry({ line: 1 });
+    model.setMeshConfig({ divisions: 4 });
+    model.addBoundaryCondition("left", { type: "constantValue", value: 0 });
+    model.addBoundaryCondition("right", { type: "constantValue", value: 0 });
+    return Array.from(model.solve().solutionVector);
+  };
+  assert(
+    sameNumbers(pdeOf({ A: 1, B: 0, C: 0, D: 1 }), pdeOf({ A: () => 1, B: () => 0, C: () => 0, D: () => 1 })),
+    "the general-form PDE with numbers solves as with the constant functions",
   );
 
   // Zero heat flux on every boundary: the temperature is not determined, for every solver method, in 1D and 2D
