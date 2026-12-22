@@ -237,6 +237,19 @@ function assert(condition, message) {
       notConverged.message.includes("PCG"),
     `solveLinearSystem throws NOT_CONVERGED naming PCG (got ${notConverged?.message})`,
   );
+  // The message counts the iterations in good English and says what to try next
+  for (const [method, maxIterations, text] of [
+    [
+      "pcg",
+      2,
+      "PCG method did not converge after 2 iterations. PCG needs a symmetric positive definite system",
+    ],
+    ["jacobi", 1, 'Jacobi method did not converge after 1 iteration. Raise maxIterations, or use "pcg"'],
+  ]) {
+    const message =
+      failureOf(() => solveLinearSystem(method, laplacian, b, { maxIterations }))?.message ?? "";
+    assert(message.startsWith(text), `${method}: the message says "${text}" (got ${message})`);
+  }
   const solved = solveLinearSystem("pcg", laplacian, b);
   assert(
     solved.converged === true && solved.iterations > 0 && solved.residual < 1e-8,

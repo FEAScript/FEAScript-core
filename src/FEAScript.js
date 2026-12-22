@@ -1671,7 +1671,9 @@ export class FEAScriptModel {
         if (!newtonRaphsonResult.converged) {
           throw new FEAScriptError(
             "NOT_CONVERGED",
-            `Nonlinear general form PDE did not converge after ${newtonRaphsonResult.iterations} iterations`,
+            `Nonlinear general form PDE did not converge after ${
+              newtonRaphsonResult.iterations
+            } Newton-Raphson iteration${newtonRaphsonResult.iterations === 1 ? "" : "s"}`,
           );
         }
 

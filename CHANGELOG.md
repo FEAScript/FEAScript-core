@@ -131,6 +131,11 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- Clearer messages: a unit in the wrong case gets the units it could be (`"MM"`: did you mean "Mm" or "mm"?), with
+  the position before the list of known units; a unit of `null` says "got null", not "got null null"; an
+  iterative solver that does not converge counts "1 iteration" in the singular and says what to try next (PCG
+  for a symmetric system instead of Jacobi, GMRES or LU when PCG fails); and `.` multiplies in a unit, as in
+  `N.m` or `W/(m.K)`, like `*` and `·`.
 - The workers of a Node.js `solveBatch` start without printing the license notice and "FEAScriptModel instance
   created", so a batch at the log level `"none"` prints nothing. A batch from a script run with
   `node --input-type=module -e` no longer stops its workers, which took that option.

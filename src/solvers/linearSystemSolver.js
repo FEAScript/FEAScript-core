@@ -63,6 +63,24 @@ function validateLinearSystem(jacobianMatrix, residualVector) {
  * @param {array} solutionVector - The solution vector
  * @returns {number} The relative residual (the absolute residual for a zero right-hand side)
  */
+/**
+ * Function to write the message of an iterative solver that did not converge, with what to try next
+ * @param {string} methodName - "Jacobi", "PCG" or "GMRES"
+ * @param {number} iterations - The iterations made
+ * @returns {string} The message
+ */
+function notConvergedMessage(methodName, iterations) {
+  const hint = {
+    Jacobi:
+      'Raise maxIterations, or use "pcg" (for a symmetric system, such as heat conduction) or "gmres", which need far fewer iterations, or a direct solver such as "lusolve".',
+    PCG: 'PCG needs a symmetric positive definite system: for another system use "gmres" or "lusolve"; else raise maxIterations.',
+    GMRES: 'Raise maxIterations, or use a direct solver such as "lusolve".',
+  }[methodName];
+  return `${methodName} method did not converge after ${iterations} iteration${
+    iterations === 1 ? "" : "s"
+  }. ${hint}`;
+}
+
 export function relativeResidual(jacobianMatrix, residualVector, solutionVector) {
   const n = residualVector.length;
   let residualSquared = 0;
@@ -173,10 +191,7 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
   debugLog(`${solverMethod}: system solved in ${(performance.now() - solveStart).toFixed(1)} ms`);
   if (!converged) {
     const methodName = { pcg: "PCG", gmres: "GMRES" }[solverMethod] ?? "Jacobi";
-    throw new FEAScriptError(
-      "NOT_CONVERGED",
-      `${methodName} method did not converge after ${iterations} iterations`,
-    );
+    throw new FEAScriptError("NOT_CONVERGED", notConvergedMessage(methodName, iterations));
   }
   basicLog("System solved successfully");
 
@@ -282,10 +297,7 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
   }
 
   if (!converged) {
-    throw new FEAScriptError(
-      "NOT_CONVERGED",
-      `Jacobi method did not converge after ${iterations} iterations`,
-    );
+    throw new FEAScriptError("NOT_CONVERGED", notConvergedMessage("Jacobi", iterations));
   }
   basicLog(`System solved successfully (${solverMethod})`);
 

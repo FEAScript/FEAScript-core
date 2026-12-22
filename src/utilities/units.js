@@ -126,7 +126,7 @@ export const quantityUnits = Object.freeze({
 });
 
 const superscripts = { "⁰": 0, "¹": 1, "²": 2, "³": 3, "⁴": 4, "⁵": 5, "⁶": 6, "⁷": 7, "⁸": 8, "⁹": 9 };
-const tokenPattern = /\s*([A-Za-z°µμ]+)(\d*)|\s*(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\s*(\d+)|\s*([*·/^()+-])/y;
+const tokenPattern = /\s*([A-Za-z°µμ]+)(\d*)|\s*(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\s*(\d+)|\s*([*·⋅./^()+-])/y;
 
 /**
  * Function to write the exponents of a dimension in SI base units, e.g. "kg*m*s^-3*K^-1", for the messages
@@ -207,9 +207,12 @@ export function parseUnit(text, options = {}) {
  * @private
  */
 function parseUnitText(text, label) {
-  const fail = (message, position) => {
+  const fail = (message, position, more = "") => {
     const where = position === undefined ? "" : ` at position ${position}`;
-    throw new FEAScriptError("INVALID_INPUT", `The ${label} "${text}" is not valid: ${message}${where}.`);
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `The ${label} "${text}" is not valid: ${message}${where}.${more}`,
+    );
   };
   if (typeof text !== "string") fail(`a unit must be text, got ${typeof text}`);
 
@@ -255,10 +258,10 @@ function parseUnitText(text, label) {
     for (;;) {
       const token = peek();
       let sign;
-      if (token?.kind === "*" || token?.kind === "·") sign = 1;
+      // "N.m" and "N⋅m" as often written for N*m; a unit has no decimal numbers, so a "." always multiplies
+      if (["*", "·", "⋅", "."].includes(token?.kind)) sign = 1;
       else if (token?.kind === "/") sign = -1;
-      else if (startsAtom(token))
-        sign = 0; // A space between two units multiplies them
+      else if (startsAtom(token)) sign = 0; // A space between two units multiplies them
       else break;
       if (afterDivision) {
         const operator = sign === 0 ? "a space" : `"${token.value}"`;
@@ -312,13 +315,33 @@ function parseUnitText(text, label) {
   const symbol = (token) => {
     const found = lookUpSymbol(token.value);
     if (!found) {
+      // The same letters in another case, e.g. "mm" for "MM" or "kN" for "KN": every case of a short name
+      const name = token.value;
+      const cases = (letters) =>
+        letters.length === 0
+          ? [""]
+          : cases(letters.slice(1)).flatMap((rest) => [
+              letters[0].toLowerCase() + rest,
+              letters[0].toUpperCase() + rest,
+            ]);
+      // All the units it could be, the fewest letters changed first: "MPa" or "mPa" for "MPA". Only for a name in
+      // one case: "Ns" is more likely N*s than ns
+      const changes = (candidate) => [...candidate].filter((letter, i) => letter !== name[i]).length;
+      const suggestions =
+        name.length <= 5 && (name === name.toUpperCase() || name === name.toLowerCase())
+          ? cases(name)
+              .filter((candidate) => candidate !== name && lookUpSymbol(candidate))
+              .sort((a, b) => changes(a) - changes(b))
+              .map((candidate) => `"${candidate}"`)
+          : [];
       fail(
-        `"${token.value}" is not a known unit. Units: ${Object.keys(unitTable).join(
-          ", ",
-        )}, with SI prefixes (k, M, m, u, ...) on ${Object.keys(unitTable)
-          .filter((name) => unitTable[name][2])
-          .join(", ")}`,
+        `"${name}" is not a known unit`,
         token.position,
+        `${suggestions.length ? ` Did you mean ${suggestions.join(" or ")}?` : ""} Units: ${Object.keys(
+          unitTable,
+        ).join(", ")}, with SI prefixes (k, M, m, u, ...) on ${Object.keys(unitTable)
+          .filter((key) => unitTable[key][2])
+          .join(", ")}.`,
       );
     }
     const alone = Object.hasOwn(temperatureOffsets, token.value) || token.value === "K" ? token.value : null;
@@ -346,7 +369,7 @@ function parseUnitText(text, label) {
   const value = product();
   if (index < tokens.length) fail(`"${peek().value}" is not expected here`, peek().position);
 
-  const offset = value.alone !== null ? (temperatureOffsets[value.alone] ?? 0) : 0;
+  const offset = value.alone !== null ? temperatureOffsets[value.alone] ?? 0 : 0;
   return { factor: value.factor, offset, dimension: value.dimension };
 }
 
@@ -380,8 +403,8 @@ export function readUnits(units) {
     if (typeof unit !== "string") {
       problems.push(
         `The unit of ${quantity} must be text, e.g. "${siUnit}"; got ${
-          unit === null ? "null" : typeof unit
-        } ${String(unit)}.`,
+          unit === null || unit === undefined ? String(unit) : `${typeof unit} ${String(unit)}`
+        }.`,
       );
       continue;
     }
