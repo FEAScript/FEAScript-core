@@ -129,6 +129,9 @@ const supportedSolverMethods = {
 // Every solver method, for the check of the solver options
 const solverMethods = ["lusolve", "jacobi", "frontal", "pcg", "gmres", "jacobi-gpu"];
 
+// The solver method of a new model, and of a model that setConfig sets without a solver
+const defaultSolverMethod = "lusolve";
+
 // The preconditioners of each iterative method that takes one
 const preconditionersOfMethod = { pcg: pcgPreconditioners, gmres: gmresPreconditioners };
 
@@ -364,7 +367,7 @@ export class FEAScriptModel {
     this.meshConfig = null; // The mesh configuration of setMeshConfig
     this.mesh = null; // The mesh object: set by setMesh, or generated from the geometry at the first solve
     this.boundaryConditions = {};
-    this.solverMethod = "lusolve"; // Default solver method
+    this.solverMethod = defaultSolverMethod;
     this.solverOptions = null; // The solver options of setModelConfig
     this.coefficientFunctions = null; // Add storage for coefficient functions
     // The inputs as given, for toConfig: the coefficients of setConfig (numbers, formulas or functions), the
@@ -911,7 +914,7 @@ export class FEAScriptModel {
       meshConfig: null,
       mesh: null,
       boundaryConditions: {},
-      solverMethod: "lusolve",
+      solverMethod: defaultSolverMethod,
       solverOptions: null,
       coefficientFunctions: null,
       nonlinear: undefined,

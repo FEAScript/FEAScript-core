@@ -119,6 +119,30 @@ const beam = (lib, method) => {
   ]);
   return model;
 };
+// The 1D wall as one config object, given to the constructor or to setConfig, with no solver: setConfig sets the
+// default solver again, which in lite must be frontal as for a new model
+const wallConfig = (method) => ({
+  model: "heatConduction",
+  coefficients: { thermalConductivity: 1, heatSource: 0 },
+  geometry: { line: 0.15 },
+  meshConfig: { elementOrder: "linear", divisions: 10 },
+  boundaryConditions: {
+    left: { type: "convection", h: 1, ambientTemperature: 25 },
+    right: { type: "constantTemperature", temperature: 5 },
+  },
+  ...(method && { solver: { method } }),
+});
+// The UMD file runs in its own realm (see below), where setConfig takes only objects of that realm
+let umdRealm = null;
+const configFor = (lib, config) =>
+  umdRealm && lib === umdRealm.FEAScript ? runInNewContext(`(${JSON.stringify(config)})`, umdRealm) : config;
+const heatWallFromConfig = (lib, method) => new lib.FEAScriptModel(configFor(lib, wallConfig(method)));
+const heatWallFromSetConfig = (lib, method) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("heatConduction", { solver: { method: "jacobi" } });
+  model.setConfig(configFor(lib, wallConfig(method)));
+  return model;
+};
 const creepingFlow = (lib, method) => {
   const model = new lib.FEAScriptModel();
   model.setModelConfig("creepingFlow", method ? { solver: { method } } : {});
@@ -137,6 +161,14 @@ const cases = [
   [
     "heat conduction, 1D wall, default solver (frontal)",
     (lib) => heatWall(lib, lib === full ? "frontal" : undefined),
+  ],
+  [
+    "heat conduction, 1D wall from a config, default solver (frontal)",
+    (lib) => heatWallFromConfig(lib, lib === full ? "frontal" : undefined),
+  ],
+  [
+    "heat conduction, 1D wall from setConfig, default solver (frontal)",
+    (lib) => heatWallFromSetConfig(lib, lib === full ? "frontal" : undefined),
   ],
   ["heat conduction, 1D wall, jacobi", (lib) => heatWall(lib, "jacobi")],
   ["heat conduction, plate of quadrilaterals, frontal", (lib) => heatPlate(lib, "frontal", "quadrilaterals")],
@@ -178,6 +210,7 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
   const sandbox = { console, performance, setTimeout, clearTimeout };
   runInNewContext(umdSource, sandbox);
   const umd = sandbox.FEAScript;
+  umdRealm = sandbox;
   // Each bundle keeps its own log level
   const quiet = (level) => [full, lite, umd].forEach((lib) => lib.logSystem(level));
   quiet("none");

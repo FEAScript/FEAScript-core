@@ -78,11 +78,8 @@ const stubs = {
 const liteHint =
   " The lite build of FEAScript has the frontal, jacobi, pcg and gmres solvers only; the full build has them all.";
 const modelPatches = [
-  // The default solver: lusolve is not in lite
-  [
-    'this.solverMethod = "lusolve"; // Default solver method',
-    'this.solverMethod = "frontal"; // Default solver method',
-  ],
+  // The default solver, of a new model and of setConfig: lusolve is not in lite
+  ['const defaultSolverMethod = "lusolve";', 'const defaultSolverMethod = "frontal";'],
   // The solvers each model can use in lite, so a model or solver that lite leaves out fails before the mesh is built
   [
     '  heatConduction: ["lusolve", "jacobi", "frontal", "pcg", "gmres"],',
