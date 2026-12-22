@@ -42,5 +42,21 @@ export function createSolutionLocator(model: PlotModel, nodesCoordinates: {
     nodesXCoordinates: ArrayLike<number>;
     nodesYCoordinates: ArrayLike<number>;
 }, nodalValues: ArrayLike<number>): (x: number, y: number) => number | null;
+/**
+ * Function to interpolate nodal values on a regular grid over a 2D mesh, for the contour plots. The longer side of
+ * the domain gets 200 points, whatever the length unit. The grid points are located in the mesh once and reused for
+ * other fields and solves on that mesh, so the coordinate arrays must not be changed in place between plots
+ * @param {PlotModel} model - The FEAScriptModel, or the model information of a worker
+ * @param {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates: ArrayLike<number> }} coordinates - The node
+ *  coordinates of the result
+ * @param {ArrayLike<number>} values - One value per mesh node
+ * @returns {object} The grid (minX, minY, deltaX, deltaY, visNodesX, visNodesY), the coordinates of its points
+ *  (visNodeXCoordinates, visNodeYCoordinates; y varies fastest) and the values there (visSolution; null outside the
+ *  mesh)
+ */
+export function interpolateGrid(model: PlotModel, coordinates: {
+    nodesXCoordinates: ArrayLike<number>;
+    nodesYCoordinates: ArrayLike<number>;
+}, values: ArrayLike<number>): object;
 import type { PlotModel } from "../types.js";
 import type { PlotResult } from "../types.js";

@@ -24,9 +24,10 @@ export type Coefficient = number | ((...values: number[]) => number);
 export type CoefficientFunctions = Record<string, Coefficient>;
 /**
  * A linear solver method. "pcg" (preconditioned conjugate gradient) needs a symmetric positive definite system;
- * "jacobi-gpu" runs with solveAsync()
+ * "gmres" (restarted generalized minimal residual) also solves non-symmetric systems, such as advection; "jacobi-gpu"
+ * runs with solveAsync()
  */
-export type SolverMethod = "lusolve" | "jacobi" | "frontal" | "pcg" | "jacobi-gpu";
+export type SolverMethod = "lusolve" | "jacobi" | "frontal" | "pcg" | "gmres" | "jacobi-gpu";
 /**
  * The linear solver options, the `solver` option of setModelConfig
  */
@@ -45,16 +46,20 @@ export type SolverOptions = {
      */
     tolerance?: number | undefined;
     /**
-     * - The preconditioner of "pcg" (default "jacobi"); only with that
-     * method
+     * - The preconditioner of "pcg" (default
+     * "jacobi") or "gmres" (default "ilu0"); only with those methods
      */
-    preconditioner?: PcgPreconditioner | undefined;
+    preconditioner?: "jacobi" | "ssor" | "ic0" | "ilu0" | undefined;
 };
 /**
  * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel) or "ic0"
  * (incomplete Cholesky with no fill-in)
  */
 export type PcgPreconditioner = "jacobi" | "ssor" | "ic0";
+/**
+ * A preconditioner of the "gmres" solver: "ilu0" (incomplete LU with no fill-in) or "jacobi" (the diagonal)
+ */
+export type GmresPreconditioner = "ilu0" | "jacobi";
 /**
  * The options of setModelConfig
  */

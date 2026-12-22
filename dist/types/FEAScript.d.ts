@@ -40,10 +40,10 @@ export class FEAScriptModel {
          */
         tolerance?: number | undefined;
         /**
-         * - The preconditioner of "pcg" (default "jacobi"); only with that
-         * method
+         * - The preconditioner of "pcg" (default
+         * "jacobi") or "gmres" (default "ilu0"); only with those methods
          */
-        preconditioner?: import("./types.js").PcgPreconditioner | undefined;
+        preconditioner?: "jacobi" | "ssor" | "ic0" | "ilu0" | undefined;
     } | null;
     coefficientFunctions: import("./types.js").CoefficientFunctions | null;
     coefficientInputs: any;
@@ -211,9 +211,10 @@ export class FEAScriptModel {
     /**
      * Method to set the solver options. Called by setModelConfig with its `solver` option
      * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
-     *  (symmetric positive definite systems), or "jacobi-gpu" (with solveAsync); maxIterations and tolerance of the iterative linear solvers, the tolerance
-     *  on the residual relative to the right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor"
-     *  or "ic0"
+     *  (symmetric positive definite systems), "gmres" (also non-symmetric systems), or "jacobi-gpu" (with solveAsync);
+     *  maxIterations and tolerance of the iterative linear solvers, the tolerance on the residual relative to the
+     *  right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor" or "ic0", or of "gmres": "ilu0"
+     *  (default) or "jacobi"
      * @throws {FEAScriptError} INVALID_INPUT, listing each problem
      */
     setSolverOptions(solver: SolverOptions): void;
