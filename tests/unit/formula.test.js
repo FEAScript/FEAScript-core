@@ -172,6 +172,10 @@ const invalid = [
   ["x +", "it ends too early at position 4"],
   ["1 < 2 < 3", '"<" is not expected here at position 7'],
   ["x.y", '"." is not allowed at position 2'],
+  // Two common slips get a hint after the position
+  ["2x", '"x" is not expected here at position 2. Write a product with "*", as in 2*x'],
+  ["3(x + 1)", '"(" is not expected here at position 2. Write a product with "*", as in 3*(...)'],
+  ["x**2", '"*" is not expected here at position 3. Write a power with "^", as in x^2'],
 ];
 for (const [text, expected] of invalid) {
   let error = null;

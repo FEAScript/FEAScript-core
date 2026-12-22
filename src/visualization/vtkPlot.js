@@ -214,14 +214,24 @@ export async function transformSolverOutputToVTP(model, result, meshData = null,
  * @returns {object} Object with features (Float32Array), featuresShape, labels, and points
  */
 export function transformSolverOutputToMLBuffers(result) {
-  const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
+  // The coordinates are in mesh.nodes; a result built by hand may have only the deprecated nodesCoordinates. A 1D
+  // result has no y coordinates, which count as 0
+  const nodes = result?.mesh?.nodes;
+  const nodesXCoordinates = nodes ? nodes.x : result?.nodesCoordinates?.nodesXCoordinates;
+  const nodesYCoordinates = nodes ? nodes.y : result?.nodesCoordinates?.nodesYCoordinates;
+  if (!nodesXCoordinates || typeof nodesXCoordinates.length !== "number") {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      "The result has no node coordinates: give the result of solve(), with mesh.nodes.",
+    );
+  }
   const scalars = extractScalarSolution(result.solutionVector, nodesXCoordinates.length);
   const features = new Float32Array(nodesXCoordinates.length * 3);
 
   for (let i = 0; i < nodesXCoordinates.length; i++) {
     const base = i * 3;
     features[base] = Number(nodesXCoordinates[i]) || 0;
-    features[base + 1] = Number(nodesYCoordinates[i]) || 0;
+    features[base + 1] = Number(nodesYCoordinates?.[i]) || 0;
     features[base + 2] = scalars[i];
   }
 

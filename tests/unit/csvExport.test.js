@@ -25,6 +25,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { FEAScriptModel } from "../../src/FEAScript.js";
 import { resultToCsv, downloadResultCsv } from "../../src/io/csvExport.js";
+import { transformSolverOutputToMLBuffers } from "../../src/visualization/vtkPlot.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
 import { basicLog, errorLog } from "../../src/utilities/logging.js";
 
@@ -199,6 +200,28 @@ assert(
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+{
+  // The machine learning buffers of a 1D result: y counts as 0. They threw a TypeError, as the result has no y
+  const line = new FEAScriptModel();
+  line.setModelConfig("heatConduction");
+  line.setGeometry({ line: 1 });
+  line.setMeshConfig({ divisions: 4 });
+  line.addBoundaryCondition("left", { type: "constantTemperature", temperature: 0 });
+  line.addBoundaryCondition("right", { type: "constantTemperature", temperature: 1 });
+  line.setSolverMethod("lusolve");
+  const buffers = transformSolverOutputToMLBuffers(line.solve());
+  assert(
+    buffers.featuresShape.join() === "5,3" &&
+      Array.from(buffers.features.slice(0, 6)).join() === "0,0,0,0.25,0,0.25" &&
+      Array.from(buffers.labels).join() === "0,0.25,0.5,0.75,1",
+    "the machine learning buffers of a 1D result give x, 0 and the temperature of each node",
+  );
+  assert(
+    throwsInvalidInput(() => transformSolverOutputToMLBuffers({})),
+    "machine learning buffers of a result without coordinates throw INVALID_INPUT",
+  );
 }
 
 assert(
