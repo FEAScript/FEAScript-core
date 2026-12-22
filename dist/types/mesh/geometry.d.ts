@@ -8,6 +8,18 @@
  */
 
 /**
+ * Function to show a value in a message
+ */
+/**
+ * Function to refuse options that a mesh generator does not take, which would otherwise be ignored without a word
+ * (e.g. maxArea instead of size)
+ * @param {string} functionName - The name of the generator, for the message
+ * @param {unknown} options - The options as given
+ * @param {string[]} known - The options the generator takes
+ * @throws {FEAScriptError} INVALID_INPUT, naming each unknown option and the options of the generator
+ */
+export function checkOptions(functionName: string, options: unknown, known: string[]): void;
+/**
  * Function to read one polygon of the input, in one of its three forms (see above), into its points and one
  * boundary name per edge (the edge i goes from point i to point i + 1, and the last edge closes the polygon)
  * @param {*} value - The polygon as given

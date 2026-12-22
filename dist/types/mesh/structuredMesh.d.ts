@@ -40,7 +40,7 @@ export function generateLineMesh(length: number, { elementOrder, size, divisions
  * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
  * @throws {FEAScriptError} "INVALID_INPUT" for a shape that is not a quadrilateral or a setting out of range
  */
-export function generateQuadrilateralMesh(geometry: Geometry, { elementOrder, size, divisions }?: {
+export function generateQuadrilateralMesh(geometry: Geometry, options?: {
     elementOrder?: "linear" | "quadratic" | undefined;
     size?: number | undefined;
     divisions?: [number, number] | undefined;

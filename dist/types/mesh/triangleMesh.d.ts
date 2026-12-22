@@ -31,7 +31,7 @@
  *  domain or a setting out of range; "MESH_TOO_FINE" when the size gives clearly more than maxNodes nodes, or
  *  when the refinement passes maxNodes
  */
-export function generateTriangleMesh(geometry: Geometry, { size, minAngle, elementOrder, maxNodes }?: {
+export function generateTriangleMesh(geometry: Geometry, options?: {
     size?: number | ((x: number, y: number) => number) | undefined;
     minAngle?: number | undefined;
     elementOrder?: "linear" | "quadratic" | undefined;
