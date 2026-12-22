@@ -195,7 +195,7 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
 - `await model.solveBatch(runs, { threads })` solves many variants of the model at once, such as a sweep over a
   coefficient: each run is a change in the config-object form of `setConfig`, for example
   `{ boundaryConditions: { top: { type: "convection", h: 25, ambientTemperature: 20 } } }`, and the results come
-  back in the order of the runs, each as `solve()` returns it. `threads` is `"auto"` (the default) or a number of
+  back in the order of the runs, each as `solve()` returns it, or as its error if it fails. `threads` is `"auto"` (the default) or a number of
   workers; lite runs the batch in the calling thread
 - "top" is the name of a boundary of the geometry: "left" and "right" for a line, "bottom", "right", "top" and "left" for a rectangle, the names you give the edges of a polygon, or the names of the physical groups of a Gmsh mesh
 

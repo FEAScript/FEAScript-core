@@ -1684,10 +1684,12 @@ export class FEAScriptModel {
    *  `{ coefficients: { k: 50 } }` or `{ boundaryConditions: { top: { type: "convection", h: 10,
    *  ambientTemperature: 20 } } }`
    * @param {SolveBatchOptions} [options] - threads ("auto" or a number), signal and onResult
-   * @returns {Promise<SolveResult[]>} The results, in the order of the runs
+   * @returns {Promise<Array<SolveResult | Error>>} The results, in the order of the runs. A run that fails while
+   *  solving (e.g. NOT_CONVERGED) does not stop the others: its error, with "Run i: " before its message and its
+   *  code kept, is in its place among the results, so check each with `result instanceof Error`
    * @throws {FEAScriptError} INVALID_INPUT before any solve, naming each run that is not valid (and, with more
-   *  than one thread, each coefficient given as a function, which a worker cannot receive); the error of the first
-   *  run that fails, with "Run i: " before its message
+   *  than one thread, each coefficient given as a function, which a worker cannot receive); INTERNAL_ERROR when a
+   *  worker itself fails; the reason of the signal when it aborts
    */
   async solveBatch(runs, options = {}) {
     const problems = [];
@@ -1766,7 +1768,7 @@ export class FEAScriptModel {
         try {
           results[index] = model.solve();
         } catch (error) {
-          throw runError(error, index);
+          results[index] = runError(error, index);
         }
         onResult?.(index, results[index]);
       }

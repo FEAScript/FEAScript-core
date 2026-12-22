@@ -352,8 +352,8 @@
  * @property {"auto" | number} [threads] - The number of workers: "auto" (default) for one per logical processor,
  *  at most one per run; 1 solves the runs one after another in the calling thread, as the lite build always does
  * @property {AbortSignal} [signal] - Stops the batch and its workers; the promise then rejects with its reason
- * @property {(index: number, result: SolveResult) => void} [onResult] - Called as each run finishes, with the index
- *  of the run and its result
+ * @property {(index: number, result: SolveResult | Error) => void} [onResult] - Called as each run finishes, with
+ *  the index of the run and its result, or its error when it fails
  */
 
 // ─── Results ──────────────────────────────────────────────────────

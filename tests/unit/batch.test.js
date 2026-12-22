@@ -25,8 +25,10 @@
  *
  * Errors:
  *  - A run that is not valid throws INVALID_INPUT naming the run, before any solve
- *  - A run that fails (NOT_CONVERGED) rejects with "Run i: " before its message and keeps the error code, with
- *    1 and 2 threads
+ *  - A run that fails (NOT_CONVERGED) gives its error in its place, with "Run i: " before its message and its code
+ *    kept, and the other runs give their results, with 1 and 2 threads; onResult gets the error too
+ *  - A Node.js worker that cannot load the library rejects its run with INTERNAL_ERROR at once, even when it
+ *    failed before the run was sent, instead of never answering
  *  - A coefficient given as a function: refused with 2 threads, solved with 1 thread and with "auto"
  *  - A signal that aborts stops the batch, before the start and during it; bad options throw INVALID_INPUT
  *
@@ -43,6 +45,7 @@ import { fileURLToPath } from "node:url";
 import { FEAScriptModel } from "../../src/FEAScript.js";
 import { mergeRunConfig } from "../../src/utilities/batchConfig.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
+import { startNodeWorker } from "../../src/workers/batchPool.js";
 import { basicLog, errorLog, logSystem } from "../../src/utilities/logging.js";
 
 basicLog("");
@@ -283,15 +286,50 @@ logSystem("none");
 
   // Jacobi with one iteration does not converge
   const failing = [convection(1), { solver: { method: "jacobi", maxIterations: 1 } }, convection(5)];
+  const expected = [solveOne(1), solveOne(5)];
   for (const threads of bundleBuilt ? [1, 2] : [1]) {
-    const failure = await failureOf(() => model.solveBatch(failing, { threads }));
+    const reported = [];
+    const results = await model.solveBatch(failing, {
+      threads,
+      onResult: (index, result) => reported.push([index, result]),
+    });
+    const failure = results[1];
     assert(
       failure instanceof FEAScriptError &&
         failure.code === "NOT_CONVERGED" &&
         failure.message.startsWith("Run 1: "),
-      `${threads} thread(s): a failing run rejects with its code and its index (got ${failure?.message})`,
+      `${threads} thread(s): a failing run gives its error in its place, with its code and index (got ${failure?.message})`,
+    );
+    assert(
+      results.length === 3 &&
+        sameBits(results[0].solutionVector, expected[0].solutionVector) &&
+        sameBits(results[2].solutionVector, expected[1].solutionVector),
+      `${threads} thread(s): the other runs give their results`,
+    );
+    assert(
+      reported.length === 3 && reported.some(([index, result]) => index === 1 && result === failure),
+      `${threads} thread(s): onResult gets the error of the failing run`,
     );
   }
+
+  // A worker whose library does not load. Its run is sent after it has failed, and must still settle
+  const missing = new URL("./no-such-bundle.mjs", import.meta.url).href;
+  const deadWorker = await startNodeWorker(missing);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const deadFailure = await Promise.race([
+    deadWorker.run({}).then(
+      () => null,
+      (error) => error,
+    ),
+    new Promise((resolve) => setTimeout(() => resolve("timeout"), 5000)),
+  ]);
+  deadWorker.stop();
+  assert(
+    deadFailure instanceof FEAScriptError && deadFailure.code === "INTERNAL_ERROR",
+    `A worker that cannot load the library rejects its run with INTERNAL_ERROR (got ${
+      deadFailure?.message ?? deadFailure
+    })`,
+  );
 
   const withFunction = new FEAScriptModel({
     ...baseConfig,

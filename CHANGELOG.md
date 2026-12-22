@@ -15,10 +15,11 @@ All notable changes to FEAScript-core are documented in this file. The format is
   The results come back in the order of the runs, each the same as `solve()` returns, bit for bit. `threads` is a
   number of workers or `"auto"` (the default), which solves the first run in the calling thread and starts workers
   only when the rest of the batch would take longer than starting them; `signal` stops the batch and `onResult`
-  reports each result as it arrives. Every run is checked before any worker starts, and an error names its run
-  ("Run 2: ..."). Coefficients given as functions cannot reach a worker: with more than one thread they throw
-  `INVALID_INPUT` and ask for a formula, and `"auto"` runs them in the calling thread. Workers are web workers in
-  the browser and worker threads in Node.js. In the lite build the batch runs in the calling thread, and the lite
+  reports each result as it arrives. Every run is checked before any worker starts (`INVALID_INPUT` names each run
+  that is not valid). A run that fails while solving does not stop the others: its error, with "Run 2: ..." before
+  its message and its code kept, is in its place among the results. Coefficients given as functions cannot reach a
+  worker: with more than one thread they throw `INVALID_INPUT` and ask for a formula, and `"auto"` runs them in the
+  calling thread. Workers are web workers in the browser and worker threads in Node.js. In the lite build the batch runs in the calling thread, and the lite
   size limit is raised from 192 KB to 200 KB for it
 - The unit parser in the public API ([#237](https://github.com/FEAScript/FEAScript-core/issues/237)): `parseUnit(text)`
   reads a unit as `setUnits` does and returns its `factor` and `offset` to SI (SI value = `factor * value +

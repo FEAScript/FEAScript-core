@@ -187,6 +187,21 @@
             return result.solutionVector.every((value, j) => Object.is(value, reference[j]));
           });
           report("Batch on two workers matches main-thread solves", same, `${results.length} runs`);
+
+          // A run that does not converge gives its error in its place, and the other runs still give results
+          const mixed = await new FEAScriptModel(config).solveBatch(
+            [runs[0], { solver: { method: "jacobi", maxIterations: 1 } }, runs[2]],
+            { threads: 2 },
+          );
+          report(
+            "Batch on two workers keeps a failing run's error in its place",
+            mixed[1] instanceof Error &&
+              mixed[1].code === "NOT_CONVERGED" &&
+              mixed[1].message.startsWith("Run 1: ") &&
+              !(mixed[0] instanceof Error) &&
+              !(mixed[2] instanceof Error),
+            mixed[1]?.message,
+          );
         } catch (error) {
           report("Batch on two workers", false, error.message);
         }

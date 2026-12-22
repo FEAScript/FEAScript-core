@@ -285,12 +285,13 @@ const batchRuns: BatchRun[] = [10, 20].map((h) => ({
   boundaryConditions: { top: { type: "convection", h, ambientTemperature: 20 } },
 }));
 async function sweep(): Promise<number[]> {
-  const results: SolveResult[] = await configModel.solveBatch(batchRuns, {
+  const results: (SolveResult | Error)[] = await configModel.solveBatch(batchRuns, {
     threads: "auto",
     signal: new AbortController().signal,
-    onResult: (index: number, result: SolveResult) => console.log(index, result.info.solveTime),
+    onResult: (index: number, result: SolveResult | Error) =>
+      console.log(index, result instanceof Error ? result.message : result.info.solveTime),
   });
-  return results.map((result) => result.solutionVector[0]);
+  return results.map((result) => (result instanceof Error ? NaN : result.solutionVector[0]));
 }
 void sweep();
 // @ts-expect-error: threads is "auto" or a number
