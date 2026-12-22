@@ -82,7 +82,7 @@ basicLog("");
 basicLog("================================");
 basicLog("Starting regression test for 1D nonlinear reaction-diffusion...");
 
-for (const solverMethod of ["lusolve", "frontal"]) {
+for (const solverMethod of ["lusolve", "frontal", "gmres"]) {
   for (const { elementOrder, expected } of cases) {
     const label = `${elementOrder} elements, ${solverMethod}`;
     const { solutionVector, nodesCoordinates } = runSimulation(elementOrder, solverMethod);

@@ -34,8 +34,8 @@
  *  - A plot type that the function cannot draw for the mesh dimension
  *  - A plot container that does not exist
  *
- * Solution vector format, every model and every applicable solver method (lusolve, jacobi, frontal, pcg, and pcg
- * with the "ssor" and "ic0" preconditioners):
+ * Solution vector format, every model and every applicable solver method (lusolve, jacobi, frontal, pcg, pcg
+ * with the "ssor" and "ic0" preconditioners, gmres, and gmres with the "jacobi" preconditioner):
  *  - The solution vector is a Float64Array with one entry per degree of freedom
  *  - Every solver method gives the same values as lusolve
  *  - The interpolated contour plot is the same whichever solver method produced the solution
@@ -50,8 +50,9 @@
  *
  * Run report (result.info), every model and every applicable solver method:
  *  - The method, converged and a non-negative solveTime are reported
- *  - Iterations: counted for "jacobi" and "pcg", null for the direct solvers
- *  - Residual: ‖R − J u‖₂ / ‖R‖₂ below the solve tolerance for "lusolve", "jacobi" and "pcg", null for "frontal" and
+ *  - Iterations: counted for "jacobi", "pcg" and "gmres", null for the direct solvers
+ *  - Residual: ‖R − J u‖₂ / ‖R‖₂ below the solve tolerance for "lusolve", "jacobi", "pcg" and "gmres", null for
+ *    "frontal" and
  *    for the nonlinear models
  *  - Newton-Raphson iterations and increment for the nonlinear models, null for the linear ones
  *
@@ -562,9 +563,16 @@ function assert(condition, message) {
       'solver: { method: "pcg", preconditioner: "ic0" } solves as lusolve',
     );
     const preconditionerProblems = [
-      [{ method: "jacobi", preconditioner: "ic0" }, 'applies only to the "pcg" method; got method "jacobi"'],
-      [{ preconditioner: "ssor" }, 'applies only to the "pcg" method; got method "lusolve"'],
-      [{ method: "pcg", preconditioner: "ilu0" }, 'Unknown preconditioner "ilu0"'],
+      [
+        { method: "jacobi", preconditioner: "ic0" },
+        'applies only to the "pcg" and "gmres" methods; got method "jacobi"',
+      ],
+      [{ preconditioner: "ssor" }, 'applies only to the "pcg" and "gmres" methods; got method "lusolve"'],
+      [{ method: "pcg", preconditioner: "ilu0" }, 'Unknown preconditioner "ilu0". Preconditioners of "pcg"'],
+      [
+        { method: "gmres", preconditioner: "ic0" },
+        'Unknown preconditioner "ic0". Preconditioners of "gmres"',
+      ],
     ];
     for (const [solver, message] of preconditionerProblems) {
       const failure = attempt(() => new FEAScriptModel().setModelConfig("heatConduction", { solver }));
@@ -806,7 +814,7 @@ function assert(condition, message) {
         left: { type: "constantTemperature", temperature: 0 },
         right: { type: "constantTemperature", temperature: 1 },
       },
-      solverMethods: ["lusolve", "jacobi", "frontal", "pcg"],
+      solverMethods: ["lusolve", "jacobi", "frontal", "pcg", "gmres"],
       degreesOfFreedom: 5,
     },
     {
@@ -819,7 +827,7 @@ function assert(condition, message) {
         top: { type: "convection", h: 1, ambientTemperature: 20 },
         right: { type: "constantTemperature", temperature: 200 },
       },
-      solverMethods: ["lusolve", "jacobi", "frontal", "pcg", "pcg/ssor", "pcg/ic0"],
+      solverMethods: ["lusolve", "jacobi", "frontal", "pcg", "pcg/ssor", "pcg/ic0", "gmres", "gmres/jacobi"],
       degreesOfFreedom: 15,
       plot: true,
     },
@@ -833,7 +841,7 @@ function assert(condition, message) {
         top: { type: "zeroGradient" },
         right: { type: "constantValue", value: 0 },
       },
-      solverMethods: ["lusolve", "frontal"],
+      solverMethods: ["lusolve", "frontal", "gmres"],
       degreesOfFreedom: 15,
       plot: true,
     },
@@ -848,7 +856,7 @@ function assert(condition, message) {
         left: { type: "constantValue", value: 0 },
         right: { type: "constantValue", value: 0 },
       },
-      solverMethods: ["lusolve", "jacobi", "pcg"],
+      solverMethods: ["lusolve", "jacobi", "pcg", "gmres"],
       degreesOfFreedom: 5,
     },
     {
@@ -868,7 +876,7 @@ function assert(condition, message) {
       ],
       meshConfig: mesh1D,
       boundaryConditions: { left: { type: "constantValue", value: 1 }, right: { type: "zeroGradient" } },
-      solverMethods: ["lusolve", "frontal", "pcg", "pcg/ssor", "pcg/ic0"],
+      solverMethods: ["lusolve", "frontal", "pcg", "pcg/ssor", "pcg/ic0", "gmres"],
       degreesOfFreedom: 5,
     },
     {
@@ -893,7 +901,7 @@ function assert(condition, message) {
       modelConfig: ["eulerBernoulliBeam", { coefficientFunctions: { EI: () => 1, q: () => -1 } }],
       meshConfig: { ...mesh1D, meshConfig: { elementOrder: "linear", divisions: 2 } },
       boundaryConditions: { 1: [{ type: "fixed" }], 3: [{ type: "force", force: -1 }] },
-      solverMethods: ["lusolve", "pcg", "pcg/ssor", "pcg/ic0"],
+      solverMethods: ["lusolve", "pcg", "pcg/ssor", "pcg/ic0", "gmres", "gmres/jacobi"],
       // Deflection and rotation at 3 nodes
       degreesOfFreedom: 6,
     },
@@ -1009,7 +1017,7 @@ function assert(condition, message) {
         typeof info.solveTime === "number" && info.solveTime >= 0,
         `${label}: run report has the solve time (${info.solveTime} ms)`,
       );
-      const iterative = solverMethod === "jacobi" || solverMethod.startsWith("pcg");
+      const iterative = solverMethod === "jacobi" || /^(pcg|gmres)/.test(solverMethod);
       assert(
         iterative ? info.iterations > 0 : info.iterations === null,
         `${label}: run report iterations ${iterative ? "counted" : "null"} (got ${info.iterations})`,
@@ -1392,6 +1400,7 @@ function assert(condition, message) {
     ["Creeping flow with frontal", flowModel("frontal")],
     ["Creeping flow with jacobi", flowModel("jacobi")],
     ["Creeping flow with pcg", flowModel("pcg")],
+    ["Creeping flow with gmres", flowModel("gmres")],
     ["Beam with jacobi-gpu in solve()", beamModel("jacobi-gpu")],
   ];
   for (const [name, model] of unsupported) {
@@ -1419,6 +1428,21 @@ function assert(condition, message) {
       nonSymmetric.message.includes("symmetric") &&
       nonSymmetric.message.includes('"lusolve"'),
     `PCG on an advection-diffusion general form PDE (non-symmetric) throws UNSUPPORTED_SOLVER (got ${nonSymmetric?.message})`,
+  );
+
+  // GMRES solves the same non-symmetric system, to the LU solution
+  const advectionSolution = (method) => {
+    advectionModel.setModelConfig("generalFormPDE", {
+      solver: { method, tolerance: 1e-12 },
+      coefficientFunctions: { A: () => 1, B: () => 5, C: () => 0, D: () => 1 },
+    });
+    return advectionModel.solve().solutionVector;
+  };
+  const luAdvection = advectionSolution("lusolve");
+  const gmresAdvection = advectionSolution("gmres");
+  assert(
+    gmresAdvection.every((value, i) => Math.abs(value - luAdvection[i]) < 1e-9),
+    "GMRES on the advection-diffusion general form PDE gives the LU solution",
   );
 
   const diverged = failureOf(() => beamModel("jacobi").solve());

@@ -11,7 +11,7 @@
  * Regression test for AdvectionDiffusion1D
  *
  * Replicates the physical setup from advectionDiffusion1D.js for linear and quadratic elements
- * and every applicable solver method (lusolve, jacobi, frontal), and asserts the solution at x=0.5 and x=1
+ * and every applicable solver method (lusolve, jacobi, frontal, gmres), and asserts the solution at x=0.5 and x=1
  * against known good values
  *
  * Run: node tests/regression/advectionDiffusion1D/regression.test.js (or npm test)
@@ -26,7 +26,7 @@ const TOLERANCE = 1e-4;
 const cases = [
   {
     elementOrder: "linear",
-    solverMethods: ["lusolve", "jacobi", "frontal"],
+    solverMethods: ["lusolve", "jacobi", "frontal", "gmres"],
     expected: [
       { x: 0.5, u: 0.89376 },
       { x: 1, u: 0.87556 },
@@ -34,7 +34,7 @@ const cases = [
   },
   {
     elementOrder: "quadratic",
-    solverMethods: ["lusolve", "frontal"],
+    solverMethods: ["lusolve", "frontal", "gmres"],
     expected: [
       { x: 0.5, u: 0.89447 },
       { x: 1, u: 0.87563 },

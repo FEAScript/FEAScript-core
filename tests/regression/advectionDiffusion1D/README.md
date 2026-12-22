@@ -22,14 +22,15 @@ for linear and quadratic elements and every applicable solver method, and assert
 | Boundary 0 (x = 0) | `constantValue`, u = 1      |
 | Boundary 1 (x = 1) | `zeroGradient`              |
 
-| Element order | Solver methods                 |
-| ------------- | ------------------------------ |
-| Linear        | `lusolve`, `jacobi`, `frontal` |
-| Quadratic     | `lusolve`, `frontal`           |
+| Element order | Solver methods                          |
+| ------------- | --------------------------------------- |
+| Linear        | `lusolve`, `jacobi`, `frontal`, `gmres` |
+| Quadratic     | `lusolve`, `frontal`, `gmres`           |
 
 The Jacobi method requires a
 diagonally dominant matrix, which quadratic elements do not give, so it is used with linear
-elements only (with `maxIterations: 200000`, `tolerance: 1e-8`).
+elements only (with `maxIterations: 200000`, `tolerance: 1e-8`). The advection term makes the
+matrix non-symmetric, so it takes GMRES but not PCG.
 
 ## Expected values
 

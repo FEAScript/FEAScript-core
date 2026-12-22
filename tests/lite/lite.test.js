@@ -144,7 +144,9 @@ const cases = [
   ["heat conduction, plate of triangles, pcg", (lib) => heatPlate(lib, "pcg", "triangles")],
   ["general-form PDE, advection-diffusion, frontal", (lib) => advectionDiffusion(lib, "frontal")],
   ["general-form PDE, advection-diffusion, jacobi", (lib) => advectionDiffusion(lib, "jacobi")],
+  ["general-form PDE, advection-diffusion, gmres", (lib) => advectionDiffusion(lib, "gmres")],
   ["front propagation, solidification front, frontal", (lib) => solidificationFront(lib, "frontal")],
+  ["front propagation, solidification front, gmres", (lib) => solidificationFront(lib, "gmres")],
 ];
 
 /**

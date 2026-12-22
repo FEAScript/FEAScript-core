@@ -186,3 +186,111 @@ export function createPreconditioner(kind, csr, n) {
     )}.`,
   );
 }
+
+// The preconditioners of the "gmres" solver. They need not be symmetric, but they need a non-zero diagonal
+export const gmresPreconditioners = ["ilu0", "jacobi"];
+
+/**
+ * Function to compute the incomplete LU factorization of a matrix with no fill-in, ILU(0): L (unit lower) and U
+ * have the sparsity pattern of the matrix, and L U matches the matrix on that pattern
+ * @param {object} csr - The matrix in CSR format with sorted column indices
+ * @param {Int32Array} diagonal - The position of each diagonal entry
+ * @param {number} n - The number of rows
+ * @returns {Float64Array} The values of L (below the diagonal, without its unit diagonal) and U (from the
+ *  diagonal on) in the pattern of csr
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER at a zero pivot
+ */
+function incompleteLU({ rowPointers, columnIndices, values }, diagonal, n) {
+  const factor = Float64Array.from(values);
+  const positionInRow = new Int32Array(n).fill(-1); // Position of each column in the current row, or −1
+
+  for (let i = 0; i < n; i++) {
+    for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) positionInRow[columnIndices[k]] = k;
+
+    // Row i −= L[i][j] × row j of U, for the columns j < i of the pattern, in order, dropping fill-in
+    for (let k = rowPointers[i]; k < diagonal[i]; k++) {
+      const j = columnIndices[k];
+      factor[k] /= factor[diagonal[j]];
+      const multiplier = factor[k];
+      for (let m = diagonal[j] + 1; m < rowPointers[j + 1]; m++) {
+        const position = positionInRow[columnIndices[m]];
+        if (position >= 0) factor[position] -= multiplier * factor[m];
+      }
+    }
+
+    const pivot = factor[diagonal[i]];
+    if (!(pivot !== 0 && Number.isFinite(pivot))) {
+      throw new FEAScriptError(
+        "UNSUPPORTED_SOLVER",
+        `The incomplete LU factorization ("ilu0") found a zero pivot at row ${i}. Use "lusolve" for this system.`,
+      );
+    }
+
+    for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) positionInRow[columnIndices[k]] = -1;
+  }
+  return factor;
+}
+
+/**
+ * Function to create the incomplete LU preconditioner with no fill-in, ILU(0), M = L U
+ * @param {object} csr - The matrix in CSR format with sorted column indices
+ * @param {Int32Array} diagonal - The position of each diagonal entry
+ * @param {number} n - The number of rows
+ * @returns {function} apply(r, z), which sets z = M⁻¹ r
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER at a zero pivot
+ */
+function createIncompleteLU(csr, diagonal, n) {
+  const { rowPointers, columnIndices } = csr;
+  const factor = incompleteLU(csr, diagonal, n);
+  return (r, z) => {
+    // L y = r (unit diagonal), with y stored in z
+    for (let i = 0; i < n; i++) {
+      let sum = r[i];
+      for (let k = rowPointers[i]; k < diagonal[i]; k++) sum -= factor[k] * z[columnIndices[k]];
+      z[i] = sum;
+    }
+    // U z = y, from the last row
+    for (let i = n - 1; i >= 0; i--) {
+      let sum = z[i];
+      for (let k = diagonal[i] + 1; k < rowPointers[i + 1]; k++) sum -= factor[k] * z[columnIndices[k]];
+      z[i] = sum / factor[diagonal[i]];
+    }
+  };
+}
+
+/**
+ * Function to create a preconditioner of the "gmres" solver
+ * @param {string} kind - "ilu0" or "jacobi"
+ * @param {object} csr - The matrix in CSR format with sorted column indices
+ * @param {number} n - The number of rows
+ * @returns {function} apply(r, z), which sets z = M⁻¹ r (r and z must be different arrays)
+ * @throws {FEAScriptError} INVALID_INPUT for an unknown preconditioner, UNSUPPORTED_SOLVER at a zero diagonal
+ *  entry or pivot
+ */
+export function createGmresPreconditioner(kind, csr, n) {
+  if (!gmresPreconditioners.includes(kind)) {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `Unknown preconditioner ${JSON.stringify(
+        kind,
+      )}. Preconditioners of "gmres": ${gmresPreconditioners.join(", ")}.`,
+    );
+  }
+  // A zero or missing diagonal entry, as in the pressure rows of a saddle-point system, stops both
+  const { rowPointers, columnIndices, values } = csr;
+  for (let i = 0; i < n; i++) {
+    let diagonalEntry = 0;
+    for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
+      if (columnIndices[k] === i) diagonalEntry = values[k];
+    }
+    if (!(diagonalEntry !== 0 && Number.isFinite(diagonalEntry))) {
+      throw new FEAScriptError(
+        "UNSUPPORTED_SOLVER",
+        `The "${kind}" preconditioner needs a non-zero diagonal, but diagonal entry ${i} is ${diagonalEntry}. ` +
+          `Use "lusolve" for this system.`,
+      );
+    }
+  }
+  const diagonal = diagonalPositions(csr, n);
+  return kind === "ilu0" ? createIncompleteLU(csr, diagonal, n) : createJacobi(csr, diagonal, n);
+}
