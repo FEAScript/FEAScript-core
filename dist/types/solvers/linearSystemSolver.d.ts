@@ -7,16 +7,7 @@
  * ════════════════════════════════════════════════════════════════
  */
 
-/**
- * Function to compute the residual of a solution relative to the right-hand side, ‖R − J u‖₂ / ‖R‖₂, in 64-bit
- * floats. It is the same measure for every solver method, so the run reports of the direct and the iterative
- * solvers can be compared
- * @param {SparseMatrix|array} jacobianMatrix - The coefficient matrix (SparseMatrix or dense array of arrays)
- * @param {array} residualVector - The right-hand side vector
- * @param {array} solutionVector - The solution vector
- * @returns {number} The relative residual (the absolute residual for a zero right-hand side)
- */
-export function relativeResidual(jacobianMatrix: SparseMatrix | array, residualVector: array, solutionVector: array): number;
+export function relativeResidual(jacobianMatrix: any, residualVector: any, solutionVector: any): number;
 /**
  * Function to solve a system of linear equations using different solver methods
  * @param {string} solverMethod - The solver method to use ("lusolve", "jacobi", "pcg" or "gmres")
