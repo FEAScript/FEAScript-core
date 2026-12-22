@@ -8,7 +8,7 @@
  */
 
 // Internal imports
-import { readGeometry, shown } from "./geometry.js";
+import { checkOptions, readGeometry, shown } from "./geometry.js";
 import { addCommonStructure } from "./meshFormat.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { basicLog, debugLog } from "../utilities/logging.js";
@@ -193,7 +193,9 @@ function mapGrid([P0, P1, P2, P3], numElementsX, numElementsY, quadratic) {
  * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
  * @throws {FEAScriptError} "INVALID_INPUT" for a shape that is not a quadrilateral or a setting out of range
  */
-export function generateQuadrilateralMesh(geometry, { elementOrder = "linear", size, divisions } = {}) {
+export function generateQuadrilateralMesh(geometry, options) {
+  checkOptions("generateQuadrilateralMesh", options, ["size", "divisions", "elementOrder"]);
+  const { elementOrder = "linear", size, divisions } = options ?? {};
   const normalized = geometry?.kind ? geometry : readGeometry(geometry);
   if (normalized.kind === "blocks") return generateBlockMesh(normalized, { elementOrder, size, divisions });
   const problems = [];

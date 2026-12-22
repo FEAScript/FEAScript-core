@@ -43,6 +43,33 @@ export const isPoint = (point) =>
 /**
  * Function to show a value in a message
  */
+/**
+ * Function to refuse options that a mesh generator does not take, which would otherwise be ignored without a word
+ * (e.g. maxArea instead of size)
+ * @param {string} functionName - The name of the generator, for the message
+ * @param {unknown} options - The options as given
+ * @param {string[]} known - The options the generator takes
+ * @throws {FEAScriptError} INVALID_INPUT, naming each unknown option and the options of the generator
+ */
+export function checkOptions(functionName, options, known) {
+  if (options === undefined) return;
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `The options of ${functionName} must be an object, e.g. { ${known[0]}: ... }; got ${shown(options)}.`,
+    );
+  }
+  const unknown = Object.keys(options).filter((key) => !known.includes(key));
+  if (unknown.length === 0) return;
+  const hint = unknown.includes("maxArea") && known.includes("size") ? " Give the element side as size." : "";
+  throw new FEAScriptError(
+    "INVALID_INPUT",
+    `Unknown option${unknown.length > 1 ? "s" : ""} ${unknown.join(
+      ", ",
+    )}. Options of ${functionName}: ${known.join(", ")}.${hint}`,
+  );
+}
+
 export const shown = (value) => {
   if (typeof value === "function") return "a function";
   if (value === undefined) return "undefined";

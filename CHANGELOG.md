@@ -131,6 +131,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `generateTriangleMesh` and `generateQuadrilateralMesh` refuse an option they do not take, and options that are not
+  an object, with `INVALID_INPUT`, e.g. "Unknown option maxArea. Options of generateTriangleMesh: size, minAngle,
+  elementOrder, maxNodes. Give the element side as size.". Such an option was ignored without a word, so `maxArea`
+  gave the default mesh; `null` gave a raw `TypeError`.
 - The license notice ("FEAScript is provided “as is” …") is shown once, with the first model of a page, process
   or worker, not with every new model; a batch of runs printed it once per run.
 - `resultToCsv` and `downloadResultCsv` read the node coordinates from `mesh.nodes`, not from the deprecated

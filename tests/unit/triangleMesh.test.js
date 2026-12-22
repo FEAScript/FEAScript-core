@@ -689,6 +689,34 @@ expectError(
 expectError("a size of Infinity", "INVALID_INPUT", () =>
   generateTriangleMesh({ shape: square }, { size: Infinity }),
 );
+// An option the function does not take was ignored without a word: maxArea gave the default mesh
+expectError(
+  "an unknown option",
+  "INVALID_INPUT",
+  () => generateTriangleMesh({ shape: square }, { maxArea: 0.01 }),
+  "Unknown option maxArea. Options of generateTriangleMesh: size, minAngle, elementOrder, maxNodes. Give the element side as size.",
+);
+expectError(
+  "two unknown options",
+  "INVALID_INPUT",
+  () => generateTriangleMesh({ shape: square }, { size: 0.3, minAngel: 30, order: "quadratic" }),
+  "Unknown options minAngel, order.",
+);
+for (const options of [0.2, null, [0.2]]) {
+  expectError(
+    `options of ${JSON.stringify(options)}`,
+    "INVALID_INPUT",
+    () => generateTriangleMesh({ shape: square }, options),
+    "The options of generateTriangleMesh must be an object",
+  );
+}
+assert(
+  generateTriangleMesh(
+    { shape: square },
+    { size: 0.3, minAngle: 25, elementOrder: "quadratic", maxNodes: 1000 },
+  ).nodes.x.length > 0 && generateTriangleMesh({ shape: square }).nodes.x.length > 0,
+  "every known option, and no options at all, are still accepted",
+);
 expectError(
   "maxNodes passed by the estimate",
   "MESH_TOO_FINE",

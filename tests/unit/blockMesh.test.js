@@ -169,7 +169,9 @@ function compareRectangleSolutions(reference, candidate, label) {
   const actualBoundaries = candidate.mesh.boundaryElements;
   assert(
     Object.keys(actualBoundaries).length === Object.keys(expectedBoundaries).length &&
-      Object.entries(expectedBoundaries).every(([name, sides]) => actualBoundaries[name]?.length === sides.length),
+      Object.entries(expectedBoundaries).every(
+        ([name, sides]) => actualBoundaries[name]?.length === sides.length,
+      ),
     `${label}: each named boundary has the same number of sides`,
   );
   const key = (value) => Math.round(value * 1e9);
@@ -184,7 +186,10 @@ function compareRectangleSolutions(reference, candidate, label) {
   const expected = sortedNodes(reference);
   const actual = sortedNodes(candidate);
   if (expected.length !== actual.length) {
-    assert(false, `${label}: both meshes have the same number of nodes (${expected.length} and ${actual.length})`);
+    assert(
+      false,
+      `${label}: both meshes have the same number of nodes (${expected.length} and ${actual.length})`,
+    );
     return;
   }
   const maxCoordinateError = expected.reduce(
@@ -261,6 +266,28 @@ checkConforming(
   quiet(() => generateQuadrilateralMesh(step, { size: 0.25 })),
   "L-shape",
 );
+
+// An option that the function does not take is refused, for blocks and for a single rectangle
+for (const [label, geometry] of [
+  ["blocks", step],
+  ["a rectangle", { rectangle: [1, 1] }],
+]) {
+  for (const [options, text] of [
+    [
+      { devisions: [2, 2] },
+      "Unknown option devisions. Options of generateQuadrilateralMesh: size, divisions, elementOrder.",
+    ],
+    [{ size: 0.25, minAngle: 30 }, "Unknown option minAngle."],
+    [4, "The options of generateQuadrilateralMesh must be an object"],
+  ]) {
+    expectError(
+      `${label}, options ${JSON.stringify(options)}`,
+      "INVALID_INPUT",
+      () => generateQuadrilateralMesh(geometry, options),
+      text,
+    );
+  }
+}
 
 for (const elementOrder of ["linear", "quadratic"]) {
   const { result } = solveHeat(
@@ -353,13 +380,27 @@ for (const elementOrder of ["linear", "quadratic"]) {
   ).result;
   const twoBlocks = solveHeat(
     rectangleBlocks(2, 1),
-    { elementOrder, divisions: [[4, 4], [4, 4]] },
+    {
+      elementOrder,
+      divisions: [
+        [4, 4],
+        [4, 4],
+      ],
+    },
     conditions,
     heatSource,
   ).result;
   const fourBlocks = solveHeat(
     rectangleBlocks(2, 2),
-    { elementOrder, divisions: [[4, 2], [4, 2], [4, 2], [4, 2]] },
+    {
+      elementOrder,
+      divisions: [
+        [4, 2],
+        [4, 2],
+        [4, 2],
+        [4, 2],
+      ],
+    },
     conditions,
     heatSource,
   ).result;
@@ -521,7 +562,14 @@ expectError(
 expectError(
   "divisions per block that do not match through the L-shape",
   "INVALID_INPUT",
-  () => generateQuadrilateralMesh(step, { divisions: [[2, 3], [2, 3], [3, 3]] }),
+  () =>
+    generateQuadrilateralMesh(step, {
+      divisions: [
+        [2, 3],
+        [2, 3],
+        [3, 3],
+      ],
+    }),
   "must have as many",
 );
 expectError(

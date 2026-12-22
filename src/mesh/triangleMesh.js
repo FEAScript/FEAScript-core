@@ -14,7 +14,7 @@ import { incircle, orient2d } from "robust-predicates";
 
 // Internal imports
 import { toMeshObject } from "../io/gmshReader.js";
-import { insideLoops, readGeometry, shown } from "./geometry.js";
+import { checkOptions, insideLoops, readGeometry, shown } from "./geometry.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { basicLog, debugLog } from "../utilities/logging.js";
 
@@ -72,10 +72,9 @@ const MAX_PASSES = 10000;
  *  domain or a setting out of range; "MESH_TOO_FINE" when the size gives clearly more than maxNodes nodes, or
  *  when the refinement passes maxNodes
  */
-export function generateTriangleMesh(
-  geometry,
-  { size, minAngle = 20, elementOrder = "linear", maxNodes = 100000 } = {},
-) {
+export function generateTriangleMesh(geometry, options) {
+  checkOptions("generateTriangleMesh", options, ["size", "minAngle", "elementOrder", "maxNodes"]);
+  const { size, minAngle = 20, elementOrder = "linear", maxNodes = 100000 } = options ?? {};
   const normalized = geometry?.kind ? geometry : readGeometry(geometry);
   if (normalized.meshDimension !== "2D") {
     throw new FEAScriptError(
