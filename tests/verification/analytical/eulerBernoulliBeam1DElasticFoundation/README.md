@@ -41,3 +41,14 @@ node tests/verification/analytical/eulerBernoulliBeam1DElasticFoundation/analyti
 ```
 
 `npm test` also runs this file.
+
+A passing run prints 6 `PASS:` lines followed by `6 passed, 0 failed.`. A failing run prints one or more
+`FAIL:` lines, ends with the same summary line format, and exits with code 1.
+
+## After modifying the code
+
+| Situation                                        | Action                                                                                                   |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Bug fix that should not change results           | Run the test — it must still pass.                                                                       |
+| Change to the beam assembler or Hermite elements | The expected values do not move. If a case now fails, the change altered the physics, not the reference. |
+| New foundation or load type                      | Add a closed-form case for it here.                                                                      |
