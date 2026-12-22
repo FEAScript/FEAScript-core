@@ -31,7 +31,7 @@
  *
  * GMRES solver (with the "ilu0" and "jacobi" preconditioners):
  *  - A 2D convection-diffusion matrix (non-symmetric) matches LU with both preconditioners, with fewer iterations
- *    for ILU(0), the default
+ *    for ILU(0), the default; without options it uses the default iteration limit and tolerance
  *  - ILU(0) of a tridiagonal matrix has no dropped fill-in, so it is the exact LU: GMRES takes one iteration
  *  - A symmetric indefinite matrix and the negative definite form the models assemble, which PCG refuses or needs
  *    row signs for, match LU
@@ -474,6 +474,13 @@ function assert(condition, message) {
   );
   const byDefault = gmresSolver(convectionDiffusion, b, new Float64Array(n), options);
   assert(byDefault.iterations === iterations.ilu0, "ILU(0) is the default preconditioner");
+  const noOptions = gmresSolver(convectionDiffusion, b, new Float64Array(n));
+  assert(
+    noOptions.converged &&
+      noOptions.iterations > 0 &&
+      largestDifference(noOptions.solutionVector, reference) < 1e-6,
+    `Without options it uses the default iteration limit and tolerance (converged in ${noOptions.iterations} iterations)`,
+  );
 
   basicLog("");
   basicLog("[2] ILU(0) of a tridiagonal matrix is exact");

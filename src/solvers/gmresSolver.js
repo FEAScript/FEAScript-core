@@ -29,8 +29,9 @@ export const defaultRestart = 50;
  * @param {array} rightHandSideVector - The right-hand side vector
  * @param {array} initialGuess - Initial guess for solution vector
  * @param {object} [options] - Optional parameters for the solver:
- *  - maxIterations: The most iterations (matrix-vector products) to perform, over all restart cycles
+ *  - maxIterations: The most iterations (matrix-vector products) to perform, over all restart cycles (default 10000)
  *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
+ *    (default 1e-8)
  *  - preconditioner: "ilu0" (default) or "jacobi" (see preconditioners.js)
  *  - restart: The Krylov basis size before a restart (default 50)
  * @returns {object} An object containing:
@@ -41,7 +42,13 @@ export const defaultRestart = 50;
  */
 export function gmresSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
   // Extract options
-  const { maxIterations, tolerance, preconditioner = "ilu0", restart = defaultRestart } = options;
+  // Defaults as in solveLinearSystem: without them the loop would neither converge nor reach a limit
+  const {
+    maxIterations = 10000,
+    tolerance = 1e-8,
+    preconditioner = "ilu0",
+    restart = defaultRestart,
+  } = options;
 
   // Convert the system matrix to compressed sparse row (CSR) format
   const sparseMatrix =
