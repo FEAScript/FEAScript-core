@@ -267,7 +267,13 @@ checkConforming(
   "L-shape",
 );
 
-// An option that the function does not take is refused, for blocks and for a single rectangle
+// An option that the function does not take is refused, for blocks and for a single rectangle; the elements
+// setting of a meshConfig is accepted when it matches
+assert(
+  quiet(() => generateQuadrilateralMesh(step, { elements: "quadrilaterals", size: 0.25 })).nodalNumbering
+    .length === 48,
+  'a meshConfig with elements: "quadrilaterals" is accepted',
+);
 for (const [label, geometry] of [
   ["blocks", step],
   ["a rectangle", { rectangle: [1, 1] }],
@@ -279,6 +285,10 @@ for (const [label, geometry] of [
     ],
     [{ size: 0.25, minAngle: 30 }, "Unknown option minAngle."],
     [4, "The options of generateQuadrilateralMesh must be an object"],
+    [
+      { elements: "triangles", size: 0.25 },
+      'generateQuadrilateralMesh makes quadrilaterals; got elements: "triangles"',
+    ],
   ]) {
     expectError(
       `${label}, options ${JSON.stringify(options)}`,

@@ -49,9 +49,11 @@ export const isPoint = (point) =>
  * @param {string} functionName - The name of the generator, for the message
  * @param {unknown} options - The options as given
  * @param {string[]} known - The options the generator takes
+ * @param {string} elements - The elements the generator makes: the elements setting of a meshConfig is accepted
+ *   when it matches, so a meshConfig can be passed as it is
  * @throws {FEAScriptError} INVALID_INPUT, naming each unknown option and the options of the generator
  */
-export function checkOptions(functionName, options, known) {
+export function checkOptions(functionName, options, known, elements) {
   if (options === undefined) return;
   if (options === null || typeof options !== "object" || Array.isArray(options)) {
     throw new FEAScriptError(
@@ -59,7 +61,17 @@ export function checkOptions(functionName, options, known) {
       `The options of ${functionName} must be an object, e.g. { ${known[0]}: ... }; got ${shown(options)}.`,
     );
   }
-  const unknown = Object.keys(options).filter((key) => !known.includes(key));
+  if (options.elements !== undefined && options.elements !== elements) {
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `${functionName} makes ${elements}; got elements: ${shown(options.elements)}. For ${
+        elements === "triangles"
+          ? "quadrilaterals, use generateQuadrilateralMesh"
+          : "triangles, use generateTriangleMesh"
+      }.`,
+    );
+  }
+  const unknown = Object.keys(options).filter((key) => key !== "elements" && !known.includes(key));
   if (unknown.length === 0) return;
   const hint = unknown.includes("maxArea") && known.includes("size") ? " Give the element side as size." : "";
   throw new FEAScriptError(

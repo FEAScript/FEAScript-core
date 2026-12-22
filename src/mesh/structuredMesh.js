@@ -194,7 +194,7 @@ function mapGrid([P0, P1, P2, P3], numElementsX, numElementsY, quadratic) {
  * @throws {FEAScriptError} "INVALID_INPUT" for a shape that is not a quadrilateral or a setting out of range
  */
 export function generateQuadrilateralMesh(geometry, options) {
-  checkOptions("generateQuadrilateralMesh", options, ["size", "divisions", "elementOrder"]);
+  checkOptions("generateQuadrilateralMesh", options, ["size", "divisions", "elementOrder"], "quadrilaterals");
   const { elementOrder = "linear", size, divisions } = options ?? {};
   const normalized = geometry?.kind ? geometry : readGeometry(geometry);
   if (normalized.kind === "blocks") return generateBlockMesh(normalized, { elementOrder, size, divisions });

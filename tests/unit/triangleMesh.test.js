@@ -702,6 +702,17 @@ expectError(
   () => generateTriangleMesh({ shape: square }, { size: 0.3, minAngel: 30, order: "quadratic" }),
   "Unknown options minAngel, order.",
 );
+// The elements setting of a meshConfig is accepted when it matches, so a meshConfig can be passed as it is
+assert(
+  generateTriangleMesh({ shape: square }, { elements: "triangles", size: 0.3 }).nodes.x.length > 0,
+  'a meshConfig with elements: "triangles" is accepted',
+);
+expectError(
+  'elements: "quadrilaterals"',
+  "INVALID_INPUT",
+  () => generateTriangleMesh({ shape: square }, { elements: "quadrilaterals", size: 0.3 }),
+  'generateTriangleMesh makes triangles; got elements: "quadrilaterals". For quadrilaterals, use generateQuadrilateralMesh.',
+);
 for (const options of [0.2, null, [0.2]]) {
   expectError(
     `options of ${JSON.stringify(options)}`,

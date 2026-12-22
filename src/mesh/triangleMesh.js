@@ -73,7 +73,12 @@ const MAX_PASSES = 10000;
  *  when the refinement passes maxNodes
  */
 export function generateTriangleMesh(geometry, options) {
-  checkOptions("generateTriangleMesh", options, ["size", "minAngle", "elementOrder", "maxNodes"]);
+  checkOptions(
+    "generateTriangleMesh",
+    options,
+    ["size", "minAngle", "elementOrder", "maxNodes"],
+    "triangles",
+  );
   const { size, minAngle = 20, elementOrder = "linear", maxNodes = 100000 } = options ?? {};
   const normalized = geometry?.kind ? geometry : readGeometry(geometry);
   if (normalized.meshDimension !== "2D") {
