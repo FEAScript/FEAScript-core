@@ -26,20 +26,20 @@ export function toMeshObject(parsedMesh: object): object;
  *
  * Elements of other types, e.g. the tetrahedra of a 3D mesh or 8-node quadrilaterals, are left out with a warning
  * and listed in `mesh.importReport.skippedElements`
- * @param {Blob | { text(): Promise<string> }} file - The .msh file: a File or Blob, or any object with a text()
+ * @param {string | Blob | { text(): Promise<string> }} file - The .msh file: its text, a File or Blob, or any object with a text()
  *  method that resolves to the file contents
  * @returns {Promise<Mesh>} The mesh, for `model.setMesh(mesh)`
  */
-export function importGmshMesh(file: Blob | {
+export function importGmshMesh(file: string | Blob | {
     text(): Promise<string>;
 }): Promise<Mesh>;
 /**
  * Function to read a Gmsh mesh (.msh v2.2 or v4.1 ASCII) into the raw import of FEAScript 0.4: the Gmsh node order and the
  * boundary lines as node pairs by physical tag. setMesh still takes this form
- * @param {Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
+ * @param {string | Blob | { text(): Promise<string> }} file - The .msh file, as for importGmshMesh
  * @returns {Promise<object>} The raw import
  */
-export function parseGmshMesh(file: Blob | {
+export function parseGmshMesh(file: string | Blob | {
     text(): Promise<string>;
 }): Promise<object>;
 import type { Mesh } from "../types.js";
