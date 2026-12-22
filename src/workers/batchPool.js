@@ -90,9 +90,13 @@ export async function startNodeWorker(libraryUrl) {
   const library =
     libraryUrl ?? new URL(fromSource ? "../../dist/feascript.esm.js" : "./feascript.esm.js", base).href;
   // A worker takes the Node.js options of the process, but --input-type (of node -e scripts) is for a string, and
-  // stops a worker started from a file
-  const execArgv = process.execArgv.filter((option) => !option.startsWith("--input-type"));
-  const worker = new NodeWorker(new URL(file, base), { workerData: { library }, execArgv });
+  // stops a worker started from a file. Only then are the options given, without it: given at other times, some
+  // options that a worker inherits without harm are refused (Node.js 24 under node --test)
+  const inputType = process.execArgv.some((option) => option.startsWith("--input-type"));
+  const worker = new NodeWorker(new URL(file, base), {
+    workerData: { library },
+    ...(inputType && { execArgv: process.execArgv.filter((option) => !option.startsWith("--input-type")) }),
+  });
   // The run waiting for an answer, and the failure of the worker itself. A worker that fails while no run waits
   // (while it loads the library, or between runs) would never answer the next one, so that run fails at once
   let pending = null;
