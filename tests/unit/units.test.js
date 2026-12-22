@@ -209,7 +209,8 @@ for (const [quantity, unit] of rejected) {
     error instanceof FEAScriptError &&
       error.code === "INVALID_INPUT" &&
       error.message.startsWith(`The unit of ${quantity} "${unit}" has the wrong dimension: it is `) &&
-      error.message.endsWith(`, expected ${quantityUnits[quantity]} (${error.message.split("(").pop()}`),
+      error.message.includes(`, expected ${quantityUnits[quantity]}`) &&
+      error.message.endsWith("."),
     `${quantity} refuses "${unit}" (${error?.message})`,
   );
 }
@@ -323,7 +324,7 @@ for (const [text, expected] of invalid) {
   const wrong = errorOf(() => parseUnit("mm", { quantity: "temperature" }));
   assert(
     wrong?.code === "INVALID_INPUT" &&
-      wrong.message === 'The unit of temperature "mm" has the wrong dimension: it is m, expected K (K).',
+      wrong.message === 'The unit of temperature "mm" has the wrong dimension: it is m, expected K.',
     `a unit of another dimension is refused as setUnits refuses it (got ${wrong?.message})`,
   );
   const sameMessage = errorOf(() => readUnits({ temperature: "mm" }))?.details?.[0];

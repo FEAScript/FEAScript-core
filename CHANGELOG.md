@@ -131,6 +131,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- A unit of the wrong dimension no longer names a base unit twice: "expected K", not "expected K (K)". The
+  dimension is still given when it says more than the unit, as in "expected W/(m*K) (kg*m*s^-3*K^-1)".
 - `generateTriangleMesh` refuses at once, with `MESH_TOO_FINE`, an element `size` that gives clearly more nodes than
   `maxNodes`, instead of refining for seconds before stopping. Its too-fine message names `size`, an option it takes,
   in place of the internal `maxArea`.
