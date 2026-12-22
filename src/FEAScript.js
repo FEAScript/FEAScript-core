@@ -1186,9 +1186,9 @@ export class FEAScriptModel {
         const parameter = parametersByType[type][valueIndex];
         if (typeof value !== "number" || !Number.isFinite(value)) {
           problems.push(
-            `Value ${valueIndex + 1} (${
+            `The parameter ${
               parameter.name
-            }) of boundary condition "${type}" on ${place} must be a finite number; got ${describeValue(
+            } of boundary condition "${type}" on ${place} must be a finite number; got ${describeValue(
               value,
             )}.`,
           );

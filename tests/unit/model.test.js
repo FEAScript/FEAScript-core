@@ -277,7 +277,12 @@ function assert(condition, message) {
       }),
     );
     assert(
-      threw(stringValue, "INVALID_INPUT", "(temperature)", 'must be a finite number; got "5"'),
+      threw(
+        stringValue,
+        "INVALID_INPUT",
+        "The parameter temperature of boundary condition",
+        'must be a finite number; got "5"',
+      ),
       "a parameter given as a string throws INVALID_INPUT, naming the parameter",
     );
 

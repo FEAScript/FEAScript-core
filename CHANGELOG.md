@@ -131,6 +131,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `transformSolverOutputToMLBuffers` works for a 1D result, with y as 0, and reads the coordinates from `mesh.nodes`; a 1D result threw a `TypeError`.
+- A boundary condition value that is not a finite number is named in full: "The parameter temperature of boundary condition "constantTemperature" on boundary left must be a finite number", not "Value 1 (temperature)".
+- A formula written as `2x` or `x**2` gets a hint to write `2*x` or `x^2`.
 - Clearer messages: a unit in the wrong case gets the units it could be (`"MM"`: did you mean "Mm" or "mm"?), with
   the position before the list of known units; a unit of `null` says "got null", not "got null null"; an
   iterative solver that does not converge counts "1 iteration" in the singular and says what to try next (PCG

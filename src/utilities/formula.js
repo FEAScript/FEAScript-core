@@ -84,9 +84,12 @@ function tokenize(text, fail) {
  * @throws {FEAScriptError} INVALID_INPUT for a formula that is not valid, naming the position in the text
  */
 export function compileFormula(text, variables, label = "formula") {
-  const fail = (message, position) => {
+  const fail = (message, position, more = "") => {
     const where = position === undefined ? "" : ` at position ${position}`;
-    throw new FEAScriptError("INVALID_INPUT", `The ${label} "${text}" is not valid: ${message}${where}.`);
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      `The ${label} "${text}" is not valid: ${message}${where}.${more}`,
+    );
   };
   if (typeof text !== "string") fail(`a formula must be text, got ${typeof text}`);
 
@@ -95,6 +98,17 @@ export function compileFormula(text, variables, label = "formula") {
   const endPosition = text.trimEnd().length + 1;
   let index = 0;
   const peek = () => tokens[index]?.text;
+  // A hint for two common slips: a product written without "*" (2x), and "**" for a power (x**2)
+  const hintAt = (at) => {
+    const before = tokens[at - 1]?.text;
+    const token = tokens[at]?.text;
+    if (before === "*" && token === "*") return ' Write a power with "^", as in x^2.';
+    if (/^[\d.]/.test(before ?? "") && /^[a-zA-Z_(]/.test(token ?? "")) {
+      return ` Write a product with "*", as in ${before}*${token === "(" ? "(...)" : token}.`;
+    }
+    return "";
+  };
+
   const next = () => tokens[index++];
   const expect = (expected) => {
     const token = next();
@@ -208,11 +222,11 @@ export function compileFormula(text, variables, label = "formula") {
       const known = variables.length ? `its variables are ${variables.join(", ")}` : "it has no variables";
       fail(`"${name}" is not a variable, function or constant of this formula (${known})`, position);
     }
-    fail(`"${name}" is not expected here`, position);
+    fail(`"${name}" is not expected here`, position, hintAt(index - 1));
   };
 
   const evaluate = comparison();
-  if (index < tokens.length) fail(`"${peek()}" is not expected here`, tokens[index].position);
+  if (index < tokens.length) fail(`"${peek()}" is not expected here`, tokens[index].position, hintAt(index));
 
   // A function of the variables, e.g. (x, y) => ..., as a JavaScript coefficient function would be
   return (...values) => evaluate(values);
