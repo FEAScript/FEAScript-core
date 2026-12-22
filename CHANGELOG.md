@@ -131,6 +131,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- The workers of a Node.js `solveBatch` start without printing the license notice and "FEAScriptModel instance
+  created", so a batch at the log level `"none"` prints nothing. A batch from a script run with
+  `node --input-type=module -e` no longer stops its workers, which took that option.
 - A config object, and so a run of `solveBatch`, takes `units: null` for no units, as `setUnits(null)` does. It was
   refused with "Units must be an object", so a run could not remove the units of the model.
 - `setModelConfig` accepts numbers for the coefficients of the beam (`EI`, `c0`, `q`) and of the general-form PDE

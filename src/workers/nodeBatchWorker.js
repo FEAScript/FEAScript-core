@@ -18,12 +18,23 @@ import { parentPort, workerData } from "node:worker_threads";
 
 const { FEAScriptModel, logSystem } = await import(workerData.library);
 
-const model = new FEAScriptModel();
+// The worker starts and changes its log level without a word: the license notice and the start of the model were
+// already shown in the calling thread, and each run logs at the level of the caller
+const quietly = (run) => {
+  const log = console.log;
+  console.log = () => {};
+  try {
+    return run();
+  } finally {
+    console.log = log;
+  }
+};
+const model = quietly(() => new FEAScriptModel());
 let logLevel = "basic";
 
 parentPort.on("message", ({ config, level }) => {
   if (level !== logLevel) {
-    logSystem(level);
+    quietly(() => logSystem(level));
     logLevel = level;
   }
   try {
