@@ -19,11 +19,11 @@
 export function relativeResidual(jacobianMatrix: SparseMatrix | array, residualVector: array, solutionVector: array): number;
 /**
  * Function to solve a system of linear equations using different solver methods
- * @param {string} solverMethod - The solver method to use ("lusolve", "jacobi" or "pcg")
+ * @param {string} solverMethod - The solver method to use ("lusolve", "jacobi", "pcg" or "gmres")
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
- *  and PCG), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"),
+ *  PCG and GMRES), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)

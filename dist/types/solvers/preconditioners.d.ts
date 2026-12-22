@@ -16,4 +16,15 @@
  * @throws {FEAScriptError} INVALID_INPUT for an unknown preconditioner, UNSUPPORTED_SOLVER if IC(0) fails
  */
 export function createPreconditioner(kind: string, csr: object, n: number): Function;
+/**
+ * Function to create a preconditioner of the "gmres" solver
+ * @param {string} kind - "ilu0" or "jacobi"
+ * @param {object} csr - The matrix in CSR format with sorted column indices
+ * @param {number} n - The number of rows
+ * @returns {function} apply(r, z), which sets z = M⁻¹ r (r and z must be different arrays)
+ * @throws {FEAScriptError} INVALID_INPUT for an unknown preconditioner, UNSUPPORTED_SOLVER at a zero diagonal
+ *  entry or pivot
+ */
+export function createGmresPreconditioner(kind: string, csr: object, n: number): Function;
 export const pcgPreconditioners: string[];
+export const gmresPreconditioners: string[];
