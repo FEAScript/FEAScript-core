@@ -337,6 +337,25 @@
  *  function, instead of returning it: JSON.stringify would drop it without a word (default false)
  */
 
+/**
+ * The changes of one run of solveBatch(), in the form of a config object, applied to the config object of the
+ * model. Coefficients, meshConfig, boundaryConditions, solver, newton and units change entry by entry (each entry
+ * replaced whole); every other key is replaced whole. A geometry drops the mesh of the model, and a mesh drops its
+ * geometry and mesh settings
+ * @typedef {Partial<ModelConfigBase> & { geometry?: Geometry, meshConfig?: ConfigMeshConfig, mesh?: MeshInput }}
+ *  BatchRun
+ */
+
+/**
+ * The options of solveBatch()
+ * @typedef {object} SolveBatchOptions
+ * @property {"auto" | number} [threads] - The number of workers: "auto" (default) for one per logical processor,
+ *  at most one per run; 1 solves the runs one after another in the calling thread, as the lite build always does
+ * @property {AbortSignal} [signal] - Stops the batch and its workers; the promise then rejects with its reason
+ * @property {(index: number, result: SolveResult) => void} [onResult] - Called as each run finishes, with the index
+ *  of the run and its result
+ */
+
 // ─── Results ──────────────────────────────────────────────────────
 
 /**

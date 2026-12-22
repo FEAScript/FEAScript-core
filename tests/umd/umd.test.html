@@ -166,6 +166,31 @@
           report("Worker triangles with a size function", false, error.message);
         }
 
+        // 3c. A batch on two workers (solveBatch): each result is the same, bit for bit, as a main-thread solve
+        try {
+          const config = {
+            model: "heatConduction",
+            geometry,
+            meshConfig: mesh,
+            boundaryConditions: Object.fromEntries(conditions),
+          };
+          const values = [1, 5, 25];
+          const runs = values.map((h) => ({
+            boundaryConditions: { left: { type: "convection", h, ambientTemperature: 25 } },
+          }));
+          const results = await new FEAScriptModel(config).solveBatch(runs, { threads: 2 });
+          const same = results.every((result, i) => {
+            const reference = new FEAScriptModel({
+              ...config,
+              boundaryConditions: { ...config.boundaryConditions, ...runs[i].boundaryConditions },
+            }).solve().solutionVector;
+            return result.solutionVector.every((value, j) => Object.is(value, reference[j]));
+          });
+          report("Batch on two workers matches main-thread solves", same, `${results.length} runs`);
+        } catch (error) {
+          report("Batch on two workers", false, error.message);
+        }
+
         // 4. Solve with "jacobi-gpu": checks that the WebGPU worker is found in src/workers/ beside dist/.
         // Plain Jacobi converges slowly on the wall above (the convection node is weakly coupled), so this uses
         // 4 elements with both temperatures fixed. wgblas computes in double-double (about 48 bits of mantissa), so

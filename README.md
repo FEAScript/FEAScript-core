@@ -28,7 +28,7 @@
 - **Geometry and meshing:** a geometry (line, rectangle, polygon with holes, or quadrilateral blocks that meet edge to edge) with named boundaries, meshed with quadrilaterals (a mapped grid in each block) or triangles (Delaunay refinement, graded by position, built on [Delaunator](https://github.com/mapbox/delaunator) and [Constrainautor](https://github.com/kninnug/Constrainautor)), and unstructured mesh import from Gmsh (`.msh`) with quadrilateral and triangular elements (linear and quadratic)
 - **Solvers:** frontal, Jacobi (CPU/WebGPU), preconditioned conjugate gradient (PCG), GMRES and LU, Newton–Raphson for nonlinear systems
 - **Spatially varying coefficients:** `thermalConductivity(x, y)` and `heatSource(x, y)` can be scalars or functions, evaluated at each Gauss point
-- **Performance:** web worker support for multi-threaded computation
+- **Performance:** web worker support, and batch runs (`solveBatch`) that solve many variants of a model in parallel on all CPU cores, in the browser and in Node.js
 - **Visualization:** interactive rendering with vtk.js and Plotly
 
 ## How to use FEAScript
@@ -117,7 +117,7 @@ When running examples from within this repository, this step isn’t needed as t
 
 ### FEAScript lite
 
-FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 190 KB (60 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 195 KB (61 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
 
 | In lite                                               | Not in lite (use the full build)                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------- |
@@ -192,6 +192,11 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
   systems, such as advection and front propagation), and the iterative methods also take `maxIterations` and
   `tolerance`; "pcg" also takes a `preconditioner`: "jacobi" (the default), "ssor" or "ic0", and "gmres" one of
   "ilu0" (the default) or "jacobi"
+- `await model.solveBatch(runs, { threads })` solves many variants of the model at once, such as a sweep over a
+  coefficient: each run is a change in the config-object form of `setConfig`, for example
+  `{ boundaryConditions: { top: { type: "convection", h: 25, ambientTemperature: 20 } } }`, and the results come
+  back in the order of the runs, each as `solve()` returns it. `threads` is `"auto"` (the default) or a number of
+  workers; lite runs the batch in the calling thread
 - "top" is the name of a boundary of the geometry: "left" and "right" for a line, "bottom", "right", "top" and "left" for a rectangle, the names you give the edges of a polygon, or the names of the physical groups of a Gmsh mesh
 
 Furthermore, the scripts under `examples/` contain Node.js examples. You can run them from the `FEAScript-core/` directory as follows:

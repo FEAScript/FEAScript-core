@@ -5,7 +5,8 @@
 // Euler-Bernoulli beam, on which Jacobi diverges (PCG solves it, but lite does not offer the beam yet).
 // Left out, each replaced by a stub that throws a FEAScriptError naming what to use instead:
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
-//  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker)
+//  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker); solveBatch runs every run in the
+//    calling thread
 //  - the VTK.js plots (plotSolution and plotInterpolatedSolution with Plotly stay)
 // The files carry no "http://" or "https://" link, so pages with link checks (such as kidvo.eu games) can ship them
 // as they are; the build fails if one is left.
@@ -20,7 +21,7 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
 const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
 if (!version) throw new Error("The version in the banner of src/index.js was not found");
-const maxSize = 192 * 1024; // Bytes. The lite files are about 168 KB; a much larger file means a dependency got in
+const maxSize = 200 * 1024; // Bytes. The lite files are about 193 KB (0.5.0, with solveBatch); a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
@@ -55,6 +56,14 @@ const stubs = {
     import { FEAScriptError } from "../utilities/errors.js";
     export class FEAScriptWorker {
       constructor() { ${unsupported("web worker (FEAScriptWorker)", fullBuild)} }
+    }`,
+  // Batch runs: no workers, so solveBatch solves every run in the calling thread, with the same results
+  "workers/batchPool.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export const workersAvailable = false;
+    export async function logicalCores() { return 1; }
+    export async function runBatchInWorkers() {
+      throw new FEAScriptError("INTERNAL_ERROR", "The lite build of FEAScript has no workers.");
     }`,
   "visualization/vtkPlot.js": `
     import { FEAScriptError } from "../utilities/errors.js";
