@@ -562,10 +562,10 @@ export type ModelConfigBase = {
      */
     newton?: NewtonOptions | undefined;
     /**
-     * - The units of the inputs and results, as setUnits() takes them; without it, every
-     * number is used as given and no unit is reported
+     * - The units of the inputs and results, as setUnits() takes them; without it, or
+     * with null, every number is used as given and no unit is reported
      */
-    units?: Units | undefined;
+    units?: Units | null | undefined;
 };
 /**
  * A whole model as one object, for new FEAScriptModel(config) and setConfig(), and returned by toConfig(). The
