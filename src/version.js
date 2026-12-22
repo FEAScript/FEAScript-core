@@ -8,4 +8,4 @@
  */
 
 /** The version of FEAScript, as in its npm package (e.g. "0.4.0"). Bump it with package.json at a release */
-export const version = "0.4.3";
+export const version = "0.5.0";
