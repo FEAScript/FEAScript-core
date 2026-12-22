@@ -69,7 +69,8 @@ const MAX_PASSES = 10000;
  *  elements) before the refinement stops with an error
  * @returns {Mesh} The mesh object: the boundaries are keyed by their names
  * @throws {FEAScriptError} "INVALID_INPUT" for a polygon that is not simple, a hole or a point outside the
- *  domain or a setting out of range; "MESH_TOO_FINE" when the refinement passes maxNodes
+ *  domain or a setting out of range; "MESH_TOO_FINE" when the size gives clearly more than maxNodes nodes, or
+ *  when the refinement passes maxNodes
  */
 export function generateTriangleMesh(
   geometry,
@@ -102,7 +103,36 @@ export function generateTriangleMesh(
     }
     maxArea = areaOf(size);
   }
-  const input = readInput(normalized, { maxArea, minAngle, elementOrder, maxNodes });
+  const input = readInput(normalized, {
+    maxArea,
+    minAngle,
+    elementOrder,
+    maxNodes,
+    sized: size !== undefined,
+  });
+  // A size far too small for maxNodes is refused at once, as the refinement would only stop there after seconds of
+  // work. No triangle is larger than maxArea, and a large mesh has about half as many vertices as triangles, so this
+  // estimate is below the real count
+  if (typeof size === "number") {
+    const polygonArea = (pts) =>
+      Math.abs(
+        pts.reduce((sum, [x, y], i) => {
+          const [nx, ny] = pts[(i + 1) % pts.length];
+          return sum + x * ny - nx * y;
+        }, 0),
+      ) / 2;
+    const domainArea =
+      polygonArea(normalized.shapes[0].points) -
+      normalized.holes.reduce((sum, hole) => sum + polygonArea(hole.points), 0);
+    const estimate = Math.round(domainArea / maxArea / 2);
+    if (estimate > maxNodes) {
+      throw new FEAScriptError(
+        "MESH_TOO_FINE",
+        `An element size of ${size} gives about ${estimate} nodes in this domain, more than maxNodes ` +
+          `(${maxNodes}). Increase size, or raise maxNodes.`,
+      );
+    }
+  }
   // Refine, split the triangles with two or three sides on the boundary, and refine the halves again
   let triangulation = refine(input);
   for (let round = 0; round < 10 && splitCornerTriangles(input, triangulation) > 0; round++) {
@@ -374,7 +404,7 @@ function triangulate({ vertices, segments, loops, box, scale }) {
  */
 function refine(input) {
   const { vertices, options } = input;
-  const { minAngle, maxArea, maxNodes } = options;
+  const { minAngle, maxArea, maxNodes, sized } = options;
   const cosMinAngle = Math.cos((minAngle * Math.PI) / 180);
   // Triangle's off-center distance, as a multiple of the short edge; zero means circumcenters only
   const goodAngle = cosMinAngle * cosMinAngle;
@@ -389,8 +419,11 @@ function refine(input) {
     if (vertices.x.length > maxNodes) {
       throw new FEAScriptError(
         "MESH_TOO_FINE",
-        `The mesh refinement passed ${maxNodes} nodes (maxNodes) before meeting maxArea and minAngle. ` +
-          "Increase maxArea, lower minAngle, or raise maxNodes.",
+        sized
+          ? `The mesh refinement passed ${maxNodes} nodes (maxNodes) before meeting size and minAngle. ` +
+            "Increase size, lower minAngle, or raise maxNodes."
+          : `The mesh refinement passed ${maxNodes} nodes (maxNodes) before meeting minAngle. ` +
+            "Lower minAngle, or raise maxNodes.",
       );
     }
   }

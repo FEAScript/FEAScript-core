@@ -28,7 +28,8 @@
  *  elements) before the refinement stops with an error
  * @returns {Mesh} The mesh object: the boundaries are keyed by their names
  * @throws {FEAScriptError} "INVALID_INPUT" for a polygon that is not simple, a hole or a point outside the
- *  domain or a setting out of range; "MESH_TOO_FINE" when the refinement passes maxNodes
+ *  domain or a setting out of range; "MESH_TOO_FINE" when the size gives clearly more than maxNodes nodes, or
+ *  when the refinement passes maxNodes
  */
 export function generateTriangleMesh(geometry: Geometry, { size, minAngle, elementOrder, maxNodes }?: {
     size?: number | ((x: number, y: number) => number) | undefined;

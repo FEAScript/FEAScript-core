@@ -515,6 +515,31 @@ expectError(
     }),
   "crosses",
 );
+{
+  // Two circles that overlap: one line naming both holes, with short coordinates, not one line per pair of edges
+  const circle = (cx, cy, r) =>
+    Array.from({ length: 48 }, (_, i) => [
+      cx + r * Math.cos((2 * Math.PI * i) / 48),
+      cy + r * Math.sin((2 * Math.PI * i) / 48),
+    ]);
+  try {
+    generateTriangleMesh({
+      shape: square,
+      holes: [
+        { name: "a", points: circle(0.4, 0.5, 0.1) },
+        { name: "b", points: circle(0.47, 0.5, 0.1) },
+      ],
+    });
+    assert(false, "overlapping holes: throws");
+  } catch (error) {
+    assert(
+      error.message.includes('holes[0] ("a") and holes[1] ("b") cross or touch near'),
+      `overlapping holes: named in the message (got ${error.message})`,
+    );
+    assert(!/\d\.\d{7}/.test(error.message), "overlapping holes: coordinates to 6 digits");
+    assert(!error.message.includes("problems found"), "overlapping holes: one problem");
+  }
+}
 expectError(
   "hole outside the shape",
   "INVALID_INPUT",
@@ -632,9 +657,37 @@ expectError("too few points", "INVALID_INPUT", () =>
   }),
 );
 expectError("a line for triangles", "INVALID_INPUT", () => generateTriangleMesh({ line: 1 }));
-expectError("maxNodes reached", "MESH_TOO_FINE", () =>
-  generateTriangleMesh({ shape: square }, { size: 0.015, maxNodes: 50 }),
+expectError(
+  "maxNodes passed by the estimate",
+  "MESH_TOO_FINE",
+  () => generateTriangleMesh({ shape: square }, { size: 0.015, maxNodes: 50 }),
+  "Increase size",
 );
+{
+  // A size that gives millions of triangles is refused before any refinement, not after seconds of it
+  const start = Date.now();
+  expectError(
+    "a far too small size",
+    "MESH_TOO_FINE",
+    () => generateTriangleMesh({ shape: square }, { size: 0.0005 }),
+    "about 4618802 nodes",
+  );
+  assert(Date.now() - start < 200, "a far too small size: refused at once");
+}
+expectError(
+  "maxNodes passed in the refinement, with a size function",
+  "MESH_TOO_FINE",
+  () => generateTriangleMesh({ shape: square }, { size: () => 0.015, maxNodes: 50 }),
+  "Increase size",
+);
+try {
+  generateTriangleMesh({ shape: square }, { size: () => 0.015, maxNodes: 50 });
+} catch (error) {
+  assert(
+    !error.message.includes("maxArea"),
+    "the too-fine message names only options of generateTriangleMesh",
+  );
+}
 
 basicLog("");
 if (failed > 0) {

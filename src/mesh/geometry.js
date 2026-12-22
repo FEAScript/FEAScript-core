@@ -259,7 +259,26 @@ export function insideLoops(loops, X, Y, x, y) {
   return inside;
 }
 
-const pointText = ([x, y]) => `(${x}, ${y})`;
+// A coordinate in a message, to 6 significant digits: the full 17 digits of a computed point read as noise
+const coordinateText = (value) => String(Number(value.toPrecision(6)));
+const pointText = ([x, y]) => `(${coordinateText(x)}, ${coordinateText(y)})`;
+
+// A polygon in a message: its place in the input, with its name when all its edges have one name, e.g.
+// holes[1] ("hole B")
+const polygonText = ({ label, names, form }) =>
+  form !== "points" && names.length > 0 && names.every((name) => name === names[0])
+    ? `${label} ("${names[0]}")`
+    : label;
+
+// Where two segments that meet cross: their intersection, or a shared end when they are parallel
+function meetingPoint(s, t) {
+  const [dx, dy] = [s.b[0] - s.a[0], s.b[1] - s.a[1]];
+  const [ex, ey] = [t.b[0] - t.a[0], t.b[1] - t.a[1]];
+  const denominator = dx * ey - dy * ex;
+  if (denominator === 0) return s.a;
+  const along = ((t.a[0] - s.a[0]) * ey - (t.a[1] - s.a[1]) * ex) / denominator;
+  return [s.a[0] + along * dx, s.a[1] + along * dy];
+}
 
 /**
  * Function to check that the polygons of a 2D geometry are simple, that the holes lie inside the shape and not
@@ -273,13 +292,14 @@ function findShapeProblems(geometry) {
 
   // Every edge of every polygon
   const edges = [];
-  polygons.forEach(({ label, points }) => {
+  polygons.forEach((polygon, index) => {
+    const { label, points } = polygon;
     points.forEach((a, i) => {
       const b = points[(i + 1) % points.length];
       if (a[0] === b[0] && a[1] === b[1]) {
         problems.push(`${label}: points ${i} and ${(i + 1) % points.length} coincide`);
       } else {
-        edges.push({ a, b, label });
+        edges.push({ a, b, label, polygon: index });
       }
     });
   });
@@ -288,6 +308,9 @@ function findShapeProblems(geometry) {
   // The polygons must be simple: no two edges cross, touch or overlap, apart from meeting at a shared point
   const edgeText = ({ a, b }) => `from ${pointText(a)} to ${pointText(b)}`;
   const samePoint = (p, q) => p[0] === q[0] && p[1] === q[1];
+  // Crossings are reported once for each polygon, or pair of polygons, by name: a circle of many edges would
+  // otherwise give a line for each pair of edges
+  const crossed = new Set();
   for (let i = 0; i < edges.length; i++) {
     const s = edges[i];
     for (let j = i + 1; j < edges.length; j++) {
@@ -298,8 +321,20 @@ function findShapeProblems(geometry) {
       }
       const shared = [s.a, s.b].find((p) => samePoint(p, t.a) || samePoint(p, t.b));
       if (shared === undefined) {
-        if (segmentsMeet(s.a[0], s.a[1], s.b[0], s.b[1], t.a[0], t.a[1], t.b[0], t.b[1])) {
-          problems.push(`the boundary edge ${edgeText(s)} crosses or touches the edge ${edgeText(t)}`);
+        const pair = `${s.polygon},${t.polygon}`;
+        if (
+          !crossed.has(pair) &&
+          segmentsMeet(s.a[0], s.a[1], s.b[0], s.b[1], t.a[0], t.a[1], t.b[0], t.b[1])
+        ) {
+          crossed.add(pair);
+          const near = pointText(meetingPoint(s, t));
+          problems.push(
+            s.polygon === t.polygon
+              ? `${polygonText(polygons[s.polygon])} crosses or touches itself near ${near}`
+              : `${polygonText(polygons[s.polygon])} and ${polygonText(
+                  polygons[t.polygon],
+                )} cross or touch near ${near}`,
+          );
         }
       } else {
         const p = samePoint(s.a, shared) ? s.b : s.a;
@@ -320,13 +355,15 @@ function findShapeProblems(geometry) {
   geometry.holes.forEach((hole) => {
     const outsidePoint = hole.points.find((point) => locateInPolygon(shape.points, point[0], point[1]) < 0);
     if (outsidePoint) {
-      problems.push(`${hole.label} is not inside the shape: its point ${pointText(outsidePoint)} is outside`);
+      problems.push(
+        `${polygonText(hole)} is not inside the shape: its point ${pointText(outsidePoint)} is outside`,
+      );
       return;
     }
     geometry.holes.forEach((other) => {
       if (other === hole) return;
       if (hole.points.every((point) => locateInPolygon(other.points, point[0], point[1]) >= 0)) {
-        problems.push(`${hole.label} is inside ${other.label}`);
+        problems.push(`${polygonText(hole)} is inside ${polygonText(other)}`);
       }
     });
   });
