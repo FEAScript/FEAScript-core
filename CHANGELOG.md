@@ -131,6 +131,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- The license notice ("FEAScript is provided “as is” …") is shown once, with the first model of a page, process
+  or worker, not with every new model; a batch of runs printed it once per run.
 - `resultToCsv` and `downloadResultCsv` read the node coordinates from `mesh.nodes`, not from the deprecated
   `nodesCoordinates`, which a result will lose when it is removed. A result built by hand with only
   `nodesCoordinates` is still accepted. Both functions are now in the docs, under Visualization, Export.

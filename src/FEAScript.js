@@ -413,7 +413,9 @@ export class FEAScriptModel {
     this.boundaryConditionInputs = {};
     this.units = null; // The units of setUnits, as given, or null: every number is used as given
     this.unitConversions = null; // The factor and offset to SI of each quantity named in units
-    warnLog(
+    // Shown once, with the first model of the page, process or worker, not with every model
+    warnOnce(
+      "license",
       "FEAScript is provided “as is” without any warranty. The authors are not responsible for any damages or losses that may result from using the software. See the license for more details: https://github.com/FEAScript/FEAScript-core/blob/main/LICENSE",
     );
     basicLog("FEAScriptModel instance created");

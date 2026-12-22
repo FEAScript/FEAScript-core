@@ -82,6 +82,7 @@
  * Run: node tests/unit/model.test.js (or npm test)
  */
 
+import { spawnSync } from "node:child_process";
 import { FEAScriptModel } from "../../src/FEAScript.js";
 import { mathjsLUSolver } from "../../src/solvers/mathjsLUSolver.js";
 import { plotSolution, plotInterpolatedSolution } from "../../src/visualization/plotlyPlot.js";
@@ -1820,6 +1821,21 @@ function assert(condition, message) {
 
   assert(failureOf(() => flowModel("lusolve").solve()) === null, "Creeping flow still solves with lusolve");
   assert(failureOf(() => beamModel("lusolve").solve()) === null, "A beam still solves with lusolve");
+}
+
+// The license notice: once per process, not once per model. A new process starts from a clean state
+{
+  basicLog("");
+  basicLog("[License notice]");
+  const source = new URL("../../src/FEAScript.js", import.meta.url).href;
+  const script = `
+    const { FEAScriptModel } = await import(${JSON.stringify(source)});
+    for (let i = 0; i < 3; i++) {
+      new FEAScriptModel({ model: "heatConduction", geometry: { line: 1 }, meshConfig: { divisions: 2 } });
+    }`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  const notices = `${run.stdout}${run.stderr}`.split("without any warranty").length - 1;
+  assert(run.status === 0 && notices === 1, `three models print the license notice once (got ${notices})`);
 }
 
 // Worker start. Node has no web workers, so these replace the step that starts one
