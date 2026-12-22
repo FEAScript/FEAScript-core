@@ -14,15 +14,20 @@
  */
 export function describeDimension(dimension: number[]): string;
 /**
- * Function to read a unit as text
+ * Function to read a unit as text, and with a quantity to check that the unit is one of that quantity. This is the
+ * parser of setUnits, for apps that take a unit from their users (a form field, a value typed with its unit)
  * @param {string} text - The unit, e.g. "mm", "kN*m", "W/(m*K)", "W/(m² K)" or "C"
- * @param {string} [label] - What the unit is for, e.g. "unit of thermalConductivity", for the messages
+ * @param {{ quantity?: import("../types.js").Quantity }} [options] - The `quantity` the unit is for, e.g.
+ *  "temperature"; a unit of another dimension is then refused
  * @returns {{ factor: number, offset: number, dimension: number[] }} The value in SI is factor * value + offset.
  *  The offset is not 0 only for a Celsius or Fahrenheit temperature given alone; the dimension holds the exponents
  *  of length, mass, time, temperature and angle
- * @throws {FEAScriptError} INVALID_INPUT for a unit that is not valid, naming the position in the text
+ * @throws {FEAScriptError} INVALID_INPUT for a unit that is not valid, naming the position in the text, for an
+ *  unknown quantity, and for a unit of another dimension than the quantity
  */
-export function parseUnit(text: string, label?: string): {
+export function parseUnit(text: string, options?: {
+    quantity?: import("../types.js").Quantity;
+}): {
     factor: number;
     offset: number;
     dimension: number[];
@@ -42,20 +47,23 @@ export function readUnits(units: object): Record<string, {
     factor: number;
     offset: number;
 }>;
-export namespace quantityUnits {
-    let length: string;
-    let temperature: string;
-    let thermalConductivity: string;
-    let heatTransferCoefficient: string;
-    let heatSource: string;
-    let velocity: string;
-    let viscosity: string;
-    let pressure: string;
-    let bendingStiffness: string;
-    let distributedLoad: string;
-    let foundationStiffness: string;
-    let force: string;
-    let moment: string;
-    let springStiffness: string;
-    let angle: string;
-}
+/**
+ * The physical quantities of a model and their SI units, the default of each quantity in setUnits
+ */
+export const quantityUnits: Readonly<{
+    length: "m";
+    temperature: "K";
+    thermalConductivity: "W/(m*K)";
+    heatTransferCoefficient: "W/(m^2*K)";
+    heatSource: "W/m^3";
+    velocity: "m/s";
+    viscosity: "Pa*s";
+    pressure: "Pa";
+    bendingStiffness: "N*m^2";
+    distributedLoad: "N/m";
+    foundationStiffness: "N/m^2";
+    force: "N";
+    moment: "N*m";
+    springStiffness: "N/m";
+    angle: "rad";
+}>;
