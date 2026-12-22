@@ -74,7 +74,7 @@ const result = model.solve();
 
 {
   const { header, rows, endsWithLineFeed } = parse(resultToCsv(result));
-  const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
+  const { x: nodesXCoordinates, y: nodesYCoordinates } = result.mesh.nodes;
   assert(header === "node,x,y,temperature", `2D result header is node,x,y,temperature (got ${header})`);
   assert(rows.length === nodesXCoordinates.length, "one row per node");
   assert(endsWithLineFeed, "the text ends with a line feed");
@@ -145,6 +145,37 @@ assert(
   ),
   "y coordinates of the wrong length throw INVALID_INPUT",
 );
+
+{
+  // The coordinates come from mesh.nodes: a result without the deprecated nodesCoordinates exports the same, and
+  // mesh.nodes is used when the two differ
+  const { nodesCoordinates, ...withoutDeprecated } = result;
+  assert(
+    nodesCoordinates && resultToCsv(withoutDeprecated) === resultToCsv(result),
+    "a result without nodesCoordinates exports the same CSV, from mesh.nodes",
+  );
+  const moved = {
+    ...result,
+    mesh: {
+      ...result.mesh,
+      nodes: { x: result.mesh.nodes.x.map((x) => x + 10), y: result.mesh.nodes.y, z: null },
+    },
+  };
+  assert(
+    parse(resultToCsv(moved)).rows.every((row, i) => row[1] === result.mesh.nodes.x[i] + 10),
+    "mesh.nodes is used before nodesCoordinates",
+  );
+  const lineResult = {
+    mesh: { nodes: { x: [0, 0.5, 1], y: null, z: null } },
+    fields: { temperature: [1, 2, 3] },
+    fieldInfo: { temperature: { unit: "C" } },
+    units: { length: "mm" },
+  };
+  assert(
+    resultToCsv(lineResult) === "node,x [mm],temperature [C]\n0,0,1\n1,0.5,2\n2,1,3\n",
+    "a 1D result with mesh.nodes.y null has no y column, and the headers give the units",
+  );
+}
 
 {
   // A result built by hand, without named fields, exports its solution vector as "solution"

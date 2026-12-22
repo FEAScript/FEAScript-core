@@ -131,6 +131,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `resultToCsv` and `downloadResultCsv` read the node coordinates from `mesh.nodes`, not from the deprecated
+  `nodesCoordinates`, which a result will lose when it is removed. A result built by hand with only
+  `nodesCoordinates` is still accepted. Both functions are now in the docs, under Visualization, Export.
 - A conductivity, a viscosity of creeping flow or a beam `EI` that is not positive, and a negative `h` of a
   convection condition, are refused with `INVALID_INPUT`. They solved without a word, to results with no meaning
   (e.g. temperatures below the ambient temperature with `h: -5`); a zero value gave only "The system matrix is

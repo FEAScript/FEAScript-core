@@ -31,13 +31,17 @@ function csvCell(text) {
  *   from 0
  */
 export function resultToCsv(result) {
-  const coordinates = result?.nodesCoordinates;
-  const x = coordinates?.nodesXCoordinates;
+  // The coordinates are in mesh.nodes; a result built by hand may have only the deprecated nodesCoordinates
+  const nodes = result?.mesh?.nodes;
+  const x = nodes ? nodes.x : result?.nodesCoordinates?.nodesXCoordinates;
   if (!x || typeof x.length !== "number") {
-    throw new FEAScriptError("INVALID_INPUT", "The result has no node coordinates (nodesCoordinates).");
+    throw new FEAScriptError(
+      "INVALID_INPUT",
+      "The result has no node coordinates: give the result of solve(), with mesh.nodes.",
+    );
   }
   const nodeCount = x.length;
-  const y = coordinates.nodesYCoordinates;
+  const y = nodes ? nodes.y : result.nodesCoordinates?.nodesYCoordinates;
   // A 1D result has no y coordinates (or an empty array)
   const hasY = Boolean(y) && y.length > 0;
   if (hasY && y.length !== nodeCount) {
