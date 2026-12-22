@@ -131,11 +131,12 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
-- Heat conduction refuses a conductivity that is not positive, and a negative `h` of a convection condition, with
-  `INVALID_INPUT`. They solved without a word, to temperatures with no meaning (e.g. below the ambient temperature
-  with `h: -5`); a zero conductivity gave only "The system matrix is singular". A constant is checked with the
-  input; a function or formula is checked where it is used, and the message names the point in the user's length
-  unit. `h: 0` (an insulated boundary) and a negative heat source (a sink) are still allowed.
+- A conductivity, a viscosity of creeping flow or a beam `EI` that is not positive, and a negative `h` of a
+  convection condition, are refused with `INVALID_INPUT`. They solved without a word, to results with no meaning
+  (e.g. temperatures below the ambient temperature with `h: -5`); a zero value gave only "The system matrix is
+  singular". A constant is checked with the input; a function or formula is checked where it is used, and the
+  message names the point in the user's length unit. `h: 0` (an insulated boundary) and a negative heat source (a
+  sink) are still allowed.
 - A triangle mesh `size` function, or formula, that gives NaN, zero, a negative number, Infinity or a value that is
   not a number at some point throws `INVALID_INPUT`, which names the point and the value. NaN refined nothing and
   a negative size was squared into an area, so both gave a coarse mesh without a word; zero refined until

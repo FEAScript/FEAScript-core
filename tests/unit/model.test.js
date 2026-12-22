@@ -1556,6 +1556,64 @@ function assert(condition, message) {
     "h = 0 and a negative heat source (a sink) still solve",
   );
 
+  // The same for the viscosity of creeping flow and the bending stiffness EI of the beam
+  const cavity = (viscosity, units) =>
+    new FEAScriptModel({
+      model: "creepingFlow",
+      coefficients: { viscosity },
+      geometry: { rectangle: units ? [1000, 1000] : [1, 1] },
+      meshConfig: { elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] },
+      boundaryConditions: {
+        bottom: { type: "constantVelocity", u: 0, v: 0 },
+        left: { type: "constantVelocity", u: 0, v: 0 },
+        top: { type: "constantVelocity", u: 1, v: 0 },
+        right: { type: "constantVelocity", u: 0, v: 0 },
+      },
+      ...(units && { units }),
+    });
+  const cantilever = (EI) =>
+    new FEAScriptModel({
+      model: "eulerBernoulliBeam",
+      coefficients: { EI },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions: 4 },
+      boundaryConditions: { 1: { type: "fixed" }, 5: { type: "force", force: -1 } },
+    });
+  for (const [label, model, text] of [
+    ["a negative viscosity", () => cavity(-1), "viscosity must be positive; got -1"],
+    ["a zero viscosity", () => cavity(0), "viscosity must be positive; got 0"],
+    [
+      "a viscosity function that is negative on the right",
+      () => cavity((x) => (x > 0.5 ? -1 : 1)),
+      "The coefficient viscosity must be positive everywhere in the domain; at (",
+    ],
+    [
+      "a viscosity formula that is negative on the right, in mm",
+      () => cavity("if(x > 500, -1, 1)", { length: "mm" }),
+      "viscosity must be positive everywhere in the domain; at (5",
+    ],
+    [
+      "an EI that gives 0",
+      () => cantilever(() => 0),
+      "The coefficient EI must be positive everywhere in the domain; at (0.",
+    ],
+    [
+      "an EI formula that is negative near the tip",
+      () => cantilever("if(x > 0.8, -2, 1)"),
+      "EI must be positive everywhere in the domain; at (0.8",
+    ],
+  ]) {
+    const failure = failureOf(() => model().solve());
+    assert(
+      failure instanceof FEAScriptError && failure.code === "INVALID_INPUT" && failure.message.includes(text),
+      `${label} throws INVALID_INPUT saying "${text}" (got ${failure?.code}: ${failure?.message})`,
+    );
+  }
+  assert(
+    !failureOf(() => cavity((x) => 1 + x).solve()) && !failureOf(() => cantilever("2 - x").solve()),
+    "a positive viscosity function and a positive EI formula still solve",
+  );
+
   // Zero heat flux on every boundary: the temperature is not determined, for every solver method, in 1D and 2D
   const zeroFluxCases = [
     {

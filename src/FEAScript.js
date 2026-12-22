@@ -102,7 +102,11 @@ const boundaryConditionValueCounts = Object.fromEntries(
 );
 
 // Coefficients that must be positive: a number is checked with the input, a function or formula where it is used
-const positiveCoefficients = { heatConduction: ["thermalConductivity"] };
+const positiveCoefficients = {
+  heatConduction: ["thermalConductivity"],
+  creepingFlow: ["viscosity"],
+  eulerBernoulliBeam: ["EI"],
+};
 
 /**
  * Function to check a coefficient function where it is used, in the user's units: one that gives zero or a
