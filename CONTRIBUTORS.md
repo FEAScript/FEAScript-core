@@ -12,6 +12,7 @@
 - [Mehmet Ali Kaner](https://github.com/mehmetalikaner)
 - [Muhammad Haris](https://github.com/headlessNode)
 - [Omar Elshamy](https://github.com/omarelshamy25x)
+- [Ozgun](https://github.com/zgnpy)
 - [Priyank Bansal](https://github.com/Stu-ops)
 - [sahith](https://github.com/chandrasahith)
 - [sridhar](https://github.com/sridhar-mani)
