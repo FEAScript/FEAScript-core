@@ -206,6 +206,34 @@
           report("Batch on two workers", false, error.message);
         }
 
+        // Workers log at the level of the page: at "none", a worker and the workers of a batch print nothing. The
+        // page cannot read the console of a worker, so runBrowserTests.js reads the lines between the two markers
+        try {
+          FEAScript.logSystem("none");
+          console.log("[quiet-start]");
+          const worker = new FEAScriptWorker();
+          await worker.ping();
+          await worker.setConfig({
+            model: "heatConduction",
+            geometry,
+            meshConfig: mesh,
+            boundaryConditions: Object.fromEntries(conditions),
+          });
+          await worker.solve();
+          worker.terminate();
+          await new FEAScriptModel({
+            model: "heatConduction",
+            geometry,
+            meshConfig: mesh,
+            boundaryConditions: Object.fromEntries(conditions),
+          }).solveBatch([{}, {}], { threads: 2 });
+          console.log("[quiet-end]");
+        } catch (error) {
+          report("Workers at the log level none", false, error.message);
+        } finally {
+          FEAScript.logSystem("basic");
+        }
+
         // 4. Solve with "jacobi-gpu": checks that the WebGPU worker is found in src/workers/ beside dist/.
         // Plain Jacobi converges slowly on the wall above (the convection node is weakly coupled), so this uses
         // 4 elements with both temperatures fixed. wgblas computes in double-double (about 48 bits of mantissa), so

@@ -38,7 +38,7 @@ import { quantityUnits, readUnits } from "./utilities/units.js";
 import { version } from "./version.js";
 import { buildResultFields } from "./visualization/solutionFields.js";
 import { logicalCores, runBatchInWorkers, workersAvailable } from "./workers/batchPool.js";
-import { basicLog, debugLog, warnLog, warnOnce } from "./utilities/logging.js";
+import { basicLog, debugLog, showLicenseNotice, warnLog, warnOnce } from "./utilities/logging.js";
 
 /**
  * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverOptions, SolverMethod,
@@ -415,10 +415,7 @@ export class FEAScriptModel {
     this.units = null; // The units of setUnits, as given, or null: every number is used as given
     this.unitConversions = null; // The factor and offset to SI of each quantity named in units
     // Shown once, with the first model of the page, process or worker, not with every model
-    warnOnce(
-      "license",
-      "FEAScript is provided “as is” without any warranty. The authors are not responsible for any damages or losses that may result from using the software. See the license for more details: https://github.com/FEAScript/FEAScript-core/blob/main/LICENSE",
-    );
+    showLicenseNotice();
     basicLog("FEAScriptModel instance created");
     if (config !== undefined) this.setConfig(config);
   }
