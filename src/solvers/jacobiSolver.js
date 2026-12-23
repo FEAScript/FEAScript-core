@@ -8,8 +8,9 @@
  */
 
 // Internal imports
-import { copyVector, euclideanNorm } from "../linalg/blasUtilities.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
+import { createKernels, jacobiIterations } from "./iterations.js";
+import { runOnThreads, sharedMemoryAvailable } from "../workers/threadPool.js";
 
 /**
  * Function to solve a system of linear equations using the Jacobi iterative method (CPU synchronous version)
@@ -23,13 +24,51 @@ import { SparseMatrix } from "../linalg/sparseMatrix.js";
  *  - converged: Boolean indicating whether the method converged
  */
 export function jacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
-  // Extract options
-  const { maxIterations, tolerance } = options;
+  const { csr, diagonal } = prepareJacobi(systemMatrix);
+  const vectors = jacobiVectors(rightHandSideVector, initialGuess, diagonal.length);
+  const outcome = jacobiIterations(createKernels(vectors, csr, { diagonal }), options);
+  return { solutionVector: vectors[0], iterations: outcome.iterations, converged: outcome.converged };
+}
 
+/**
+ * Function to solve a system of linear equations with the Jacobi method, as jacobiSolver does, on several threads
+ * (see threadPool.js). The result is the same, bit for bit, on any number of threads. Without SharedArrayBuffer,
+ * or with threads ≤ 1, the solve runs on this thread
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {object} [options] - The options of jacobiSolver, and threads: the number of threads
+ * @returns {Promise<object>} What jacobiSolver returns, and threads: the number of threads used
+ * @throws {FEAScriptError} INTERNAL_ERROR if a worker fails
+ */
+export async function jacobiSolverThreaded(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
+  const { threads = 1, maxIterations, tolerance } = options;
+  if (!(threads > 1 && sharedMemoryAvailable())) {
+    return { ...jacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
+  }
+  const { csr, diagonal } = prepareJacobi(systemMatrix);
+  const { outcome, solutionVector } = await runOnThreads({
+    routine: "jacobi",
+    csr,
+    diagonal,
+    vectors: jacobiVectors(rightHandSideVector, initialGuess, diagonal.length),
+    parameters: { maxIterations, tolerance },
+    threads,
+  });
+  return { solutionVector, iterations: outcome.iterations, converged: outcome.converged, threads };
+}
+
+/**
+ * Function to prepare a Jacobi solve: the matrix in CSR format and its diagonal
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @returns {object} csr and diagonal (Float64Array, zero where a row has no diagonal entry)
+ */
+function prepareJacobi(systemMatrix) {
   // Convert the system matrix to compressed sparse row (CSR) format
   const sparseMatrix =
     systemMatrix instanceof SparseMatrix ? systemMatrix : SparseMatrix.fromDense(systemMatrix);
-  const { rowPointers, columnIndices, values } = sparseMatrix.toCSR();
+  const csr = sparseMatrix.toCSR();
+  const { rowPointers, columnIndices, values } = csr;
   const n = sparseMatrix.size;
 
   // Extract the diagonal entries
@@ -39,36 +78,21 @@ export function jacobiSolver(systemMatrix, rightHandSideVector, initialGuess, op
       if (columnIndices[k] === i) diagonal[i] = values[k];
     }
   }
+  return { csr, diagonal };
+}
 
-  // Convert inputs to Float64Arrays for BLAS operations
-  const rhs = new Float64Array(rightHandSideVector);
-  let solutionVector = new Float64Array(initialGuess);
-  let updatedSolutionVector = new Float64Array(n);
-  const diff = new Float64Array(n);
-  const rightHandSideNorm = euclideanNorm(rhs) || 1; // An absolute residual for a zero right-hand side
-
-  // Jacobi update: xNew[i] = (b[i] - sum over j != i of A[i][j] * x[j]) / A[i][i]
-  for (let iter = 0; iter < maxIterations; iter++) {
-    for (let i = 0; i < n; i++) {
-      let offDiagonalSum = 0;
-      for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
-        const j = columnIndices[k];
-        if (j !== i) offDiagonalSum += values[k] * solutionVector[j];
-      }
-      updatedSolutionVector[i] = (rhs[i] - offDiagonalSum) / diagonal[i];
-    }
-
-    // Residual of the current iterate, r = b - A x = D (xNew - x), relative to the right-hand side. The size of
-    // the update alone is not a convergence measure: Jacobi converges slowly, so small updates can remain far
-    // from the solution
-    for (let i = 0; i < n; i++) diff[i] = diagonal[i] * (updatedSolutionVector[i] - solutionVector[i]);
-    const residual = euclideanNorm(diff) / rightHandSideNorm;
-    copyVector(updatedSolutionVector, solutionVector);
-
-    if (residual < tolerance) {
-      return { solutionVector, iterations: iter + 1, converged: true };
-    }
-  }
-
-  return { solutionVector, iterations: maxIterations, converged: false };
+/**
+ * Function to create the vectors of jacobiIterations: x (the initial guess), updated, difference and b
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {number} n - The number of rows
+ * @returns {Float64Array[]} The vectors, in the order of jacobiIterations
+ */
+function jacobiVectors(rightHandSideVector, initialGuess, n) {
+  return [
+    Float64Array.from(initialGuess),
+    new Float64Array(n),
+    new Float64Array(n),
+    Float64Array.from(rightHandSideVector),
+  ];
 }

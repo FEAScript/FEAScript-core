@@ -8,9 +8,10 @@
  */
 
 // Internal imports
-import { euclideanNorm } from "../linalg/blasUtilities.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
 import { createGmresPreconditioner } from "./preconditioners.js";
+import { createKernels, gmresIterations } from "./iterations.js";
+import { runOnThreads, sharedMemoryAvailable } from "../workers/threadPool.js";
 
 // The Krylov basis size before a restart. Each basis vector costs one vector of memory, and each iteration
 // orthogonalizes against all of them, so larger values converge in fewer iterations but cost more per iteration
@@ -41,7 +42,62 @@ export const defaultRestart = 50;
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the preconditioner cannot be built (a zero pivot)
  */
 export function gmresSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
-  // Extract options
+  const { csr, precondition, parameters } = prepareGmres(systemMatrix, options);
+  const vectors = gmresVectors(rightHandSideVector, initialGuess, parameters.restart);
+  const outcome = gmresIterations(createKernels(vectors, csr, { precondition }), parameters);
+  return { solutionVector: vectors[0], iterations: outcome.iterations, converged: outcome.converged };
+}
+
+/**
+ * Function to solve a general system with GMRES, as gmresSolver does, on several threads (see threadPool.js). The
+ * result is the same, bit for bit, on any number of threads. The threads need SharedArrayBuffer and the Jacobi
+ * preconditioner (ILU(0) is sequential); without them, or with threads ≤ 1, the solve runs on this thread
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {object} [options] - The options of gmresSolver, and threads: the number of threads
+ * @returns {Promise<object>} What gmresSolver returns, and threads: the number of threads used
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the preconditioner cannot be built; INTERNAL_ERROR if a worker
+ *  fails
+ */
+export async function gmresSolverThreaded(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
+  const { threads = 1, preconditioner = "ilu0" } = options;
+  if (!(threads > 1 && preconditioner === "jacobi" && sharedMemoryAvailable())) {
+    return { ...gmresSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
+  }
+  const { csr, parameters } = prepareGmres(systemMatrix, options);
+
+  // The inverse diagonal, as the Jacobi preconditioner of gmresSolver computes it, so the result is the same
+  const { rowPointers, columnIndices, values } = csr;
+  const n = rowPointers.length - 1;
+  const inverseDiagonal = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
+      if (columnIndices[k] === i) inverseDiagonal[i] = 1 / values[k];
+    }
+  }
+
+  const { outcome, solutionVector } = await runOnThreads({
+    routine: "gmres",
+    csr,
+    inverseDiagonal,
+    vectors: gmresVectors(rightHandSideVector, initialGuess, parameters.restart),
+    parameters,
+    threads,
+  });
+  return { solutionVector, iterations: outcome.iterations, converged: outcome.converged, threads };
+}
+
+/**
+ * Function to prepare a GMRES solve: the matrix in CSR format, its preconditioner and the parameters of the
+ * iterations, with their defaults
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {object} options - The options of gmresSolver
+ * @returns {object} csr, precondition (apply(r, z), which sets z = M⁻¹ r) and parameters (maxIterations,
+ *  tolerance, restart)
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the preconditioner cannot be built (a zero pivot)
+ */
+function prepareGmres(systemMatrix, options) {
   // Defaults as in solveLinearSystem: without them the loop would neither converge nor reach a limit
   const {
     maxIterations = 10000,
@@ -54,105 +110,25 @@ export function gmresSolver(systemMatrix, rightHandSideVector, initialGuess, opt
   const sparseMatrix =
     systemMatrix instanceof SparseMatrix ? systemMatrix : SparseMatrix.fromDense(systemMatrix);
   const csr = sparseMatrix.toCSR();
-  const { rowPointers, columnIndices, values } = csr;
   const n = sparseMatrix.size;
 
   // z = M⁻¹ r
   const precondition = createGmresPreconditioner(preconditioner, csr, n);
-
-  // y = A x
-  const multiply = (x, y) => {
-    for (let i = 0; i < n; i++) {
-      let sum = 0;
-      for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) sum += values[k] * x[columnIndices[k]];
-      y[i] = sum;
-    }
-  };
-
-  const rhs = Float64Array.from(rightHandSideVector);
-  const solutionVector = new Float64Array(initialGuess);
-  const rightHandSideNorm = euclideanNorm(rhs) || 1; // An absolute residual for a zero right-hand side
   const m = Math.max(1, Math.min(restart, n));
+  return { csr, precondition, parameters: { maxIterations, tolerance, restart: m } };
+}
 
-  // The Krylov basis V (m + 1 vectors), the Hessenberg matrix H stored by columns, the Givens rotations and the
-  // right-hand side g of the small least-squares problem
-  const basis = Array.from({ length: m + 1 }, () => new Float64Array(n));
-  const hessenberg = Array.from({ length: m }, () => new Float64Array(m + 1));
-  const cosines = new Float64Array(m);
-  const sines = new Float64Array(m);
-  const g = new Float64Array(m + 1);
-  const preconditioned = new Float64Array(n);
-  const work = new Float64Array(n);
-  const coefficients = new Float64Array(m);
-
-  let iterations = 0;
-  while (true) {
-    // r = b − A x, computed from the matrix at the start of each cycle
-    multiply(solutionVector, work);
-    const residual = basis[0];
-    for (let i = 0; i < n; i++) residual[i] = rhs[i] - work[i];
-    const beta = euclideanNorm(residual);
-    if (beta / rightHandSideNorm < tolerance) return { solutionVector, iterations, converged: true };
-    if (iterations >= maxIterations) return { solutionVector, iterations, converged: false };
-
-    for (let i = 0; i < n; i++) residual[i] /= beta;
-    g.fill(0);
-    g[0] = beta;
-
-    // Arnoldi with modified Gram-Schmidt, A M⁻¹ V_j = V_{j+1} H_j
-    let j = 0;
-    for (; j < m && iterations < maxIterations; j++) {
-      iterations++;
-      precondition(basis[j], preconditioned);
-      const w = basis[j + 1];
-      multiply(preconditioned, w);
-      const column = hessenberg[j];
-      for (let i = 0; i <= j; i++) {
-        const vi = basis[i];
-        let h = 0;
-        for (let k = 0; k < n; k++) h += w[k] * vi[k];
-        column[i] = h;
-        for (let k = 0; k < n; k++) w[k] -= h * vi[k];
-      }
-      const wNorm = euclideanNorm(w);
-      column[j + 1] = wNorm;
-
-      // The earlier rotations on the new column, then a new rotation that zeroes H[j + 1][j]
-      for (let i = 0; i < j; i++) {
-        const t = cosines[i] * column[i] + sines[i] * column[i + 1];
-        column[i + 1] = -sines[i] * column[i] + cosines[i] * column[i + 1];
-        column[i] = t;
-      }
-      const radius = Math.hypot(column[j], column[j + 1]);
-      cosines[j] = radius === 0 ? 1 : column[j] / radius;
-      sines[j] = radius === 0 ? 0 : column[j + 1] / radius;
-      column[j] = radius;
-      column[j + 1] = 0;
-      g[j + 1] = -sines[j] * g[j];
-      g[j] = cosines[j] * g[j];
-
-      // |g[j + 1]| is the residual norm of the current iterate; a zero wNorm means the Krylov space is exhausted
-      // (a "lucky breakdown"): the iterate is then exact
-      if (Math.abs(g[j + 1]) / rightHandSideNorm < tolerance || wNorm === 0) {
-        j++;
-        break;
-      }
-      for (let k = 0; k < n; k++) w[k] /= wNorm;
-    }
-
-    // y from the triangular system H y = g, then x += M⁻¹ V y
-    for (let i = j - 1; i >= 0; i--) {
-      let sum = g[i];
-      for (let k = i + 1; k < j; k++) sum -= hessenberg[k][i] * coefficients[k];
-      coefficients[i] = hessenberg[i][i] === 0 ? 0 : sum / hessenberg[i][i];
-    }
-    work.fill(0);
-    for (let i = 0; i < j; i++) {
-      const vi = basis[i];
-      const yi = coefficients[i];
-      for (let k = 0; k < n; k++) work[k] += yi * vi[k];
-    }
-    precondition(work, preconditioned);
-    for (let k = 0; k < n; k++) solutionVector[k] += preconditioned[k];
-  }
+/**
+ * Function to create the vectors of gmresIterations: x (the initial guess), b, preconditioned, work and the m + 1
+ * vectors of the Krylov basis
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {number} m - The size of the Krylov basis before a restart
+ * @returns {Float64Array[]} The vectors, in the order of gmresIterations
+ */
+function gmresVectors(rightHandSideVector, initialGuess, m) {
+  const n = rightHandSideVector.length;
+  const vectors = [Float64Array.from(initialGuess), Float64Array.from(rightHandSideVector)];
+  for (let k = 0; k < m + 3; k++) vectors.push(new Float64Array(n));
+  return vectors;
 }

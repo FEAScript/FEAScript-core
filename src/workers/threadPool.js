@@ -22,7 +22,7 @@
 // (rollup.lite.config.js)
 
 // Internal imports
-import { pcgIterations } from "../solvers/pcgIterations.js";
+import { gmresIterations, jacobiIterations, pcgIterations } from "../solvers/iterations.js";
 import { reductionBlockSize } from "../linalg/reductions.js";
 import { FEAScriptError } from "../utilities/errors.js";
 
@@ -49,7 +49,7 @@ export function sharedMemoryAvailable() {
  * threads. The leader (index 0) runs the iterations, starting each operation on every thread; the others wait at
  * the barrier for the next operation until the leader stops them
  * @param {object} port - listen(handler), called with each message, and send(message), to the calling thread
- * @param {object} routines - The iterations by name, e.g. { pcg: pcgIterations }
+ * @param {object} routines - The iterations by name (see iterations.js): pcg, jacobi and gmres
  */
 function kernelWorker(port, routines) {
   // The operations, and the slots of the control array that the leader and the others share
@@ -61,19 +61,24 @@ function kernelWorker(port, routines) {
   const PRECONDITION = 5;
   const COPY = 6;
   const UPDATE = 7;
+  const DIVIDE = 8;
+  const ZERO = 9;
+  const JACOBI_SWEEP = 10;
   const GENERATION = 0; // Raised by the leader to start each operation
   const ARRIVED = 1; // The workers other than the leader that have finished the operation
   const OPERATION = 2;
   const FIRST = 3; // The vectors of the operation
   const SECOND = 4;
   const THIRD = 5;
-  const FAILED = 6; // Set by a worker whose operation threw
+  const FOURTH = 6;
+  const FAILED = 7; // Set by a worker whose operation threw
 
   port.listen((job) => {
     const { index, threads, n, blockSize, buffers } = job;
     const rowPointers = new Int32Array(buffers.rowPointers);
     const columnIndices = new Int32Array(buffers.columnIndices);
     const values = new Float64Array(buffers.values);
+    const diagonal = new Float64Array(buffers.diagonal);
     const inverseDiagonal = new Float64Array(buffers.inverseDiagonal);
     const vectors = buffers.vectors.map((buffer) => new Float64Array(buffer));
     const control = new Int32Array(buffers.control);
@@ -87,8 +92,8 @@ function kernelWorker(port, routines) {
     const low = firstBlock * blockSize;
     const high = Math.min(n, lastBlock * blockSize);
 
-    // The same arithmetic, entry by entry, as createPcgKernels and blockedDot on one thread
-    const run = (operation, first, second, third, alpha) => {
+    // The same arithmetic, entry by entry, as createKernels (iterations.js) and blockedDot on one thread
+    const run = (operation, first, second, third, fourth, alpha) => {
       if (operation === MULTIPLY) {
         const from = vectors[first];
         const to = vectors[second];
@@ -127,6 +132,25 @@ function kernelWorker(port, routines) {
         const from = vectors[first];
         const to = vectors[second];
         for (let i = low; i < high; i++) to[i] = from[i] + alpha * to[i];
+      } else if (operation === DIVIDE) {
+        const to = vectors[first];
+        for (let i = low; i < high; i++) to[i] /= alpha;
+      } else if (operation === ZERO) {
+        vectors[first].fill(0, low, high);
+      } else if (operation === JACOBI_SWEEP) {
+        const x = vectors[first];
+        const updated = vectors[second];
+        const residual = vectors[third];
+        const b = vectors[fourth];
+        for (let i = low; i < high; i++) {
+          let offDiagonalSum = 0;
+          for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
+            const j = columnIndices[k];
+            if (j !== i) offDiagonalSum += values[k] * x[j];
+          }
+          updated[i] = (b[i] - offDiagonalSum) / diagonal[i];
+          residual[i] = diagonal[i] * (updated[i] - x[i]);
+        }
       }
     };
 
@@ -139,7 +163,7 @@ function kernelWorker(port, routines) {
         const operation = control[OPERATION];
         if (operation !== STOP) {
           try {
-            run(operation, control[FIRST], control[SECOND], control[THIRD], scalars[0]);
+            run(operation, control[FIRST], control[SECOND], control[THIRD], control[FOURTH], scalars[0]);
           } catch {
             Atomics.store(control, FAILED, 1);
           }
@@ -150,16 +174,17 @@ function kernelWorker(port, routines) {
     }
 
     // The leader: start an operation on every worker, run its own part, and wait for the others
-    const dispatch = (operation, first = 0, second = 0, third = 0, alpha = 0) => {
+    const dispatch = (operation, first = 0, second = 0, third = 0, fourth = 0, alpha = 0) => {
       control[OPERATION] = operation;
       control[FIRST] = first;
       control[SECOND] = second;
       control[THIRD] = third;
+      control[FOURTH] = fourth;
       scalars[0] = alpha;
       Atomics.store(control, ARRIVED, 0);
       Atomics.add(control, GENERATION, 1);
       Atomics.notify(control, GENERATION);
-      if (operation !== STOP) run(operation, first, second, third, alpha);
+      if (operation !== STOP) run(operation, first, second, third, fourth, alpha);
       for (let arrived = Atomics.load(control, ARRIVED); arrived < threads - 1; ) {
         Atomics.wait(control, ARRIVED, arrived);
         arrived = Atomics.load(control, ARRIVED);
@@ -175,11 +200,14 @@ function kernelWorker(port, routines) {
         for (let block = 0; block < blocks; block++) total += partials[block];
         return total;
       },
-      axpy: (alpha, source, target) => dispatch(AXPY, source, target, 0, alpha),
+      axpy: (alpha, source, target) => dispatch(AXPY, source, target, 0, 0, alpha),
       subtract: (first, second, target) => dispatch(SUBTRACT, first, second, target),
-      precondition: (source, target) => dispatch(PRECONDITION, source, target),
+      divide: (target, divisor) => dispatch(DIVIDE, target, 0, 0, 0, divisor),
+      zero: (target) => dispatch(ZERO, target),
       copy: (source, target) => dispatch(COPY, source, target),
-      update: (source, beta, target) => dispatch(UPDATE, source, target, 0, beta),
+      update: (source, beta, target) => dispatch(UPDATE, source, target, 0, 0, beta),
+      precondition: (source, target) => dispatch(PRECONDITION, source, target),
+      jacobiSweep: (x, updated, difference, b) => dispatch(JACOBI_SWEEP, x, updated, difference, b),
     };
     let outcome;
     let failure = null;
@@ -195,7 +223,7 @@ function kernelWorker(port, routines) {
 }
 
 // The source of the workers, in Node.js (worker_threads, CommonJS) and in a browser (a classic worker)
-const routinesSource = `{ pcg: (${pcgIterations}) }`;
+const routinesSource = `{ pcg: (${pcgIterations}), jacobi: (${jacobiIterations}), gmres: (${gmresIterations}) }`;
 const nodeWorkerSource =
   `const { parentPort } = require("node:worker_threads");\n(${kernelWorker})(` +
   `{ listen: (handle) => parentPort.on("message", handle), send: (message) => parentPort.postMessage(message) }, ` +
@@ -278,11 +306,12 @@ function shared(Type, array) {
 /**
  * Function to run the iterations of an iterative solver on several threads
  * @param {object} job - The job:
- *  - routine: The iterations to run, "pcg" (see pcgIterations)
+ *  - routine: The iterations to run, "pcg", "jacobi" or "gmres" (see iterations.js)
  *  - csr: The matrix in CSR format: rowPointers, columnIndices, values
- *  - inverseDiagonal: The inverse of the diagonal of the matrix, for the Jacobi preconditioner
- *  - vectors: The vectors of the iterations, in their order (for "pcg": x, r, z, p, q, b); x is the initial guess
- *  - parameters: The parameters of the iterations (for "pcg": maxIterations, tolerance)
+ *  - diagonal: The diagonal of the matrix, for the Jacobi method (optional)
+ *  - inverseDiagonal: The inverse of the diagonal of the matrix, for the Jacobi preconditioner (optional)
+ *  - vectors: The vectors of the iterations, in their order; the first, x, is the initial guess
+ *  - parameters: The parameters of the iterations, such as maxIterations and tolerance
  *  - threads: The number of threads, at least 2
  * @returns {Promise<object>} outcome, what the iterations return, and solutionVector, the vector x at the end
  * @throws {FEAScriptError} INTERNAL_ERROR when a worker fails; WORKER_UNAVAILABLE when no worker can start
@@ -293,7 +322,7 @@ export function runOnThreads(job) {
   return run;
 }
 
-async function runJob({ routine, csr, inverseDiagonal, vectors, parameters, threads }) {
+async function runJob({ routine, csr, diagonal = [], inverseDiagonal = [], vectors, parameters, threads }) {
   while (pool.workers.length < threads) pool.workers.push(await startKernelWorker());
   const workers = pool.workers.slice(0, threads);
   const n = vectors[0].length;
@@ -301,6 +330,7 @@ async function runJob({ routine, csr, inverseDiagonal, vectors, parameters, thre
     rowPointers: shared(Int32Array, csr.rowPointers),
     columnIndices: shared(Int32Array, csr.columnIndices),
     values: shared(Float64Array, csr.values),
+    diagonal: shared(Float64Array, diagonal),
     inverseDiagonal: shared(Float64Array, inverseDiagonal),
     vectors: vectors.map((vector) => shared(Float64Array, vector)),
     control: new SharedArrayBuffer(8 * Int32Array.BYTES_PER_ELEMENT),

@@ -10,7 +10,7 @@
 // Internal imports
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
 import { createPreconditioner } from "./preconditioners.js";
-import { createPcgKernels, pcgIterations } from "./pcgIterations.js";
+import { createKernels, pcgIterations } from "./iterations.js";
 import { runOnThreads, sharedMemoryAvailable } from "../workers/threadPool.js";
 import { FEAScriptError } from "../utilities/errors.js";
 
@@ -93,7 +93,7 @@ function assertSymmetric(csr, n) {
 export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
   const { csr, rowSigns, precondition } = preparePcg(systemMatrix, options.preconditioner);
   const vectors = pcgVectors(rightHandSideVector, initialGuess, rowSigns);
-  const outcome = pcgIterations(createPcgKernels(vectors, csr, precondition), options);
+  const outcome = pcgIterations(createKernels(vectors, csr, { precondition }), options);
   return pcgResult(outcome, vectors[0]);
 }
 
