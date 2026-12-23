@@ -354,6 +354,15 @@
  * @property {AbortSignal} [signal] - Stops the batch and its workers; the promise then rejects with its reason
  * @property {(index: number, result: SolveResult | Error) => void} [onResult] - Called as each run finishes, with
  *  the index of the run and its result, or its error when it fails
+ * @property {string | URL} [workerUrl] - In the browser, the URL of feascript-worker.esm.js, for a page built with
+ *  a bundler such as Vite or webpack, which does not keep it beside feascript.esm.js
+ */
+
+/**
+ * The options of new FEAScriptWorker()
+ * @typedef {object} FEAScriptWorkerOptions
+ * @property {string | URL} [workerUrl] - The URL of feascript-worker.esm.js, for a page built with a bundler such
+ *  as Vite or webpack, which does not keep it beside feascript.esm.js
  */
 
 // ─── Results ──────────────────────────────────────────────────────
@@ -455,7 +464,7 @@
 /**
  * The code of a FEAScriptError
  * @typedef {"INVALID_INPUT" | "UNSUPPORTED_MESH" | "MESH_TOO_FINE" | "UNSUPPORTED_SOLVER" | "NOT_CONVERGED"
- *  | "SINGULAR_MATRIX" | "NON_FINITE_VALUES" | "INTERNAL_ERROR"} ErrorCode
+ *  | "SINGULAR_MATRIX" | "NON_FINITE_VALUES" | "WORKER_UNAVAILABLE" | "INTERNAL_ERROR"} ErrorCode
  */
 
 export {};

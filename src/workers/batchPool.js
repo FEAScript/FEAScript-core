@@ -45,17 +45,20 @@ export async function logicalCores() {
 
 /**
  * Function to start a worker in the browser, on the worker bundle of FEAScriptWorker
+ * @param {string | URL} [workerUrl] - The URL of the worker file, when a bundler moved it
  * @returns {Promise<object>} The worker: run(config) resolves with { result } or, when the run fails, { error };
  *  stop() ends the worker
  */
-async function startBrowserWorker() {
+async function startBrowserWorker(workerUrl) {
   if (typeof Worker === "undefined") {
     throw new FEAScriptError(
-      "UNSUPPORTED_SOLVER",
+      "WORKER_UNAVAILABLE",
       "This page cannot start web workers; use solveBatch(runs, { threads: 1 }).",
     );
   }
-  const worker = new FEAScriptWorker();
+  const worker = new FEAScriptWorker({ workerUrl });
+  // A worker that cannot start stops the batch, rather than failing each of its runs
+  await worker.started;
   return {
     async run(config) {
       try {
@@ -146,12 +149,13 @@ export async function startNodeWorker(libraryUrl) {
  *  - signal: An AbortSignal that stops the batch and its workers
  *  - onResult: Called with (index, result) as each run finishes
  *  - firstIndex: The index of the first of these runs in the whole batch (default 0), for onResult and errors
+ *  - workerUrl: In the browser, the URL of the worker file, when a bundler moved it
  * @returns {Promise<Array<object|Error>>} The results, in the order of the runs, with the error of each run
  *  that fails in its place
- * @throws {FEAScriptError} INTERNAL_ERROR when a worker itself fails; the reason of the signal when it aborts;
- *  the error that onResult throws
+ * @throws {FEAScriptError} WORKER_UNAVAILABLE when a worker cannot start; INTERNAL_ERROR when a worker itself
+ *  fails; the reason of the signal when it aborts; the error that onResult throws
  */
-export async function runBatchInWorkers(configs, { threads, signal, onResult, firstIndex = 0 }) {
+export async function runBatchInWorkers(configs, { threads, signal, onResult, firstIndex = 0, workerUrl }) {
   const results = new Array(configs.length);
   const workers = [];
   let next = 0;
@@ -172,9 +176,13 @@ export async function runBatchInWorkers(configs, { threads, signal, onResult, fi
     fail(signal.reason ?? Object.assign(new Error("The batch was aborted."), { name: "AbortError" }));
   signal?.addEventListener("abort", onAbort, { once: true });
 
-  const start = isNode ? startNodeWorker : startBrowserWorker;
+  const start = isNode ? () => startNodeWorker() : () => startBrowserWorker(workerUrl);
   try {
-    for (let i = 0; i < threads && !failure; i++) workers.push(await start());
+    // The workers start together; when one cannot start, the batch stops, and those that started are stopped
+    const starts = await Promise.allSettled(Array.from({ length: threads }, () => start()));
+    starts.forEach((started) => started.status === "fulfilled" && workers.push(started.value));
+    const notStarted = starts.find((started) => started.status === "rejected");
+    if (notStarted) throw notStarted.reason;
     await Promise.all(
       workers.map(async (worker) => {
         while (!failure && next < configs.length) {

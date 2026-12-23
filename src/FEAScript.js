@@ -1757,7 +1757,8 @@ export class FEAScriptModel {
    * @param {BatchRun[]} runs - The changes of each run, in the form of a config object (see setConfig), e.g.
    *  `{ coefficients: { k: 50 } }` or `{ boundaryConditions: { top: { type: "convection", h: 10,
    *  ambientTemperature: 20 } } }`
-   * @param {SolveBatchOptions} [options] - threads ("auto" or a number), signal and onResult
+   * @param {SolveBatchOptions} [options] - threads ("auto" or a number), signal, onResult and, in the browser,
+   *  workerUrl
    * @returns {Promise<Array<SolveResult | Error>>} The results, in the order of the runs. A run that fails while
    *  solving (e.g. NOT_CONVERGED) does not stop the others: its error, with "Run i: " before its message and its
    *  code kept, is in its place among the results, so check each with `result instanceof Error`
@@ -1779,13 +1780,13 @@ export class FEAScriptModel {
     if (!isPlainObject(options)) {
       problems.push(`The options must be an object, e.g. { threads: 4 }; got ${describeValue(options)}.`);
     } else {
-      const optionKeys = ["threads", "signal", "onResult"];
+      const optionKeys = ["threads", "signal", "onResult", "workerUrl"];
       Object.keys(options)
         .filter((key) => !optionKeys.includes(key))
         .forEach((key) =>
           problems.push(`Unknown option ${key}. Options of solveBatch: ${optionKeys.join(", ")}.`),
         );
-      const { threads, signal, onResult } = options;
+      const { threads, signal, onResult, workerUrl } = options;
       if (threads !== undefined && threads !== "auto" && !(Number.isInteger(threads) && threads > 0)) {
         problems.push(`Option threads must be "auto" or a positive integer; got ${describeValue(threads)}.`);
       }
@@ -1795,10 +1796,15 @@ export class FEAScriptModel {
       if (onResult !== undefined && typeof onResult !== "function") {
         problems.push("Option onResult must be a function.");
       }
+      if (workerUrl !== undefined && typeof workerUrl !== "string" && !(workerUrl instanceof URL)) {
+        problems.push(
+          `Option workerUrl must be a URL, as text or a URL object; got ${describeValue(workerUrl)}.`,
+        );
+      }
     }
     FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
-    const { threads = "auto", signal, onResult } = options;
+    const { threads = "auto", signal, onResult, workerUrl } = options;
     signal?.throwIfAborted?.();
 
     // Every run is checked here, so that a misspelled key or a formula that is not valid stops the batch before
@@ -1872,6 +1878,7 @@ export class FEAScriptModel {
       signal,
       firstIndex: first,
       onResult,
+      workerUrl,
     });
     rest.forEach((result, offset) => (results[first + offset] = result));
     return results;
