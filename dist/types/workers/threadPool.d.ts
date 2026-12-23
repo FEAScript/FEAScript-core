@@ -14,7 +14,8 @@
  */
 export function sharedMemoryAvailable(): boolean;
 /**
- * Function to stop every worker of the pool. The next threaded solve starts new ones
+ * Function to stop every worker of the pool, and the solve running on it, which then throws INTERNAL_ERROR. The
+ * next threaded solve starts new workers
  */
 export function terminateThreadPool(): void;
 /**
@@ -28,6 +29,7 @@ export function terminateThreadPool(): void;
  *  - parameters: The parameters of the iterations, such as maxIterations and tolerance
  *  - threads: The number of threads, at least 2
  * @returns {Promise<object>} outcome, what the iterations return, and solutionVector, the vector x at the end
- * @throws {FEAScriptError} INTERNAL_ERROR when a worker fails; WORKER_UNAVAILABLE when no worker can start
+ * @throws {FEAScriptError} INTERNAL_ERROR when a worker fails or the pool is stopped; WORKER_UNAVAILABLE when a
+ *  worker cannot start (then, and in every later call, before anything runs)
  */
 export function runOnThreads(job: object): Promise<object>;
