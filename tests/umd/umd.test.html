@@ -166,6 +166,32 @@
           report("Worker triangles with a size function", false, error.message);
         }
 
+        // 3b2. solveAsync with threads: on this page, which is not cross-origin isolated, SharedArrayBuffer is
+        // missing, so the solve runs on one thread with the bits of solve()
+        try {
+          const threadedModel = () =>
+            new FEAScriptModel({
+              model: "heatConduction",
+              geometry: { rectangle: [4, 2] },
+              meshConfig: { elements: "quadrilaterals", elementOrder: "quadratic", divisions: [20, 10] },
+              boundaryConditions: {
+                bottom: { type: "constantTemperature", temperature: 200 },
+                top: { type: "convection", h: 1, ambientTemperature: 20 },
+              },
+              solver: { method: "pcg" },
+            });
+          const once = threadedModel().solve();
+          const threaded = await threadedModel().solveAsync({ threads: 2 });
+          const same = threaded.solutionVector.every((value, i) => Object.is(value, once.solutionVector[i]));
+          report(
+            "solveAsync({ threads: 2 }) without cross-origin isolation runs on one thread, bit for bit",
+            same && threaded.info.threads === (self.crossOriginIsolated ? 2 : 1),
+            `threads used: ${threaded.info.threads}`,
+          );
+        } catch (error) {
+          report("solveAsync with threads", false, error.message);
+        }
+
         // 3c. A batch on two workers (solveBatch): each result is the same, bit for bit, as a main-thread solve
         try {
           const config = {
@@ -294,7 +320,7 @@
               return model;
             };
             const reference = Array.from(createModel("lusolve").solve().solutionVector);
-            const result = await createModel("jacobi-gpu").solveAsync(null, { maxIterations: 500 });
+            const result = await createModel("jacobi-gpu").solveAsync({ maxIterations: 500 });
             const gpuSolution = Array.from(result.solutionVector);
             const maxDiff = Math.max(...gpuSolution.map((value, i) => Math.abs(value - reference[i])));
             report("WebGPU solve matches LU", maxDiff < 1e-6, `max difference ${maxDiff}`);

@@ -204,7 +204,13 @@ async function solveInWorker() {
   worker.terminate();
 }
 async function solveOnGpu() {
-  const gpuResult: SolveResult = await model.solveAsync(null, { maxIterations: 5000 });
+  const gpuResult: SolveResult = await model.solveAsync({ maxIterations: 5000 });
+  const deprecatedForm: SolveResult = await model.solveAsync(null, { maxIterations: 5000 });
+}
+async function solveOnThreads() {
+  const threaded: SolveResult = await model.solveAsync({ threads: "auto", tolerance: 1e-10 });
+  const threadsUsed: number = threaded.info.threads;
+  const four: SolveResult = await model.solveAsync({ threads: 4 });
 }
 
 // A whole model as one config object: a geometry with mesh settings, or a mesh

@@ -993,7 +993,7 @@ function assert(condition, message) {
         return model;
       };
       const reference = createModel("lusolve").solve().solutionVector;
-      const gpuResult = await createModel("jacobi-gpu").solveAsync(engine, { maxIterations: 2000 });
+      const gpuResult = await createModel("jacobi-gpu").solveAsync({ computeEngine: engine, maxIterations: 2000 });
       const modelDifference = maxDifference(gpuResult.solutionVector, reference);
       assert(
         modelDifference < 1e-6 && gpuResult.info.residual < 1e-8,

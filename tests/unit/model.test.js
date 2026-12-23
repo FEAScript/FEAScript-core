@@ -1461,13 +1461,14 @@ function assert(condition, message) {
     "Jacobi on a beam, which diverges, throws NOT_CONVERGED",
   );
 
-  const asyncFailure = await beamModel("lusolve")
-    .solveAsync()
-    .then(
-      () => null,
-      (failure) => failure,
-    );
-  assert(asyncFailure?.code === "UNSUPPORTED_SOLVER", "solveAsync refuses what it cannot solve");
+  // solveAsync solves every model and method that solve() does, on one thread for a direct solver
+  const beamOnce = beamModel("lusolve").solve();
+  const beamAsync = await beamModel("lusolve").solveAsync();
+  assert(
+    beamAsync.solutionVector.every((value, i) => Object.is(value, beamOnce.solutionVector[i])) &&
+      beamAsync.info.threads === 1,
+    "solveAsync solves a beam with lusolve as solve() does, on one thread",
+  );
 
   // A singular system reaches the solver, which finds it: the general-form PDE with no diffusion
   for (const solverMethod of ["frontal", "lusolve"]) {
