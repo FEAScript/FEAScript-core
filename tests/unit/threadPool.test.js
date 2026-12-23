@@ -27,6 +27,11 @@
  *    run on one thread
  * Errors:
  *  - A symmetric indefinite matrix throws UNSUPPORTED_SOLVER from the threads
+ *  - Ten solves in a row of 3,000 iterations each on 3 threads give the same bits every time: a worker woken
+ *    before the next operation once ran the last one again, counted twice at the barrier, and let the leader go
+ *    on while another worker was still working (about one solve in eight was wrong)
+ *  - An operation that throws in the workers, an unknown routine and a pool stopped during a solve each throw
+ *    INTERNAL_ERROR instead of hanging, and the next solve works
  *  - Too few iterations give converged: false; solveLinearSystemAsync then throws NOT_CONVERGED
  *
  * Run: node tests/unit/threadPool.test.js (or npm test)
@@ -41,7 +46,7 @@ import { gmresSolver, gmresSolverThreaded } from "../../src/solvers/gmresSolver.
 import { SparseMatrix } from "../../src/linalg/sparseMatrix.js";
 import { relativeResidual, solveLinearSystemAsync } from "../../src/solvers/linearSystemSolver.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
-import { terminateThreadPool } from "../../src/workers/threadPool.js";
+import { runOnThreads, terminateThreadPool } from "../../src/workers/threadPool.js";
 import { basicLog, errorLog, logSystem } from "../../src/utilities/logging.js";
 
 basicLog("");
@@ -60,6 +65,12 @@ function assert(condition, message) {
     passed++;
   }
 }
+
+// A hang must fail the test, not hold the machine: stop after 10 minutes (the file takes about one)
+setTimeout(() => {
+  errorLog("FAIL: the thread pool tests did not finish within 10 minutes");
+  process.exit(1);
+}, 600000).unref();
 
 const sameBits = (first, second) =>
   first.length === second.length && first.every((value, i) => Object.is(value, second[i]));
@@ -308,6 +319,71 @@ const options = { maxIterations: 10000, tolerance: 1e-8 };
       `solveLinearSystemAsync("${method}") on 2 threads (residual ${result.residual.toExponential(2)})`,
     );
   }
+}
+
+{
+  basicLog("");
+  basicLog("[7] Failures end the solve instead of hanging");
+  const n = 3 * 4096;
+  const tridiagonal = new SparseMatrix(n);
+  for (let i = 0; i < n; i++) {
+    tridiagonal.setValue(i, i, 2);
+    if (i > 0) tridiagonal.setValue(i, i - 1, -1);
+    if (i < n - 1) tridiagonal.setValue(i, i + 1, -1);
+  }
+  const csr = tridiagonal.toCSR();
+  const b = Array.from({ length: n }, (_, i) => Math.cos(i));
+  const options = { maxIterations: 20000, tolerance: 1e-10 };
+  const reference = pcgSolver(tridiagonal, b, new Float64Array(n), options);
+
+  const capped = { maxIterations: 3000, tolerance: 1e-14 };
+  const cappedReference = pcgSolver(tridiagonal, b, new Float64Array(n), capped);
+  let repeatedSame = true;
+  for (let round = 0; round < 10; round++) {
+    const result = await pcgSolverThreaded(tridiagonal, b, new Float64Array(n), { ...capped, threads: 3 });
+    repeatedSame &&= sameBits(result.solutionVector, cappedReference.solutionVector);
+  }
+  assert(repeatedSame, "Ten solves in a row on 3 threads: the same bits every time");
+  const works = async () =>
+    sameBits(
+      (await pcgSolverThreaded(tridiagonal, b, new Float64Array(n), { ...options, threads: 3 }))
+        .solutionVector,
+      reference.solutionVector,
+    );
+
+  // Only the first vector: every thread fails at its first operation on a missing one
+  const missingVectors = () =>
+    runOnThreads({
+      routine: "pcg",
+      csr,
+      inverseDiagonal: new Float64Array(n).fill(0.5),
+      vectors: [new Float64Array(n)],
+      parameters: options,
+      threads: 3,
+    });
+  assert(
+    await throwsCode(missingVectors, "INTERNAL_ERROR"),
+    "An operation that throws in the workers: INTERNAL_ERROR",
+  );
+  assert(await works(), "The next solve works");
+
+  const unknownRoutine = () =>
+    runOnThreads({ routine: "none", csr, vectors: [new Float64Array(n)], parameters: options, threads: 2 });
+  assert(await throwsCode(unknownRoutine, "INTERNAL_ERROR"), "An unknown routine: INTERNAL_ERROR");
+
+  // A stop while the workers start, and one while they solve (the solve takes about a second)
+  const starting = pcgSolverThreaded(tridiagonal, b, new Float64Array(n), { ...options, threads: 3 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  terminateThreadPool();
+  assert(
+    await throwsCode(() => starting, "INTERNAL_ERROR"),
+    "A pool stopped while it starts: INTERNAL_ERROR",
+  );
+  assert(await works(), "The next solve starts a new pool and works");
+  const running = pcgSolverThreaded(tridiagonal, b, new Float64Array(n), { ...options, threads: 3 });
+  setTimeout(terminateThreadPool, 200);
+  assert(await throwsCode(() => running, "INTERNAL_ERROR"), "A pool stopped during a solve: INTERNAL_ERROR");
+  assert(await works(), "The next solve starts a new pool and works");
 }
 
 terminateThreadPool();
