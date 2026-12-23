@@ -1838,10 +1838,12 @@ export class FEAScriptModel {
       workerCount = 1;
     }
 
-    // The runs solved one after another in the calling thread, from run `first` on
+    // The runs solved one after another in the calling thread, from run `first` on. Between runs the event loop
+    // runs, so that an abort takes effect before the next run and a page can show the progress of onResult
     const results = new Array(configs.length);
-    const solveHere = (first, last) => {
+    const solveHere = async (first, last) => {
       for (let index = first; index < last; index++) {
+        if (index > first) await new Promise((resolve) => setTimeout(resolve, 0));
         signal?.throwIfAborted?.();
         const model = new FEAScriptModel();
         model.setConfig(configs[index]);
@@ -1855,7 +1857,7 @@ export class FEAScriptModel {
     };
 
     if (workerCount <= 1) {
-      solveHere(0, configs.length);
+      await solveHere(0, configs.length);
       return results;
     }
 
@@ -1864,11 +1866,11 @@ export class FEAScriptModel {
     let first = 0;
     if (threads === "auto") {
       const start = performance.now();
-      solveHere(0, 1);
+      await solveHere(0, 1);
       first = 1;
       const remaining = configs.length - 1;
       if ((performance.now() - start) * remaining < workerStartupTime) {
-        solveHere(1, configs.length);
+        await solveHere(1, configs.length);
         return results;
       }
       workerCount = Math.min(workerCount, remaining);
