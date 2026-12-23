@@ -22,7 +22,7 @@ export function pcgIterations(kernels: object, parameters: object): object;
  * starting iterate, r = b − A x = D (updated − x), relative to the right-hand side: the size of the update alone is
  * not a convergence measure, since Jacobi converges slowly and small updates can remain far from the solution
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
- *  on return), updated (1), difference (2) and b (3, the right-hand side)
+ *  on return), updated (1, every other iterate), difference (2) and b (3, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
  * @returns {object} iterations and converged
  */
