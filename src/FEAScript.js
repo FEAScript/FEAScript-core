@@ -9,7 +9,7 @@
 
 // Internal imports
 import { newtonRaphsonSteps, runLinearSolves } from "./solvers/newtonRaphson.js";
-import { solveLinearSystem, solveLinearSystemAsync } from "./solvers/linearSystemSolver.js";
+import { shouldFallBack, solveLinearSystem, solveLinearSystemAsync } from "./solvers/linearSystemSolver.js";
 import { gmresPreconditioners, pcgPreconditioners } from "./solvers/preconditioners.js";
 import { generateMesh, prepareMesh, readMesh, readMeshConfig } from "./mesh/meshUtils.js";
 import { readGeometry, translateOldMeshConfig } from "./mesh/geometry.js";
@@ -150,8 +150,10 @@ const workerStartupTime = 2000;
 
 // solveAsync with threads: "auto" uses one thread below this number of unknowns, where starting the threads and
 // meeting at the barrier cost more than they save, and at most autoThreads above it: the matrix-vector product is
-// limited by memory bandwidth, and 8 threads were no faster than 4 (#139). To be tuned by the benchmarks
-const autoThreadsMinimumUnknowns = 20000;
+// limited by memory bandwidth, and 8 threads were no faster than 4 (#139). From the threads benchmark
+// (FEAScript-benchmark, heatConduction2DFinThreads, Ryzen 5 9600X): PCG with Jacobi on 4 threads was 1.1× faster
+// than one thread at 5,151 unknowns (less than the start of the pool on a first solve) and 2.2× at 20,301
+const autoThreadsMinimumUnknowns = 10000;
 const autoThreads = 4;
 
 // The solver methods that run on several threads (with the "jacobi" preconditioner for "pcg" and "gmres")
@@ -171,8 +173,11 @@ const supportedSolverMethods = {
 // Every solver method, for the check of the solver options
 const solverMethods = ["lusolve", "jacobi", "frontal", "pcg", "gmres", "jacobi-gpu"];
 
-// The solver method of a new model, and of a model that setConfig sets without a solver
+// The solver method of a model whose method is not set (see resolveSolverMethod): "pcg", with the "ic0"
+// preconditioner, for the models whose system is symmetric positive definite, and "lusolve" for the others. The
+// lite build, which has no "lusolve", uses "frontal" for both (rollup.lite.config.js)
 const defaultSolverMethod = "lusolve";
+const symmetricDefaultSolverMethod = "pcg";
 
 // The preconditioners of each iterative method that takes one
 const preconditionersOfMethod = { pcg: pcgPreconditioners, gmres: gmresPreconditioners };
@@ -410,6 +415,7 @@ export class FEAScriptModel {
     this.mesh = null; // The mesh object: set by setMesh, or generated from the geometry at the first solve
     this.boundaryConditions = {};
     this.solverMethod = defaultSolverMethod;
+    this.solverMethodSet = false; // Whether the solver method was set; if not, resolveSolverMethod chooses it
     this.solverOptions = null; // The solver options of setModelConfig
     this.coefficientFunctions = null; // Add storage for coefficient functions
     // The inputs as given, for toConfig: the coefficients of setConfig (numbers, formulas or functions), the
@@ -729,11 +735,12 @@ export class FEAScriptModel {
 
   /**
    * Method to set the solver options. Called by setModelConfig with its `solver` option
-   * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
-   *  (symmetric positive definite systems), "gmres" (also non-symmetric systems), or "jacobi-gpu" (with solveAsync);
-   *  maxIterations and tolerance of the iterative linear solvers, the tolerance on the residual relative to the
-   *  right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor" or "ic0", or of "gmres": "ilu0"
-   *  (default) or "jacobi"
+   * @param {SolverOptions} solver - The solver options: method, "lusolve", "jacobi", "frontal", "pcg" (symmetric
+   *  positive definite systems), "gmres" (also non-symmetric systems), or "jacobi-gpu" (with solveAsync); without a
+   *  method, "pcg" for the symmetric positive definite systems and "lusolve" for the others (see
+   *  resolveSolverMethod); maxIterations and tolerance of the iterative linear solvers, the tolerance on the
+   *  residual relative to the right-hand side; and the preconditioner of "pcg": "ic0" (default), "jacobi" (the one
+   *  that runs on several threads) or "ssor", or of "gmres": "ilu0" (default) or "jacobi"
    * @throws {FEAScriptError} INVALID_INPUT, listing each problem
    */
   setSolverOptions(solver) {
@@ -770,7 +777,12 @@ export class FEAScriptModel {
       );
     }
     if (solver.preconditioner !== undefined) {
-      const method = solver.method ?? this.solverMethod;
+      // Without a method set, a preconditioner of "pcg" is for the default "pcg" of a symmetric model
+      const method =
+        solver.method ??
+        (this.solverMethodSet || !pcgPreconditioners.includes(solver.preconditioner)
+          ? this.solverMethod
+          : "pcg");
       const preconditioners = preconditionersOfMethod[method];
       if (!preconditioners) {
         problems.push(
@@ -788,7 +800,10 @@ export class FEAScriptModel {
     }
     FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
-    if (solver.method !== undefined) this.solverMethod = solver.method;
+    if (solver.method !== undefined) {
+      this.solverMethod = solver.method;
+      this.solverMethodSet = true;
+    }
     this.solverOptions = { ...solver };
     debugLog(`solver options set: ${JSON.stringify(this.solverOptions)}`);
   }
@@ -989,6 +1004,7 @@ export class FEAScriptModel {
       mesh: null,
       boundaryConditions: {},
       solverMethod: defaultSolverMethod,
+      solverMethodSet: false,
       solverOptions: null,
       coefficientFunctions: null,
       nonlinear: undefined,
@@ -1083,6 +1099,10 @@ export class FEAScriptModel {
       config.boundaryConditions = { ...this.boundaryConditionInputs };
     }
     if (this.solverOptions) config.solver = { ...this.solverOptions };
+    // A method set with the deprecated setSolverMethod, which keeps no solver options
+    if (this.solverMethodSet && config.solver?.method === undefined) {
+      config.solver = { ...config.solver, method: this.solverMethod };
+    }
     if (this.units) config.units = { ...this.units };
     if (this.maxIterations !== undefined || this.tolerance !== undefined) {
       config.newton = {
@@ -1114,7 +1134,14 @@ export class FEAScriptModel {
    * @private
    */
   validateSolverMethod() {
-    const { solverConfig, solverMethod, nonlinear } = this;
+    const { solverConfig, nonlinear } = this;
+    const solverMethod = this.resolveSolverMethod();
+    if (!this.solverMethodSet && this.solverOptions?.preconditioner !== undefined && solverMethod !== "pcg") {
+      throw new FEAScriptError(
+        "INVALID_INPUT",
+        `The preconditioner "${this.solverOptions.preconditioner}" needs a solver method: the default method of this ${solverConfig} model is "${solverMethod}". Set the method too, e.g. solver: { method: "pcg", preconditioner: "${this.solverOptions.preconditioner}" }.`,
+      );
+    }
     const supported = supportedSolverMethods[solverConfig]?.includes(solverMethod) ?? true;
     if (supported) return;
     const asyncHint = solverMethod === "jacobi-gpu" ? " Use solveAsync() for it" : "";
@@ -1124,6 +1151,23 @@ export class FEAScriptModel {
         nonlinear ? "nonlinear " : ""
       }${solverConfig}.${asyncHint}`,
     );
+  }
+
+  /**
+   * Method to get the solver method of a solve: the one set, or else the default of the model. The default is
+   * "pcg" (with the "ic0" preconditioner) for the models whose linear system is symmetric positive definite, or
+   * can be: heat conduction, the Euler-Bernoulli beam and the linear general form PDE; "lusolve" for the others. A
+   * solve with the default "pcg" falls back to "lusolve" if PCG cannot solve the system: quietly when the system is
+   * not symmetric (a general form PDE with advection), and with a warning otherwise
+   * @returns {SolverMethod} The solver method
+   */
+  resolveSolverMethod() {
+    if (this.solverMethodSet) return this.solverMethod;
+    const symmetricModel =
+      this.solverConfig === "heatConduction" ||
+      this.solverConfig === "eulerBernoulliBeam" ||
+      (this.solverConfig === "generalFormPDE" && !this.nonlinear);
+    return symmetricModel ? symmetricDefaultSolverMethod : defaultSolverMethod;
   }
 
   /**
@@ -1455,6 +1499,7 @@ export class FEAScriptModel {
       `setSolverMethod() is deprecated and will be removed in a future version. Use setModelConfig(model, { solver: { method: "${solverMethod}" } }).`,
     );
     this.solverMethod = solverMethod;
+    this.solverMethodSet = true;
     debugLog(`solverMethod set to: ${solverMethod}`);
   }
 
@@ -1493,6 +1538,11 @@ export class FEAScriptModel {
     const startTime = performance.now();
     this.validateModel();
     this.validateSolverMethod();
+    // The method of this solve. A default "pcg" falls back to "lusolve" if PCG cannot solve the system (the
+    // drivers, runLinearSolves and solveAsync, do it), so a model never fails because of the default method
+    const solverMethod = this.resolveSolverMethod();
+    const fallback = !this.solverMethodSet && solverMethod === "pcg" ? defaultSolverMethod : undefined;
+    let usedMethod = solverMethod;
     /**
      * For consistency across both linear and nonlinear formulations,
      * we always refer to the assembled right-hand side vector as
@@ -1535,7 +1585,7 @@ export class FEAScriptModel {
     basicLog(`Using solver ${this.solverConfig}`);
     if (this.solverConfig === "heatConduction") {
       // Check if using frontal solver
-      if (this.solverMethod === "frontal") {
+      if (solverMethod === "frontal") {
         const thermalBoundaryConditions = new ThermalBoundaryConditions(
           boundaryConditions,
           meshData.boundaryElements,
@@ -1562,12 +1612,14 @@ export class FEAScriptModel {
           coefficientFunctions,
         ));
         const linearSystemResult = yield {
-          solverMethod: this.solverMethod,
+          solverMethod,
+          fallback,
           jacobianMatrix,
           residualVector,
           options: this.getLinearSolverOptions(options),
         };
         solutionVector = linearSystemResult.solutionVector;
+        usedMethod = linearSystemResult.method ?? solverMethod;
         recordLinearSolve(report, linearSystemResult);
       }
     } else if (this.solverConfig === "frontPropagation") {
@@ -1580,7 +1632,7 @@ export class FEAScriptModel {
         meshData: meshData,
         boundaryConditions: boundaryConditions,
         eikonalActivationFlag: eikonalActivationFlag,
-        solverMethod: this.solverMethod,
+        solverMethod,
         initialSolution,
         // TODO: Consider using different maxIterations/tolerance for Newton-Raphson and linear solver
         maxIterations: options.maxIterations ?? this.maxIterations,
@@ -1635,7 +1687,7 @@ export class FEAScriptModel {
       }
     } else if (this.solverConfig === "generalFormPDE") {
       // Check if using frontal solver for the linear PDE (the nonlinear PDE uses it inside Newton-Raphson)
-      if (this.solverMethod === "frontal" && !this.nonlinear) {
+      if (solverMethod === "frontal" && !this.nonlinear) {
         const genericBoundaryConditions = new GenericBoundaryConditions(
           boundaryConditions,
           meshData.boundaryElements,
@@ -1659,7 +1711,7 @@ export class FEAScriptModel {
         const context = {
           meshData,
           boundaryConditions: boundaryConditions,
-          solverMethod: this.solverMethod,
+          solverMethod,
           maxIterations: options.maxIterations ?? this.maxIterations,
           tolerance: options.tolerance ?? this.tolerance,
           // The iterative linear solver of each Newton-Raphson iteration takes the solver options
@@ -1713,12 +1765,14 @@ export class FEAScriptModel {
         ));
 
         const linearSystemResult = yield {
-          solverMethod: this.solverMethod,
+          solverMethod,
+          fallback,
           jacobianMatrix,
           residualVector,
           options: this.getLinearSolverOptions(options),
         };
         solutionVector = linearSystemResult.solutionVector;
+        usedMethod = linearSystemResult.method ?? solverMethod;
         recordLinearSolve(report, linearSystemResult);
       }
     } else if (this.solverConfig === "creepingFlow") {
@@ -1734,7 +1788,7 @@ export class FEAScriptModel {
       // The pressure rows of the saddle-point matrix have zeros on the diagonal. The LU decomposition fills in
       // much less with a column ordering of AᵀA and a small pivoting threshold (3 to 4 times faster)
       const linearSystemResult = yield {
-        solverMethod: this.solverMethod,
+        solverMethod,
         jacobianMatrix,
         residualVector,
         options: { ...this.getLinearSolverOptions(options), ordering: 3, pivotThreshold: 0.001 },
@@ -1751,12 +1805,14 @@ export class FEAScriptModel {
       residualVector = beamResult.residualVector;
 
       const linearSystemResult = yield {
-        solverMethod: this.solverMethod,
+        solverMethod,
+        fallback,
         jacobianMatrix,
         residualVector,
         options: this.getLinearSolverOptions(options),
       };
       solutionVector = linearSystemResult.solutionVector;
+      usedMethod = linearSystemResult.method ?? solverMethod;
       recordLinearSolve(report, linearSystemResult);
 
       // Split the solution vector into deflection and rotation fields (2 DOFs per node)
@@ -1769,7 +1825,7 @@ export class FEAScriptModel {
 
     // A solve that does not converge throws NOT_CONVERGED, so a returned result has converged
     const info = {
-      method: this.solverMethod,
+      method: usedMethod,
       converged: true,
       ...report,
       threads: 1,
@@ -1962,15 +2018,37 @@ export class FEAScriptModel {
       let count = threads;
       if (threads === "auto")
         count = n < autoThreadsMinimumUnknowns ? 1 : Math.min(autoThreads, await logicalCores());
+      // PCG and GMRES run on several threads with the Jacobi preconditioner only (PCG's default is IC(0))
+      const preconditioner = linearOptions.preconditioner ?? { pcg: "ic0", gmres: "ilu0" }[solverMethod];
+      const threaded =
+        threadedSolverMethods.includes(solverMethod) &&
+        (solverMethod === "jacobi" || preconditioner === "jacobi");
+      if (count > 1 && threads !== "auto" && !threaded && threadedSolverMethods.includes(solverMethod)) {
+        warnOnce(
+          `threadsPreconditioner:${solverMethod}:${preconditioner}`,
+          `The preconditioner "${preconditioner}" of "${solverMethod}" runs on one thread, so this solve uses one thread. For several threads, set solver: { method: "${solverMethod}", preconditioner: "jacobi" }.`,
+        );
+      }
       let linearSystemResult;
-      if (count > 1 && threadedSolverMethods.includes(solverMethod)) {
-        linearSystemResult = await solveLinearSystemAsync(solverMethod, jacobianMatrix, residualVector, {
-          ...linearOptions,
-          threads: count,
-        });
-        threadsUsed = Math.max(threadsUsed, linearSystemResult.threads);
-      } else {
-        linearSystemResult = solveLinearSystem(solverMethod, jacobianMatrix, residualVector, linearOptions);
+      try {
+        if (count > 1 && threaded) {
+          linearSystemResult = await solveLinearSystemAsync(solverMethod, jacobianMatrix, residualVector, {
+            ...linearOptions,
+            threads: count,
+          });
+          threadsUsed = Math.max(threadsUsed, linearSystemResult.threads);
+        } else {
+          linearSystemResult = solveLinearSystem(solverMethod, jacobianMatrix, residualVector, linearOptions);
+        }
+        linearSystemResult = { ...linearSystemResult, method: solverMethod };
+      } catch (error) {
+        // A default "pcg" falls back to "lusolve", as in solve() (see solveLinearStep)
+        if (!shouldFallBack(step.value, error)) throw error;
+        const { fallback } = step.value;
+        linearSystemResult = {
+          ...solveLinearSystem(fallback, jacobianMatrix, residualVector, linearOptions),
+          method: fallback,
+        };
       }
       step = steps.next(linearSystemResult);
     }

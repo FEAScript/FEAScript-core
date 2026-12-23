@@ -577,7 +577,7 @@ function assert(condition, message) {
         { method: "jacobi", preconditioner: "ic0" },
         'applies only to the "pcg" and "gmres" methods; got method "jacobi"',
       ],
-      [{ preconditioner: "ssor" }, 'applies only to the "pcg" and "gmres" methods; got method "lusolve"'],
+      [{ preconditioner: "ilu0" }, 'applies only to the "pcg" and "gmres" methods; got method "lusolve"'],
       [{ method: "pcg", preconditioner: "ilu0" }, 'Unknown preconditioner "ilu0". Preconditioners of "pcg"'],
       [
         { method: "gmres", preconditioner: "ic0" },
@@ -597,6 +597,68 @@ function assert(condition, message) {
     assert(
       kept.toConfig().solver?.preconditioner === "ssor",
       "toConfig keeps the preconditioner in the solver options",
+    );
+
+    // The default method: "pcg" (with "ic0") for the symmetric models, "lusolve" for the others; a general form
+    // PDE with advection is not symmetric and falls back to "lusolve" without a warning
+    const methodOf = (modelName, options) => {
+      const model = new FEAScriptModel();
+      model.setModelConfig(modelName, options);
+      return model.resolveSolverMethod();
+    };
+    assert(
+      methodOf("heatConduction") === "pcg" &&
+        methodOf("eulerBernoulliBeam") === "pcg" &&
+        methodOf("generalFormPDE") === "pcg" &&
+        methodOf("generalFormPDE", { nonlinear: true }) === "lusolve" &&
+        methodOf("frontPropagation") === "lusolve" &&
+        methodOf("creepingFlow") === "lusolve" &&
+        methodOf("heatConduction", { solver: { method: "lusolve" } }) === "lusolve",
+      "the default solver method: pcg for heat conduction, the beam and the linear PDE; lusolve for the others",
+    );
+    const pdeWith = (B) =>
+      attempt(() => {
+        const model = new FEAScriptModel();
+        model.setModelConfig("generalFormPDE", { coefficientFunctions: { A: 1, B, C: 0, D: 1 } });
+        model.setGeometry({ line: 1 });
+        model.setMeshConfig({ divisions: 8 });
+        model.addBoundaryCondition("left", { type: "constantValue", value: 0 });
+        model.addBoundaryCondition("right", { type: "constantValue", value: 0 });
+        return model.solve();
+      });
+    const advection = pdeWith(5);
+    const noAdvection = pdeWith(() => 0);
+    const solverWarnings = advection.warnings.filter((m) => !m.includes("without any warranty")); // Not the license
+    assert(
+      advection.failure === null &&
+        advection.result.info.method === "lusolve" &&
+        solverWarnings.length === 0 &&
+        noAdvection.result.info.method === "pcg",
+      `a general form PDE with advection solves with "lusolve" without a warning, one without with "pcg" (got ${advection.result?.info.method}, ${solverWarnings.length} warnings)`,
+    );
+    const flowPreconditioner = attempt(() => {
+      const model = new FEAScriptModel();
+      model.setModelConfig("creepingFlow", { solver: { preconditioner: "ssor" } });
+      model.validateSolverMethod();
+    });
+    assert(
+      threw(
+        flowPreconditioner,
+        "INVALID_INPUT",
+        'the default method of this creepingFlow model is "lusolve"',
+      ),
+      "a preconditioner without a method, on a model whose default is lusolve, throws INVALID_INPUT",
+    );
+    const deprecatedMethod = attempt(() => {
+      const model = new FEAScriptModel();
+      model.setModelConfig("heatConduction");
+      model.setSolverMethod("lusolve");
+      applyMesh(model, mesh1D);
+      return model.toConfig();
+    });
+    assert(
+      deprecatedMethod.result?.solver?.method === "lusolve",
+      "toConfig keeps a method set with the deprecated setSolverMethod (for batch runs)",
     );
   }
 

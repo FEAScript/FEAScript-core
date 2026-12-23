@@ -88,6 +88,8 @@ const liteHint =
 const modelPatches = [
   // The default solver, of a new model and of setConfig: lusolve is not in lite
   ['const defaultSolverMethod = "lusolve";', 'const defaultSolverMethod = "frontal";'],
+  // and for the symmetric models too: the default "pcg" falls back to "lusolve", which lite does not have
+  ['const symmetricDefaultSolverMethod = "pcg";', 'const symmetricDefaultSolverMethod = "frontal";'],
   // The solvers each model can use in lite, so a model or solver that lite leaves out fails before the mesh is built
   [
     '  heatConduction: ["lusolve", "jacobi", "frontal", "pcg", "gmres"],',

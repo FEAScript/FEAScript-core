@@ -104,7 +104,7 @@ function heatConductionSystem(nx, ny) {
   return system;
 }
 
-const options = { maxIterations: 10000, tolerance: 1e-8 };
+const options = { maxIterations: 10000, tolerance: 1e-8, preconditioner: "jacobi" }; // The threaded preconditioner
 
 {
   basicLog("");
@@ -194,7 +194,10 @@ const options = { maxIterations: 10000, tolerance: 1e-8 };
 
   basicLog("");
   basicLog('[4] solveLinearSystemAsync with "pcg"');
-  const asyncResult = await solveLinearSystemAsync("pcg", jacobianMatrix, residualVector, { threads: 4 });
+  const asyncResult = await solveLinearSystemAsync("pcg", jacobianMatrix, residualVector, {
+    preconditioner: "jacobi",
+    threads: 4,
+  });
   assert(
     asyncResult.threads === 4 && sameBits(asyncResult.solutionVector, reference.solutionVector),
     `Runs on 4 threads with the solution bit for bit (residual ${asyncResult.residual.toExponential(2)})`,
@@ -227,6 +230,7 @@ const options = { maxIterations: 10000, tolerance: 1e-8 };
   const capped = await pcgSolverThreaded(laplacian, b, new Float64Array(n), {
     maxIterations: 1,
     tolerance: 1e-12,
+    preconditioner: "jacobi",
     threads: 2,
   });
   assert(capped.converged === false && capped.iterations === 1, "Too few iterations give converged: false");
@@ -333,10 +337,10 @@ const options = { maxIterations: 10000, tolerance: 1e-8 };
   }
   const csr = tridiagonal.toCSR();
   const b = Array.from({ length: n }, (_, i) => Math.cos(i));
-  const options = { maxIterations: 20000, tolerance: 1e-10 };
+  const options = { maxIterations: 20000, tolerance: 1e-10, preconditioner: "jacobi" };
   const reference = pcgSolver(tridiagonal, b, new Float64Array(n), options);
 
-  const capped = { maxIterations: 3000, tolerance: 1e-14 };
+  const capped = { maxIterations: 3000, tolerance: 1e-14, preconditioner: "jacobi" };
   const cappedReference = pcgSolver(tridiagonal, b, new Float64Array(n), capped);
   let repeatedSame = true;
   for (let round = 0; round < 10; round++) {

@@ -163,7 +163,7 @@ for (const { meshFile, elementOrder } of meshCases) {
   // The deprecated keys (tag minus one) give the same solution as the names
   const namedSolution = runSimulation(await parseMesh(meshContent), "lusolve").solutionVector;
   const aliasModel = new FEAScriptModel();
-  aliasModel.setModelConfig("heatConduction");
+  aliasModel.setModelConfig("heatConduction", { solver: { method: "lusolve" } });
   aliasModel.setMesh(await parseMesh(meshContent));
   Object.entries({
     0: boundaryConditions.bottom,

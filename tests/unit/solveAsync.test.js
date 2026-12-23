@@ -97,16 +97,20 @@ const heat = (solver, divisions = [60, 30]) => ({
   basicLog("");
   basicLog("[1] Heat conduction on 3 threads");
   const cases = [
-    [{ method: "pcg" }, 3],
+    [{ method: "pcg", preconditioner: "jacobi" }, 3],
+    [{ preconditioner: "jacobi" }, 3], // The default method, "pcg"
     [{ method: "gmres", preconditioner: "jacobi" }, 3],
     [{ method: "jacobi", maxIterations: 200000 }, 3],
     [{ method: "pcg", preconditioner: "ic0" }, 1],
+    [{ method: "pcg" }, 1], // "ic0", the default preconditioner
+    [{}, 1], // The default method and preconditioner
     [{ method: "gmres" }, 1],
     [{ method: "lusolve" }, 1],
     [{ method: "frontal" }, 1],
   ];
   for (const [solver, expectedThreads] of cases) {
-    const label = solver.preconditioner ? `${solver.method} with ${solver.preconditioner}` : solver.method;
+    const method = solver.method ?? "pcg (default)";
+    const label = solver.preconditioner ? `${method} with ${solver.preconditioner}` : method;
     const { threaded, same } = await compare(
       heat(solver, solver.method === "jacobi" ? [20, 10] : undefined),
       {
@@ -166,7 +170,7 @@ const heat = (solver, divisions = [60, 30]) => ({
     geometry: { line: 4 },
     meshConfig: { divisions: 200 },
     boundaryConditions: { 1: { type: "fixed" }, 201: { type: "force", force: -500 } },
-    solver: { method: "pcg" },
+    solver: { method: "pcg", preconditioner: "jacobi" },
   };
   const beamResult = await compare(beam, { threads: 3 });
   assert(
@@ -183,7 +187,9 @@ const heat = (solver, divisions = [60, 30]) => ({
     small.same && small.threaded.info.threads === 1,
     `${small.once.solutionVector.length} unknowns: one thread`,
   );
-  const large = await compare(heat({ method: "pcg" }, [120, 60]), { threads: "auto" });
+  const large = await compare(heat({ method: "pcg", preconditioner: "jacobi" }, [120, 60]), {
+    threads: "auto",
+  });
   const expected = Math.min(4, await logicalCores());
   assert(
     large.same && large.threaded.info.threads === expected,
@@ -217,6 +223,36 @@ const heat = (solver, divisions = [60, 30]) => ({
     deprecated?.code === "UNSUPPORTED_SOLVER",
     `solveAsync(null, options), the form of 0.4, still runs the GPU path (got ${deprecated?.code})`,
   );
+}
+
+{
+  basicLog("");
+  basicLog('[5] The default "pcg" falls back to "lusolve"');
+  // Without a method, heat conduction uses "pcg"; capped at one iteration it does not converge, and the solve falls
+  // back to "lusolve" (with a warning), in solve() and in solveAsync(). A method that is set does not fall back
+  const { solver: _unused, ...defaultConfig } = heat({});
+  logSystem("none");
+  const fellBack = new FEAScriptModel(defaultConfig).solve({ maxIterations: 1 });
+  const fellBackAsync = await new FEAScriptModel(defaultConfig).solveAsync({ maxIterations: 1, threads: 2 });
+  const direct = new FEAScriptModel(heat({ method: "lusolve" })).solve();
+  const defaultSolve = new FEAScriptModel(defaultConfig).solve();
+  logSystem("basic");
+  assert(
+    defaultSolve.info.method === "pcg" && defaultSolve.info.iterations > 0,
+    `Without a method, heat conduction solves with "pcg" (got "${defaultSolve.info.method}")`,
+  );
+  assert(
+    fellBack.info.method === "lusolve" && sameBits(fellBack.solutionVector, direct.solutionVector),
+    `solve(): a default "pcg" that does not converge falls back to "lusolve" (got "${fellBack.info.method}")`,
+  );
+  assert(
+    fellBackAsync.info.method === "lusolve" && sameBits(fellBackAsync.solutionVector, direct.solutionVector),
+    `solveAsync(): the same fallback (got "${fellBackAsync.info.method}")`,
+  );
+  const setPcg = await failureOf(() =>
+    new FEAScriptModel(heat({ method: "pcg" })).solveAsync({ maxIterations: 1 }),
+  );
+  assert(setPcg?.code === "NOT_CONVERGED", `A "pcg" that is set throws NOT_CONVERGED (got ${setPcg?.code})`);
 }
 
 terminateThreadPool();

@@ -45,12 +45,14 @@
 /**
  * The linear solver options, the `solver` option of setModelConfig
  * @typedef {object} SolverOptions
- * @property {SolverMethod} [method] - The linear solver method (default "lusolve")
+ * @property {SolverMethod} [method] - The linear solver method. Without it, "pcg" for heat conduction, the
+ *  Euler-Bernoulli beam and the linear general form PDE (falling back to "lusolve" if PCG cannot solve the system,
+ *  e.g. a PDE with advection), and "lusolve" for the other models
  * @property {number} [maxIterations] - Iteration limit of the iterative linear solvers
  * @property {number} [tolerance] - Tolerance of the iterative linear solvers, on the residual relative to the
  *  right-hand side
  * @property {PcgPreconditioner | GmresPreconditioner} [preconditioner] - The preconditioner of "pcg" (default
- *  "jacobi") or "gmres" (default "ilu0"); only with those methods
+ *  "ic0"; "jacobi" runs on several threads) or "gmres" (default "ilu0"); only with those methods
  */
 
 /**
@@ -379,7 +381,7 @@
  * @typedef {object} SolveAsyncOptions
  * @property {"auto" | number} [threads] - The threads of the iterative solvers ("pcg" and "gmres" with the "jacobi"
  *  preconditioner, and "jacobi"), which give the result of solve() bit for bit on any number of threads. "auto"
- *  uses one thread below 20,000 unknowns and otherwise up to 4. One thread where SharedArrayBuffer is missing (a
+ *  uses one thread below 10,000 unknowns and otherwise up to 4. One thread where SharedArrayBuffer is missing (a
  *  page that is not cross-origin isolated) or the workers cannot start; result.info.threads gives the number used
  * @property {object | null} [computeEngine] - For "jacobi-gpu": an initialized WebGPU compute engine to reuse
  *  across solves; when omitted, a temporary one is created for the solve

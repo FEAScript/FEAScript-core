@@ -15,7 +15,7 @@ import { pcgSolver, pcgSolverThreaded } from "./pcgSolver.js";
 import { assertWebGPUAvailable } from "./webgpuAvailability.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
 import { FEAScriptError } from "../utilities/errors.js";
-import { basicLog, debugLog } from "../utilities/logging.js";
+import { basicLog, debugLog, warnOnce } from "../utilities/logging.js";
 import * as Comlink from "../vendor/comlink.mjs";
 import { startModuleWorker, untilStarted } from "../workers/workerStart.js";
 
@@ -108,7 +108,7 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
- *  PCG and GMRES), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
+ *  PCG and GMRES), `preconditioner` (PCG: "ic0" (default), "jacobi" or "ssor"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
@@ -198,6 +198,54 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
 
   const residual = relativeResidual(jacobianMatrix, residualVector, solutionVector);
   return { solutionVector, converged, iterations, residual };
+}
+
+// The errors of an iterative solver after which a default method falls back to "lusolve": the system is not
+// symmetric positive definite (UNSUPPORTED_SOLVER), or the iterations did not converge (NOT_CONVERGED). A
+// non-symmetric system (e.g. a general form PDE with advection) is expected, and falls back without a warning
+const fallbackErrors = ["UNSUPPORTED_SOLVER", "NOT_CONVERGED"];
+
+/**
+ * Function to tell whether a linear system falls back to its fallback method after an error, and to say so once
+ * @param {object} step - The linear system: solverMethod and fallback (undefined when the method was set)
+ * @param {Error} error - The error of the solve with solverMethod
+ * @returns {boolean} Whether to solve the system again with step.fallback
+ */
+export function shouldFallBack(step, error) {
+  if (!step.fallback || !fallbackErrors.includes(error?.code)) return false;
+  if (error.nonSymmetric) {
+    debugLog(
+      `The system is not symmetric: solving it with "${step.fallback}" instead of "${step.solverMethod}"`,
+    );
+    return true;
+  }
+  warnOnce(
+    `solverFallback:${error.code}`,
+    `The default solver method "${step.solverMethod}" could not solve the linear system (${error.message}), so it was solved with "${step.fallback}". Set the solver method, e.g. solver: { method: "${step.fallback}" }, to skip the first attempt.`,
+  );
+  return true;
+}
+
+/**
+ * Function to solve one linear system of the steps of a solve on this thread, with the fallback of a default
+ * method (see FEAScriptModel.resolveSolverMethod)
+ * @param {object} step - The linear system: solverMethod, fallback, jacobianMatrix, residualVector and options
+ * @returns {object} What solveLinearSystem returns, and method: the method that solved the system
+ */
+export function solveLinearStep(step) {
+  const { solverMethod, jacobianMatrix, residualVector, options } = step;
+  try {
+    return {
+      ...solveLinearSystem(solverMethod, jacobianMatrix, residualVector, options),
+      method: solverMethod,
+    };
+  } catch (error) {
+    if (!shouldFallBack(step, error)) throw error;
+    return {
+      ...solveLinearSystem(step.fallback, jacobianMatrix, residualVector, options),
+      method: step.fallback,
+    };
+  }
 }
 
 // Helper to lazily create a default WebGPU compute engine (Comlink + worker)

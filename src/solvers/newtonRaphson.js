@@ -9,7 +9,7 @@
 
 // Internal imports
 import { euclideanNorm, axpy } from "../linalg/blasUtilities.js";
-import { solveLinearSystem } from "./linearSystemSolver.js";
+import { solveLinearStep } from "./linearSystemSolver.js";
 import { basicLog, warnLog } from "../utilities/logging.js";
 import { runFrontalSolver } from "./frontalSolver.js";
 
@@ -43,10 +43,7 @@ export function newtonRaphson(assembleMat, context = {}) {
  */
 export function runLinearSolves(steps) {
   let step = steps.next();
-  while (!step.done) {
-    const { solverMethod, jacobianMatrix, residualVector, options } = step.value;
-    step = steps.next(solveLinearSystem(solverMethod, jacobianMatrix, residualVector, options));
-  }
+  while (!step.done) step = steps.next(solveLinearStep(step.value));
   return step.value;
 }
 

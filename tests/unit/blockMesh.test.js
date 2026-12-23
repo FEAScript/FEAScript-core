@@ -117,12 +117,16 @@ function checkConforming(mesh, label) {
 
 /**
  * Function to solve heat conduction with an optional heat source; without a source, fixed temperatures on the
- * vertical outer edges and no flux through the horizontal ones give the exact solution u = x
+ * vertical outer edges and no flux through the horizontal ones give the exact solution u = x. With the direct
+ * solver, so that the comparisons test the mesh to rounding, not the tolerance of an iterative solver
  */
 function solveHeat(geometry, meshConfig, conditions, heatSource = 0) {
   return quiet(() => {
     const model = new FEAScriptModel();
-    model.setModelConfig("heatConduction", { coefficientFunctions: { heatSource } });
+    model.setModelConfig("heatConduction", {
+      coefficientFunctions: { heatSource },
+      solver: { method: "lusolve" },
+    });
     model.setGeometry(geometry);
     model.setMeshConfig({ elements: "quadrilaterals", ...meshConfig });
     Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));

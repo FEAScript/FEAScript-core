@@ -57,11 +57,13 @@ function assertSymmetric(csr, n) {
     for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
       const j = columnIndices[k];
       if (j !== i && Math.abs(values[k] - csrValue(csr, j, i)) > allowedDifference) {
-        throw new FEAScriptError(
+        const error = new FEAScriptError(
           "UNSUPPORTED_SOLVER",
           `The "pcg" solver needs a symmetric matrix, but entries (${i}, ${j}) and (${j}, ${i}) differ. The model ` +
             `or its coefficients make the system non-symmetric (e.g. an advection term); use "lusolve" for it.`,
         );
+        error.nonSymmetric = true; // A default "pcg" then falls back to "lusolve" without a warning
+        throw error;
       }
     }
   }
@@ -83,7 +85,7 @@ function assertSymmetric(csr, n) {
  * @param {object} [options] - Optional parameters for the solver:
  *  - maxIterations: The most iterations to perform
  *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
- *  - preconditioner: "jacobi" (default), "ssor" or "ic0" (see preconditioners.js)
+ *  - preconditioner: "ic0" (default), "jacobi" or "ssor" (see preconditioners.js)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - iterations: The number of iterations performed
@@ -110,7 +112,7 @@ export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, optio
  *  INTERNAL_ERROR if a worker fails
  */
 export async function pcgSolverThreaded(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
-  const { threads = 1, preconditioner = "jacobi" } = options;
+  const { threads = 1, preconditioner = "ic0" } = options;
   if (!(threads > 1 && preconditioner === "jacobi" && sharedMemoryAvailable())) {
     return { ...pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
   }
@@ -144,11 +146,11 @@ export async function pcgSolverThreaded(systemMatrix, rightHandSideVector, initi
  * Function to prepare a PCG solve: the matrix in CSR format with each row multiplied by the sign of its diagonal,
  * checked for symmetry, and its preconditioner
  * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
- * @param {string} [preconditioner] - "jacobi" (default), "ssor" or "ic0"
+ * @param {string} [preconditioner] - "ic0" (default), "jacobi" or "ssor"
  * @returns {object} csr (S A), rowSigns (S) and precondition (apply(r, z), which sets z = M⁻¹ r)
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix has a zero diagonal entry or is not symmetric
  */
-function preparePcg(systemMatrix, preconditioner = "jacobi") {
+function preparePcg(systemMatrix, preconditioner = "ic0") {
   // Convert the system matrix to compressed sparse row (CSR) format
   const sparseMatrix =
     systemMatrix instanceof SparseMatrix ? systemMatrix : SparseMatrix.fromDense(systemMatrix);

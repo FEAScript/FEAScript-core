@@ -159,6 +159,7 @@ const kelvin = heat({ width: 1, conductivity: (x) => 1 + 0.1 * x, temperatures: 
       right: { type: "constantTemperature", temperature: 1 },
     },
     units: { length: "mm" },
+    solver: { method: "lusolve" }, // Exact to rounding in either unit, unlike an iterative solver
   });
   const withUnits = model.solve().fields.temperature;
   model.setUnits(null);

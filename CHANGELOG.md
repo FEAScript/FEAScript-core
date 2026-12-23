@@ -13,7 +13,7 @@ All notable changes to FEAScript-core are documented in this file. The format is
   preconditioner, or with `"jacobi"`, on several threads, the nonlinear models included (each Newton-Raphson
   iteration solves its linear system on the threads). The result is that of `solve()`, bit for bit, on any number of
   threads, and `result.info.threads` gives the number used. `threads` is a number or `"auto"` (the default): one
-  thread below 20,000 unknowns, and otherwise up to 4. Other solver methods and preconditioners, the assembly, pages
+  thread below 10,000 unknowns, and otherwise up to 4. Other solver methods and preconditioners, the assembly, pages
   without `SharedArrayBuffer` (not cross-origin isolated) or that cannot start `blob:` workers, and the lite build
   solve on one thread, with the same result. `solveAsync` now takes one options object, also for `"jacobi-gpu"`
   (`{ computeEngine, maxIterations, tolerance }`), and `FEAScriptWorker.solve()` takes `threads` too. `solve()`
@@ -128,6 +128,19 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Changed
 
+- `"pcg"` with the `"ic0"` preconditioner is the default solver of heat conduction, the Euler-Bernoulli beam and
+  the linear general-form PDE, instead of `"lusolve"` ([#119](https://github.com/FEAScript/FEAScript-core/issues/119)):
+  a model without a solver `method` now solves with it, and `result.info.method` says which method solved the
+  system. On the 2D fin with quadratic elements (Node.js, AMD Ryzen 5 9600X), it solves about 6 times faster than
+  `"lusolve"`: 0.13 s instead of 0.80 s with 20,301 unknowns and 0.73 s instead of 4.2 s with 80,601 (the threads
+  benchmark, `heatConduction2DFinThreads` in FEAScript-benchmark). Its solutions differ from those of `"lusolve"`
+  within the solver tolerance (a relative residual of `1e-8`); set `solver: { method: "lusolve" }` for the direct
+  solver. A system that PCG cannot solve falls back to `"lusolve"`: a general-form PDE with advection (not
+  symmetric) without a word, and a system that is not positive definite or does not converge with a warning. A
+  method that is set never falls back. Front propagation and creeping flow keep `"lusolve"`, and the lite build
+  `"frontal"`. The default preconditioner of `"pcg"` is now `"ic0"` (it was `"jacobi"`), which needs far fewer
+  iterations; `"jacobi"` is the one that runs on several threads, so `solveAsync({ threads })` with `"ic0"` solves
+  on one thread and says so once. A `preconditioner` without a `method` is taken as one of the default `"pcg"`
 - The `"pcg"`, `"jacobi"` and `"gmres"` solvers sum their dot products and norms in fixed blocks of 4,096 rows and adds the block sums in order
   ([#139](https://github.com/FEAScript/FEAScript-core/issues/139)), so that one solve gives the same result bit for
   bit on one thread and on any number of threads (the worker pool). Their solutions change by rounding

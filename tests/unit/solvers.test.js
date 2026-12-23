@@ -225,12 +225,19 @@ function assert(condition, message) {
   basicLog("");
   basicLog("[4] Non-convergence case");
 
-  const capped = pcgSolver(laplacian, b, new Float64Array(n), { maxIterations: 2, tolerance: 1e-12 });
+  // With the Jacobi preconditioner: IC(0), the default, is exact for this tridiagonal matrix and converges at once
+  const capped = pcgSolver(laplacian, b, new Float64Array(n), {
+    maxIterations: 2,
+    tolerance: 1e-12,
+    preconditioner: "jacobi",
+  });
   assert(
     capped.converged === false && capped.iterations === 2,
     "Reports non-convergence at the iteration cap",
   );
-  const notConverged = failureOf(() => solveLinearSystem("pcg", laplacian, b, { maxIterations: 2 }));
+  const notConverged = failureOf(() =>
+    solveLinearSystem("pcg", laplacian, b, { maxIterations: 2, preconditioner: "jacobi" }),
+  );
   assert(
     notConverged instanceof FEAScriptError &&
       notConverged.code === "NOT_CONVERGED" &&
@@ -247,7 +254,8 @@ function assert(condition, message) {
     ["jacobi", 1, 'Jacobi method did not converge after 1 iteration. Raise maxIterations, or use "pcg"'],
   ]) {
     const message =
-      failureOf(() => solveLinearSystem(method, laplacian, b, { maxIterations }))?.message ?? "";
+      failureOf(() => solveLinearSystem(method, laplacian, b, { maxIterations, preconditioner: "jacobi" }))
+        ?.message ?? "";
     assert(message.startsWith(text), `${method}: the message says "${text}" (got ${message})`);
   }
   const solved = solveLinearSystem("pcg", laplacian, b);
@@ -993,7 +1001,10 @@ function assert(condition, message) {
         return model;
       };
       const reference = createModel("lusolve").solve().solutionVector;
-      const gpuResult = await createModel("jacobi-gpu").solveAsync({ computeEngine: engine, maxIterations: 2000 });
+      const gpuResult = await createModel("jacobi-gpu").solveAsync({
+        computeEngine: engine,
+        maxIterations: 2000,
+      });
       const modelDifference = maxDifference(gpuResult.solutionVector, reference);
       assert(
         modelDifference < 1e-6 && gpuResult.info.residual < 1e-8,

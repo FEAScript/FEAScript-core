@@ -213,7 +213,7 @@ for (const { label, meshConfig, fieldName = meshConfig.elementOrder, mustBeLocat
 // A second solve on the same mesh reuses the located grid (the same coordinate arrays come back) with its own values
 {
   const model = new FEAScriptModel();
-  model.setModelConfig("heatConduction");
+  model.setModelConfig("heatConduction", { solver: { method: "lusolve" } }); // Exact to rounding
   setMeshSource(model, structuredMesh("linear"));
   const plotSolve = async (temperature) => {
     for (const boundary of ["0", "1", "2", "3"]) {

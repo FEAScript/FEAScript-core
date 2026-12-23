@@ -200,7 +200,7 @@ for (const { label, geometry, meshConfig, fieldName } of cases) {
 // exact solution, but the values at the mesh nodes must be the nodal temperatures
 for (const geometry of [{ rectangle: [4, 2] }, plateWithHole]) {
   const model = new FEAScriptModel();
-  model.setModelConfig("heatConduction");
+  model.setModelConfig("heatConduction", { solver: { method: "lusolve" } }); // Exact to rounding
   model.setGeometry(geometry);
   model.setMeshConfig({ elements: "triangles", elementOrder: "linear", size: 0.25 });
   model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 100 });

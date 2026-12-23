@@ -210,7 +210,7 @@ class workerWrapper {
         mesh: this.model.mesh,
         meshDimension: this.model.getMeshDimension(),
         boundaryConditions: this.model.boundaryConditions,
-        solverMethod: this.model.solverMethod,
+        solverMethod: this.model.resolveSolverMethod(), // The method set, or the default of the model
       };
     } catch (error) {
       debugLog(`FEA Worker: Error in getModelInfo: ${error?.message ?? error}`);
