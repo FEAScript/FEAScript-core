@@ -28,7 +28,7 @@
 - **Geometry and meshing:** a geometry (line, rectangle, polygon with holes, or quadrilateral blocks that meet edge to edge) with named boundaries, meshed with quadrilaterals (a mapped grid in each block) or triangles (Delaunay refinement, graded by position, built on [Delaunator](https://github.com/mapbox/delaunator) and [Constrainautor](https://github.com/kninnug/Constrainautor)), and unstructured mesh import from Gmsh (`.msh`) with quadrilateral and triangular elements (linear and quadratic)
 - **Solvers:** frontal, Jacobi (CPU/WebGPU), preconditioned conjugate gradient (PCG), GMRES and LU, Newton–Raphson for nonlinear systems
 - **Spatially varying coefficients:** `thermalConductivity(x, y)` and `heatSource(x, y)` can be scalars or functions, evaluated at each Gauss point
-- **Performance:** web worker support, and batch runs (`solveBatch`) that solve many variants of a model in parallel on all CPU cores, in the browser and in Node.js
+- **Performance:** web worker support, one solve on several threads (`solveAsync`), and batch runs (`solveBatch`) that solve many variants of a model in parallel on all CPU cores, in the browser and in Node.js
 - **Visualization:** interactive rendering with vtk.js and Plotly
 
 ## How to use FEAScript
@@ -197,6 +197,9 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
   `{ boundaryConditions: { top: { type: "convection", h: 25, ambientTemperature: 20 } } }`, and the results come
   back in the order of the runs, each as `solve()` returns it, or as its error if it fails. `threads` is `"auto"` (the default) or a number of
   workers; lite runs the batch in the calling thread
+- `await model.solveAsync({ threads: "auto" })` solves one model with "pcg" or "gmres" (with the "jacobi"
+  preconditioner) or "jacobi" on several threads, with the result of `solve()` bit for bit; in the browser the
+  threads need a cross-origin isolated page, and elsewhere it solves on one thread
 - "top" is the name of a boundary of the geometry: "left" and "right" for a line, "bottom", "right", "top" and "left" for a rectangle, the names you give the edges of a polygon, or the names of the physical groups of a Gmsh mesh
 
 Furthermore, the scripts under `examples/` contain Node.js examples. You can run them from the `FEAScript-core/` directory as follows:

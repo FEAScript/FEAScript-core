@@ -8,6 +8,17 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- One solve on several threads ([#139](https://github.com/FEAScript/FEAScript-core/issues/139)):
+  `await model.solveAsync({ threads })` solves any model with `"pcg"` or `"gmres"` with the `"jacobi"`
+  preconditioner, or with `"jacobi"`, on several threads, the nonlinear models included (each Newton-Raphson
+  iteration solves its linear system on the threads). The result is that of `solve()`, bit for bit, on any number of
+  threads, and `result.info.threads` gives the number used. `threads` is a number or `"auto"` (the default): one
+  thread below 20,000 unknowns, and otherwise up to 4. Other solver methods and preconditioners, the assembly, pages
+  without `SharedArrayBuffer` (not cross-origin isolated) or that cannot start `blob:` workers, and the lite build
+  solve on one thread, with the same result. `solveAsync` now takes one options object, also for `"jacobi-gpu"`
+  (`{ computeEngine, maxIterations, tolerance }`), and `FEAScriptWorker.solve()` takes `threads` too. `solve()`
+  stays synchronous, and `solve({ threads })` throws `INVALID_INPUT` and points to `solveAsync`. `result.info` has
+  `threads` (1 for `solve()`)
 - Batch runs ([#139](https://github.com/FEAScript/FEAScript-core/issues/139)): `await model.solveBatch(runs, options)`
   solves many variants of a model, such as a parameter sweep, in parallel. Each run is a change to the model in the
   config-object form of `setConfig`, applied on top of `model.toConfig()`: `coefficients`, `meshConfig`,
@@ -254,6 +265,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   `importGmshMesh`
 - `result.nodesCoordinates`: use `result.mesh.nodes`. It stays in every result, without a warning, so that
   results sent from a worker keep it. Removed in 0.7.0 at the earliest
+- `solveAsync(computeEngine, options)`, the form of 0.4: use `solveAsync({ computeEngine, ...options })`. It warns
+  once. Removed in 0.7.0 at the earliest
 
 ## [0.4.3] - 2026-12-02
 
