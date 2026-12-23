@@ -137,7 +137,11 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   each operation, with no message per iteration (used by `solveAsync({ threads })`, above). The iterations fuse the
   operations they can into one pass over the rows, so the threads meet three times per PCG iteration instead of
   eight, and once per Jacobi iteration instead of three; GMRES fuses each Gram-Schmidt update with the next dot
-  product. The fused passes do the same arithmetic in the same order, so the solutions do not change. The workers
+  product. The fused passes do the same arithmetic in the same order, so the solutions do not change. On the 2D fin
+  (quadratic elements, Node.js, AMD Ryzen 5 9600X), PCG with the Jacobi preconditioner on 4 threads solves 5,151
+  unknowns 1.4× faster than before the fusing, 20,301 unknowns 1.3× faster, and 321,201 unknowns in 3.0 s instead
+  of 9.9 s on one thread, where memory bandwidth, not the barriers, is the limit (the threads benchmark,
+  `heatConduction2DFinThreads` in FEAScript-benchmark). The workers
   run a small piece of code of their own, so they start in milliseconds and need no `workerUrl`; a page that cannot
   start them (for example one whose Content-Security-Policy refuses `blob:` workers) solves on one thread. The lite
   build has no pool, and its size limit is raised from 200 KB to 208 KB for the shared PCG code
