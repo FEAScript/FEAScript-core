@@ -447,6 +447,19 @@ if (bundleBuilt) {
       badOptions.details.length === 3,
     `Bad options throw INVALID_INPUT listing each (got ${badOptions?.message})`,
   );
+  const badUrl = await failureOf(() => model.solveBatch(runs, { workerUrl: 5 }));
+  assert(
+    badUrl?.code === "INVALID_INPUT" && badUrl.message.includes("Option workerUrl must be a URL"),
+    `A workerUrl that is not a URL throws INVALID_INPUT (got ${badUrl?.message})`,
+  );
+  const urlInNode = await model.solveBatch(runs.slice(0, 2), {
+    threads: 2,
+    workerUrl: "feascript-worker.esm.js",
+  });
+  assert(
+    urlInNode.every((result) => !(result instanceof Error)),
+    "workerUrl is for the browser: Node.js workers start as before",
+  );
   const noRuns = await failureOf(() => model.solveBatch([]));
   assert(noRuns?.code === "INVALID_INPUT", "An empty list of runs throws INVALID_INPUT");
 }
