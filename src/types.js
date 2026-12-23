@@ -400,6 +400,8 @@
  *  for nonlinear models
  * @property {{ iterations: number, increment: number } | null} newton - The Newton-Raphson iterations and the
  *  norm of the last increment, for nonlinear models; null otherwise
+ * @property {string | null} preconditioner - The preconditioner of "pcg" ("ic0", "jacobi" or "ssor") or "gmres"
+ *  ("ilu0" or "jacobi"), the one set or the default of the method; null for the other methods
  * @property {number} threads - The threads of the linear solver: 1 for solve(), and the number used by
  *  solveAsync({ threads })
  * @property {number} solveTime - The time of the whole solve, in milliseconds

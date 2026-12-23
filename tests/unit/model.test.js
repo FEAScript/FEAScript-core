@@ -59,6 +59,8 @@
  *    "frontal" and
  *    for the nonlinear models
  *  - Newton-Raphson iterations and increment for the nonlinear models, null for the linear ones
+ *  - Preconditioner: the one set, or the default ("ic0" for "pcg", "ilu0" for "gmres"), for "pcg" and "gmres",
+ *    null for the other methods
  *
  * Worker model options, sent through the same steps as in the worker (serializeFunctions, structured clone,
  * deserializeFunctions):
@@ -572,6 +574,17 @@ function assert(condition, message) {
         ),
       'solver: { method: "pcg", preconditioner: "ic0" } solves as lusolve',
     );
+    const defaultPcg = run((model) => model.setModelConfig("heatConduction", { solver: { method: "pcg" } }));
+    const explicitLusolve = run((model) =>
+      model.setModelConfig("heatConduction", { solver: { method: "lusolve" } }),
+    );
+    assert(
+      defaultPcg.failure === null &&
+        defaultPcg.result.info.preconditioner === "ic0" &&
+        explicitLusolve.failure === null &&
+        explicitLusolve.result.info.preconditioner === null,
+      'run report preconditioner: "ic0" by default for "pcg", null for "lusolve"',
+    );
     const preconditionerProblems = [
       [
         { method: "jacobi", preconditioner: "ic0" },
@@ -1084,6 +1097,17 @@ function assert(condition, message) {
       assert(
         info?.method === solverMethod.split("/")[0] && info.converged === true,
         `${label}: run report names the method and convergence (got ${JSON.stringify(info)})`,
+      );
+      const [reportMethod, reportPreconditioner] = solverMethod.split("/");
+      const expectedPreconditioner =
+        reportMethod === "pcg" || reportMethod === "gmres"
+          ? reportPreconditioner ?? (reportMethod === "pcg" ? "ic0" : "ilu0")
+          : null;
+      assert(
+        info.preconditioner === expectedPreconditioner,
+        `${label}: run report preconditioner is ${JSON.stringify(
+          expectedPreconditioner,
+        )} (got ${JSON.stringify(info.preconditioner)})`,
       );
       assert(
         typeof info.solveTime === "number" && info.solveTime >= 0,

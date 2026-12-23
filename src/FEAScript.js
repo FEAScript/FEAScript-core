@@ -273,6 +273,20 @@ function recordNewtonSolve(report, newtonRaphsonResult) {
 }
 
 /**
+ * Function to give the preconditioner that `"pcg"` or `"gmres"` solves with: the one set, or the default of the
+ * method. The other methods have no preconditioner (null).
+ * @param {string} method - The linear solver method used
+ * @param {object} linearOptions - The linear solver options of the solve, with the preconditioner set
+ * @returns {string | null} The preconditioner, or null for the methods without one
+ */
+function preconditionerOf(method, linearOptions) {
+  if (method !== "pcg" && method !== "gmres") {
+    return null;
+  }
+  return linearOptions?.preconditioner ?? (method === "pcg" ? "ic0" : "ilu0");
+}
+
+/**
  * Function to write a boundary condition in the array form as a condition object, for messages
  * @param {array} condition - The condition in the array form [type, ...values]
  * @returns {string} The condition as an object literal, e.g. { type: "convection", h: 1, ambientTemperature: 20 }
@@ -1510,10 +1524,12 @@ export class FEAScriptModel {
    *  `mesh`, the named `fields` (one Float64Array per field, one value per mesh node, e.g. `fields.temperature`) with
    *  their `fieldInfo`, the run report `info`, and `solutionVector`, the raw unknowns in solver order.
    *  `nodesCoordinates` is deprecated (use `mesh.nodes`). The run report is
-   *  `{ method, converged, iterations, residual, newton, solveTime }`, where
+   *  `{ method, converged, iterations, residual, newton, preconditioner, solveTime }`, where
    *  `iterations` are those of the linear solver (null for the direct solvers), `residual` is ‖R − J u‖₂ / ‖R‖₂ of
    *  the linear system (null for the frontal solver and for nonlinear models), `newton` is `{ iterations, increment }` for nonlinear
-   *  models (null otherwise), and `solveTime` is the time of the whole solve in milliseconds
+   *  models (null otherwise), `preconditioner` is the preconditioner of `"pcg"` or `"gmres"` (the one set, or the
+   *  default `"ic0"` or `"ilu0"`; null for the other methods), and `solveTime` is the time of the whole solve in
+   *  milliseconds
    */
   solve(options = {}) {
     if (options?.threads !== undefined) {
@@ -1828,6 +1844,7 @@ export class FEAScriptModel {
       method: usedMethod,
       converged: true,
       ...report,
+      preconditioner: preconditionerOf(usedMethod, this.getLinearSolverOptions(options)),
       threads: 1,
       solveTime,
     };
@@ -2125,6 +2142,7 @@ export class FEAScriptModel {
       method: this.solverMethod,
       converged: true,
       ...report,
+      preconditioner: null,
       threads: 1,
       solveTime,
     };

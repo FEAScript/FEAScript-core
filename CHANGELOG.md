@@ -8,6 +8,9 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- The preconditioner in the run report ([#255](https://github.com/FEAScript/FEAScript-core/issues/255)):
+  `result.info.preconditioner` names the preconditioner of `"pcg"` or `"gmres"`, the one set or the default
+  (`"ic0"` or `"ilu0"`), and is `null` for the other methods
 - One solve on several threads ([#139](https://github.com/FEAScript/FEAScript-core/issues/139)):
   `await model.solveAsync({ threads })` solves any model with `"pcg"` or `"gmres"` with the `"jacobi"`
   preconditioner, or with `"jacobi"`, on several threads, the nonlinear models included (each Newton-Raphson
