@@ -15,7 +15,8 @@
     "./lite": {
       "types": "./dist/types/index.d.ts",
       "import": "./dist/feascript-lite.esm.min.js"
-    }
+    },
+    "./worker": "./dist/feascript-worker.esm.js"
   },
   "files": [
     "dist",
@@ -116,16 +117,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "dependencies": {
-    "@kninnug/constrainautor": "^4.1.0",
-    "@stdlib/blas-base-daxpy": "^0.4.1",
-    "@stdlib/blas-base-dcopy": "^0.4.1",
-    "@stdlib/blas-base-ddot": "^0.4.1",
-    "@stdlib/blas-base-dnrm2": "^0.4.1",
-    "delaunator": "^5.1.0",
-    "mathjs": "^11.12.0",
-    "robust-predicates": "^3.0.3"
-  },
   "peerDependencies": {
     "@kitware/vtk.js": "^32.12.0",
     "plotly.js": "^2.35.3"
@@ -140,10 +131,18 @@
   },
   "devDependencies": {
     "@kitware/vtk.js": "^32.12.0",
+    "@kninnug/constrainautor": "^4.1.0",
     "@rollup/plugin-commonjs": "^29.0.2",
     "@rollup/plugin-node-resolve": "^16.0.3",
+    "@stdlib/blas-base-daxpy": "^0.4.1",
+    "@stdlib/blas-base-dcopy": "^0.4.1",
+    "@stdlib/blas-base-ddot": "^0.4.1",
+    "@stdlib/blas-base-dnrm2": "^0.4.1",
+    "delaunator": "^5.1.0",
+    "mathjs": "^11.12.0",
     "playwright": "~1.61.1",
     "prettier": "^2.8.8",
+    "robust-predicates": "^3.0.3",
     "rollup": "^2.79.2",
     "rollup-plugin-terser": "^7.0.2",
     "rollup-plugin-typescript2": "^0.36.0",
