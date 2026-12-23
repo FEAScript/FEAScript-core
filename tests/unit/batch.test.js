@@ -30,7 +30,8 @@
  *  - A Node.js worker that cannot load the library rejects its run with INTERNAL_ERROR at once, even when it
  *    failed before the run was sent, instead of never answering
  *  - A coefficient given as a function: refused with 2 threads, solved with 1 thread and with "auto"
- *  - A signal that aborts stops the batch, before the start and during it; bad options throw INVALID_INPUT
+ *  - A signal that aborts stops the batch, before the start and during it, also in the calling thread (an abort
+ *    from a timer stops it before its next run); bad options throw INVALID_INPUT
  *
  * The worker cases need the ES module bundle (npm run build), which the workers load; without it they are skipped
  *
@@ -418,6 +419,25 @@ if (bundleBuilt) {
   assert(
     aborted?.name === "AbortError",
     `An aborted signal stops the batch before it starts (got ${aborted?.name})`,
+  );
+  // In the calling thread the event loop runs between runs, so an abort from a timer stops the batch before the
+  // next run, instead of after the last
+  const timerController = new AbortController();
+  const solvedRuns = [];
+  const stoppedHere = await failureOf(() =>
+    model.solveBatch(runs, {
+      threads: 1,
+      signal: timerController.signal,
+      onResult: (index) => {
+        solvedRuns.push(index);
+        if (index === 0) setTimeout(() => timerController.abort(), 0);
+      },
+    }),
+  );
+  assert(
+    stoppedHere?.name === "AbortError" && solvedRuns.join() === "0",
+    `A timer that aborts stops a batch in the calling thread before its next run (got ${stoppedHere?.name}, ` +
+      `runs ${solvedRuns.join(", ")})`,
   );
   if (bundleBuilt) {
     const controller = new AbortController();
