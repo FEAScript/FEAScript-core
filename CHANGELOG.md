@@ -134,12 +134,13 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   only. The core of a threaded solve is in place: the PCG iterations with the Jacobi preconditioner, the Jacobi solver and
   GMRES with the Jacobi preconditioner run on a pool of
   workers that share the matrix and the vectors through `SharedArrayBuffer` and meet at an `Atomics` barrier after
-  each operation, with no message per iteration. The workers run a small piece of code of their own, so they start
-  in milliseconds and need no `workerUrl`; a page that cannot start them (for example one whose
-  Content-Security-Policy refuses `blob:` workers) solves on one thread. On the 2D fin with 80,601 unknowns, PCG took 1.89 s on one thread, 0.77 s
-  on two and 0.50 s on four (Node.js, one run). It is not in the public API yet: it comes with the async
-  `solve({ threads })`. The lite build has no pool, and its size limit is raised from 200 KB to 208 KB for the
-  shared PCG code
+  each operation, with no message per iteration (used by `solveAsync({ threads })`, above). The iterations fuse the
+  operations they can into one pass over the rows, so the threads meet three times per PCG iteration instead of
+  eight, and once per Jacobi iteration instead of three; GMRES fuses each Gram-Schmidt update with the next dot
+  product. The fused passes do the same arithmetic in the same order, so the solutions do not change. The workers
+  run a small piece of code of their own, so they start in milliseconds and need no `workerUrl`; a page that cannot
+  start them (for example one whose Content-Security-Policy refuses `blob:` workers) solves on one thread. The lite
+  build has no pool, and its size limit is raised from 200 KB to 208 KB for the shared PCG code
 - Interpolated contour plots (Plotly and VTK) locate their grid points in the mesh once and reuse them for other
   fields and solves on that mesh. The grid has 200 points along the longer side of the domain, whatever the length
   unit, instead of 50 points per meter (Plotly) or per length unit (VTK)

@@ -21,9 +21,15 @@
 //  - update(source, beta, target): target = source + beta target
 //  - precondition(source, target): target = M⁻¹ source
 //  - jacobiSweep(x, updated, difference, b): one Jacobi step, updated = D⁻¹ (b − (A − D) x), and
-//    difference = D (updated − x), the residual of x
+//    difference = D (updated − x), the residual of x; returns difference · difference
+// and the fused kernels, which do several of these in one pass over the rows, so that the threads meet once for them
+// instead of once each:
+//  - multiplyDot(source, target): target = A source; returns source · target
+//  - pcgStep(alpha, p, q, x, r, z): x += alpha p, r −= alpha q, z = M⁻¹ r; returns [r · r, r · z]
+//  - axpyDot(alpha, source, target, other): target += alpha source; returns target · other
+//  - scaleAndPrecondition(target, divisor, preconditioned): target = target / divisor, preconditioned = M⁻¹ target
 // Each kernel does the same arithmetic, entry by entry, in createKernels and in threadPool.js, so a solve gives the
-// same result bit for bit on any number of threads
+// same result bit for bit on any number of threads. A fused kernel gives the same bits as the kernels it fuses
 
 // Internal imports
 import { blockedDot } from "../linalg/reductions.js";
@@ -55,22 +61,20 @@ export function pcgIterations(kernels, parameters) {
   if (Math.sqrt(kernels.dot(r, r)) / rightHandSideNorm < tolerance) return { iterations: 0, converged: true };
   let residualDotPreconditioned = kernels.dot(r, z);
 
+  // Three passes over the rows per iteration: q = A p with p · q; the updates of x and r with r · r, z = M⁻¹ r and
+  // r · z; and the new direction p
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    kernels.multiply(p, q);
-    const curvature = kernels.dot(p, q);
+    const curvature = kernels.multiplyDot(p, q);
     if (!(curvature > 0)) return { iterations: iteration + 1, converged: false, curvature };
 
-    // x += α p, r −= α A p
+    // x += α p, r −= α A p, z = M⁻¹ r (also on the last iteration, where it is not needed)
     const stepLength = residualDotPreconditioned / curvature;
-    kernels.axpy(stepLength, p, x);
-    kernels.axpy(-stepLength, q, r);
-    if (Math.sqrt(kernels.dot(r, r)) / rightHandSideNorm < tolerance) {
+    const [residualSquared, updatedDot] = kernels.pcgStep(stepLength, p, q, x, r, z);
+    if (Math.sqrt(residualSquared) / rightHandSideNorm < tolerance) {
       return { iterations: iteration + 1, converged: true };
     }
 
-    // z = M⁻¹ r, p = z + β p
-    kernels.precondition(r, z);
-    const updatedDot = kernels.dot(r, z);
+    // p = z + β p
     const directionWeight = updatedDot / residualDotPreconditioned;
     residualDotPreconditioned = updatedDot;
     kernels.update(z, directionWeight, p);
@@ -83,7 +87,7 @@ export function pcgIterations(kernels, parameters) {
  * starting iterate, r = b − A x = D (updated − x), relative to the right-hand side: the size of the update alone is
  * not a convergence measure, since Jacobi converges slowly and small updates can remain far from the solution
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
- *  on return), updated (1), difference (2) and b (3, the right-hand side)
+ *  on return), updated (1, every other iterate), difference (2) and b (3, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
  * @returns {object} iterations and converged
  */
@@ -95,12 +99,19 @@ export function jacobiIterations(kernels, parameters) {
   const { maxIterations, tolerance } = parameters;
   const rightHandSideNorm = Math.sqrt(kernels.dot(b, b)) || 1; // An absolute residual for a zero right-hand side
 
+  // One pass over the rows per iteration: the sweep reads the iterate from one vector and writes the next into the
+  // other, and the two swap; the last iterate is copied into x at the end
+  let current = x;
+  let next = updated;
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    kernels.jacobiSweep(x, updated, difference, b);
-    const residual = Math.sqrt(kernels.dot(difference, difference)) / rightHandSideNorm;
-    kernels.copy(updated, x);
-    if (residual < tolerance) return { iterations: iteration + 1, converged: true };
+    const residual = Math.sqrt(kernels.jacobiSweep(current, next, difference, b)) / rightHandSideNorm;
+    [current, next] = [next, current];
+    if (residual < tolerance) {
+      if (current !== x) kernels.copy(current, x);
+      return { iterations: iteration + 1, converged: true };
+    }
   }
+  if (current !== x) kernels.copy(current, x);
   return { iterations: maxIterations, converged: false };
 }
 
@@ -140,24 +151,26 @@ export function gmresIterations(kernels, parameters) {
     if (beta / rightHandSideNorm < tolerance) return { iterations, converged: true };
     if (iterations >= maxIterations) return { iterations, converged: false };
 
-    kernels.divide(basis, beta);
+    // The first basis vector r / β, and M⁻¹ of it for the first step
+    kernels.scaleAndPrecondition(basis, beta, preconditioned);
     g.fill(0);
     g[0] = beta;
 
-    // Arnoldi with modified Gram-Schmidt, A M⁻¹ V_j = V_{j+1} H_j
+    // Arnoldi with modified Gram-Schmidt, A M⁻¹ V_j = V_{j+1} H_j. Each update of w is fused with the next dot
+    // product, w · v_{i+1}, or with w · w after the last one
     let j = 0;
     for (; j < m && iterations < maxIterations; j++) {
       iterations++;
-      kernels.precondition(basis + j, preconditioned);
       const w = basis + j + 1;
       kernels.multiply(preconditioned, w);
       const column = hessenberg[j];
-      for (let i = 0; i <= j; i++) {
-        const h = kernels.dot(w, basis + i);
+      let h = kernels.dot(w, basis);
+      for (let i = 0; i < j; i++) {
         column[i] = h;
-        kernels.axpy(-h, basis + i, w);
+        h = kernels.axpyDot(-h, basis + i, w, basis + i + 1);
       }
-      const wNorm = Math.sqrt(kernels.dot(w, w));
+      column[j] = h;
+      const wNorm = Math.sqrt(kernels.axpyDot(-h, basis + j, w, w));
       column[j + 1] = wNorm;
 
       // The earlier rotations on the new column, then a new rotation that zeroes H[j + 1][j]
@@ -180,7 +193,9 @@ export function gmresIterations(kernels, parameters) {
         j++;
         break;
       }
-      kernels.divide(w, wNorm);
+      // The next basis vector w / ‖w‖, and M⁻¹ of it for the next step (not needed when this was the last step of
+      // the cycle)
+      kernels.scaleAndPrecondition(w, wNorm, preconditioned);
     }
 
     // y from the triangular system H y = g, then x += M⁻¹ V y
@@ -241,6 +256,27 @@ export function createKernels(vectors, csr, { precondition, diagonal } = {}) {
       for (let i = 0; i < n; i++) to[i] = from[i] + beta * to[i];
     },
     precondition: (source, target) => precondition(vectors[source], vectors[target]),
+    // The fused kernels, as the kernels they fuse: the preconditioner here can be any (on several threads it is
+    // Jacobi only, applied row by row in the same pass)
+    multiplyDot(source, target) {
+      this.multiply(source, target);
+      return blockedDot(vectors[source], vectors[target]);
+    },
+    pcgStep(alpha, p, q, x, r, z) {
+      this.axpy(alpha, p, x);
+      this.axpy(-alpha, q, r);
+      const residualSquared = blockedDot(vectors[r], vectors[r]);
+      precondition(vectors[r], vectors[z]);
+      return [residualSquared, blockedDot(vectors[r], vectors[z])];
+    },
+    axpyDot(alpha, source, target, other) {
+      this.axpy(alpha, source, target);
+      return blockedDot(vectors[target], vectors[other]);
+    },
+    scaleAndPrecondition(target, divisor, preconditioned) {
+      this.divide(target, divisor);
+      precondition(vectors[target], vectors[preconditioned]);
+    },
     jacobiSweep(current, next, difference, rightHandSide) {
       const x = vectors[current];
       const updated = vectors[next];
@@ -255,6 +291,7 @@ export function createKernels(vectors, csr, { precondition, diagonal } = {}) {
         updated[i] = (b[i] - offDiagonalSum) / diagonal[i];
         residual[i] = diagonal[i] * (updated[i] - x[i]);
       }
+      return blockedDot(residual, residual);
     },
   };
 }

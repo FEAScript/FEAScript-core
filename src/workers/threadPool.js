@@ -9,14 +9,17 @@
 
 // The worker pool of one solve. The matrix and the vectors of an iterative solver are put into SharedArrayBuffers
 // once; then each operation (a matrix-vector product, a dot product, a vector update) is split among the threads by
-// rows, and the threads meet at a barrier (Atomics.wait and notify) after it, with no message per iteration.
+// rows, and the threads meet at a barrier (Atomics.wait and notify) after it, with no message per iteration. The
+// iterations use fused operations where they can (see iterations.js), so the threads meet three times per PCG
+// iteration and once per Jacobi iteration. A thread spins briefly at the barrier before it sleeps, since waking a
+// sleeping thread costs more than most operations of a mid-size system.
 //
 // The iterations themselves run in the first worker, the leader, which can block at the barrier (the main thread of
 // a page cannot), and the calling thread awaits one message at the end. Every worker owns a range of whole blocks
 // of rows (see reductions.js), so the result is the same, bit for bit, on any number of threads and on one.
 //
 // The workers run a small piece of code of their own, created here from the source of kernelWorker and of the
-// iterations (pcgIterations.js), so they load no file and no library: they start in milliseconds and need no
+// iterations (iterations.js), so they load no file and no library: they start in milliseconds and need no
 // workerUrl. They start at the first threaded solve and are kept for the next ones; in Node.js they do not keep
 // the process alive between solves. The lite build replaces this module with one that has no workers
 // (rollup.lite.config.js)
@@ -64,14 +67,22 @@ function kernelWorker(port, routines) {
   const DIVIDE = 8;
   const ZERO = 9;
   const JACOBI_SWEEP = 10;
+  const MULTIPLY_DOT = 11;
+  const PCG_STEP = 12;
+  const AXPY_DOT = 13;
+  const SCALE_PRECONDITION = 14;
+  // GENERATION, which the workers read, and ARRIVED, which they write, are 64 bytes apart, on separate cache lines
   const GENERATION = 0; // Raised by the leader to start each operation
-  const ARRIVED = 1; // The workers other than the leader that have finished the operation
-  const OPERATION = 2;
-  const FIRST = 3; // The vectors of the operation
-  const SECOND = 4;
-  const THIRD = 5;
-  const FOURTH = 6;
-  const FAILED = 7; // Set by a worker whose operation threw
+  const ARRIVED = 16; // The workers other than the leader that have finished the operation
+  const OPERATION = 32;
+  const FIRST = 33; // The vectors of the operation
+  const SECOND = 34;
+  const THIRD = 35;
+  const FOURTH = 36;
+  const FIFTH = 37;
+  const FAILED = 38; // Set by a worker whose operation threw
+  // Reads of a slot before a thread sleeps on it: a few microseconds, which covers the wait for most operations
+  const SPINS = 4000;
 
   port.send({ ready: true });
   port.listen((job) => {
@@ -93,8 +104,10 @@ function kernelWorker(port, routines) {
     const low = firstBlock * blockSize;
     const high = Math.min(n, lastBlock * blockSize);
 
-    // The same arithmetic, entry by entry, as createKernels (iterations.js) and blockedDot on one thread
-    const run = (operation, first, second, third, fourth, alpha) => {
+    // The same arithmetic, entry by entry, as createKernels (iterations.js) and blockedDot on one thread. An
+    // operation with dot products runs block by block, and leaves each block sum in partials (the second dot
+    // product of PCG_STEP after the first, from index blocks)
+    const run = (operation, first, second, third, fourth, fifth, alpha) => {
       if (operation === MULTIPLY) {
         const from = vectors[first];
         const to = vectors[second];
@@ -143,34 +156,101 @@ function kernelWorker(port, routines) {
         const updated = vectors[second];
         const residual = vectors[third];
         const b = vectors[fourth];
-        for (let i = low; i < high; i++) {
-          let offDiagonalSum = 0;
-          for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
-            const j = columnIndices[k];
-            if (j !== i) offDiagonalSum += values[k] * x[j];
+        for (let block = firstBlock; block < lastBlock; block++) {
+          const end = Math.min(n, (block + 1) * blockSize);
+          let sum = 0;
+          for (let i = block * blockSize; i < end; i++) {
+            let offDiagonalSum = 0;
+            for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
+              const j = columnIndices[k];
+              if (j !== i) offDiagonalSum += values[k] * x[j];
+            }
+            updated[i] = (b[i] - offDiagonalSum) / diagonal[i];
+            residual[i] = diagonal[i] * (updated[i] - x[i]);
+            sum += residual[i] * residual[i];
           }
-          updated[i] = (b[i] - offDiagonalSum) / diagonal[i];
-          residual[i] = diagonal[i] * (updated[i] - x[i]);
+          partials[block] = sum;
+        }
+      } else if (operation === MULTIPLY_DOT) {
+        const from = vectors[first];
+        const to = vectors[second];
+        for (let block = firstBlock; block < lastBlock; block++) {
+          const end = Math.min(n, (block + 1) * blockSize);
+          let dot = 0;
+          for (let i = block * blockSize; i < end; i++) {
+            let sum = 0;
+            for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) sum += values[k] * from[columnIndices[k]];
+            to[i] = sum;
+            dot += from[i] * sum;
+          }
+          partials[block] = dot;
+        }
+      } else if (operation === PCG_STEP) {
+        const p = vectors[first];
+        const q = vectors[second];
+        const x = vectors[third];
+        const r = vectors[fourth];
+        const z = vectors[fifth];
+        for (let block = firstBlock; block < lastBlock; block++) {
+          const end = Math.min(n, (block + 1) * blockSize);
+          let residualSquared = 0;
+          let residualDotPreconditioned = 0;
+          for (let i = block * blockSize; i < end; i++) {
+            x[i] += alpha * p[i];
+            r[i] += -alpha * q[i];
+            residualSquared += r[i] * r[i];
+            z[i] = inverseDiagonal[i] * r[i];
+            residualDotPreconditioned += r[i] * z[i];
+          }
+          partials[block] = residualSquared;
+          partials[blocks + block] = residualDotPreconditioned;
+        }
+      } else if (operation === AXPY_DOT) {
+        const from = vectors[first];
+        const to = vectors[second];
+        const other = vectors[third];
+        for (let block = firstBlock; block < lastBlock; block++) {
+          const end = Math.min(n, (block + 1) * blockSize);
+          let sum = 0;
+          for (let i = block * blockSize; i < end; i++) {
+            to[i] += alpha * from[i];
+            sum += to[i] * other[i];
+          }
+          partials[block] = sum;
+        }
+      } else if (operation === SCALE_PRECONDITION) {
+        const target = vectors[first];
+        const preconditioned = vectors[second];
+        for (let i = low; i < high; i++) {
+          target[i] /= alpha;
+          preconditioned[i] = inverseDiagonal[i] * target[i];
         }
       }
     };
 
+    // Wait until control[slot] is no longer value: spin first, then sleep; returns the new value. In a loop, since
+    // a wait can return before the value has changed (seen in Node.js)
+    const waitWhile = (slot, value) => {
+      let current = Atomics.load(control, slot);
+      for (let spin = 0; current === value && spin < SPINS; spin++) current = Atomics.load(control, slot);
+      while (current === value) {
+        Atomics.wait(control, slot, value);
+        current = Atomics.load(control, slot);
+      }
+      return current;
+    };
+
     if (index !== 0) {
       // Wait for each operation, run its part, and tell the leader; the last to finish wakes it
+      // (waitWhile returns only once the leader has started the next operation: running the last one twice would
+      // count this worker twice at the barrier)
       let generation = 0;
       for (;;) {
-        // In a loop: a wait can return before the leader has started the next operation (seen in Node.js), and
-        // running the last one twice would count this worker twice at the barrier
-        let current = Atomics.load(control, GENERATION);
-        while (current === generation) {
-          Atomics.wait(control, GENERATION, generation);
-          current = Atomics.load(control, GENERATION);
-        }
-        generation = current;
+        generation = waitWhile(GENERATION, generation);
         const operation = control[OPERATION];
         if (operation !== STOP) {
           try {
-            run(operation, control[FIRST], control[SECOND], control[THIRD], control[FOURTH], scalars[0]);
+            run(operation, control[FIRST], control[SECOND], control[THIRD], control[FOURTH], control[FIFTH], scalars[0]);
           } catch {
             Atomics.store(control, FAILED, 1);
           }
@@ -181,12 +261,13 @@ function kernelWorker(port, routines) {
     }
 
     // The leader: start an operation on every worker, run its own part, and wait for the others
-    const dispatch = (operation, first = 0, second = 0, third = 0, fourth = 0, alpha = 0) => {
+    const dispatch = (operation, first = 0, second = 0, third = 0, fourth = 0, fifth = 0, alpha = 0) => {
       control[OPERATION] = operation;
       control[FIRST] = first;
       control[SECOND] = second;
       control[THIRD] = third;
       control[FOURTH] = fourth;
+      control[FIFTH] = fifth;
       scalars[0] = alpha;
       Atomics.store(control, ARRIVED, 0);
       Atomics.add(control, GENERATION, 1);
@@ -195,35 +276,55 @@ function kernelWorker(port, routines) {
       // operation when the next one starts; STOP never throws, so the leader always answers
       if (operation !== STOP) {
         try {
-          run(operation, first, second, third, fourth, alpha);
+          run(operation, first, second, third, fourth, fifth, alpha);
         } catch {
           Atomics.store(control, FAILED, 1);
         }
       }
       for (let arrived = Atomics.load(control, ARRIVED); arrived < threads - 1; ) {
-        Atomics.wait(control, ARRIVED, arrived);
-        arrived = Atomics.load(control, ARRIVED);
+        arrived = waitWhile(ARRIVED, arrived);
       }
       if (operation !== STOP && Atomics.load(control, FAILED)) {
         throw new Error("An operation failed in a worker of the thread pool.");
       }
     };
+    // The sum of the block sums, in order, from index offset of partials
+    const total = (offset = 0) => {
+      let sum = 0;
+      for (let block = 0; block < blocks; block++) sum += partials[offset + block];
+      return sum;
+    };
     const kernels = {
       multiply: (source, target) => dispatch(MULTIPLY, source, target),
       dot(first, second) {
         dispatch(DOT, first, second);
-        let total = 0;
-        for (let block = 0; block < blocks; block++) total += partials[block];
-        return total;
+        return total();
       },
-      axpy: (alpha, source, target) => dispatch(AXPY, source, target, 0, 0, alpha),
+      axpy: (alpha, source, target) => dispatch(AXPY, source, target, 0, 0, 0, alpha),
       subtract: (first, second, target) => dispatch(SUBTRACT, first, second, target),
-      divide: (target, divisor) => dispatch(DIVIDE, target, 0, 0, 0, divisor),
+      divide: (target, divisor) => dispatch(DIVIDE, target, 0, 0, 0, 0, divisor),
       zero: (target) => dispatch(ZERO, target),
       copy: (source, target) => dispatch(COPY, source, target),
-      update: (source, beta, target) => dispatch(UPDATE, source, target, 0, 0, beta),
+      update: (source, beta, target) => dispatch(UPDATE, source, target, 0, 0, 0, beta),
       precondition: (source, target) => dispatch(PRECONDITION, source, target),
-      jacobiSweep: (x, updated, difference, b) => dispatch(JACOBI_SWEEP, x, updated, difference, b),
+      jacobiSweep(x, updated, difference, b) {
+        dispatch(JACOBI_SWEEP, x, updated, difference, b);
+        return total();
+      },
+      multiplyDot(source, target) {
+        dispatch(MULTIPLY_DOT, source, target);
+        return total();
+      },
+      pcgStep(alpha, p, q, x, r, z) {
+        dispatch(PCG_STEP, p, q, x, r, z, alpha);
+        return [total(), total(blocks)];
+      },
+      axpyDot(alpha, source, target, other) {
+        dispatch(AXPY_DOT, source, target, other, 0, 0, alpha);
+        return total();
+      },
+      scaleAndPrecondition: (target, divisor, preconditioned) =>
+        dispatch(SCALE_PRECONDITION, target, preconditioned, 0, 0, 0, divisor),
     };
     let outcome;
     let failure = null;
@@ -413,10 +514,11 @@ async function runJob({ routine, csr, diagonal = [], inverseDiagonal = [], vecto
     diagonal: shared(Float64Array, diagonal),
     inverseDiagonal: shared(Float64Array, inverseDiagonal),
     vectors: vectors.map((vector) => shared(Float64Array, vector)),
-    control: new SharedArrayBuffer(8 * Int32Array.BYTES_PER_ELEMENT),
+    control: new SharedArrayBuffer(40 * Int32Array.BYTES_PER_ELEMENT),
     scalars: new SharedArrayBuffer(Float64Array.BYTES_PER_ELEMENT),
+    // Two block sums per block, for the two dot products of PCG_STEP
     partials: new SharedArrayBuffer(
-      Float64Array.BYTES_PER_ELEMENT * Math.max(1, Math.ceil(n / reductionBlockSize)),
+      2 * Float64Array.BYTES_PER_ELEMENT * Math.max(1, Math.ceil(n / reductionBlockSize)),
     ),
   };
 
