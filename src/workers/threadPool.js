@@ -73,6 +73,7 @@ function kernelWorker(port, routines) {
   const FOURTH = 6;
   const FAILED = 7; // Set by a worker whose operation threw
 
+  port.send({ ready: true });
   port.listen((job) => {
     const { index, threads, n, blockSize, buffers } = job;
     const rowPointers = new Int32Array(buffers.rowPointers);
@@ -158,8 +159,14 @@ function kernelWorker(port, routines) {
       // Wait for each operation, run its part, and tell the leader; the last to finish wakes it
       let generation = 0;
       for (;;) {
-        Atomics.wait(control, GENERATION, generation);
-        generation = Atomics.load(control, GENERATION);
+        // In a loop: a wait can return before the leader has started the next operation (seen in Node.js), and
+        // running the last one twice would count this worker twice at the barrier
+        let current = Atomics.load(control, GENERATION);
+        while (current === generation) {
+          Atomics.wait(control, GENERATION, generation);
+          current = Atomics.load(control, GENERATION);
+        }
+        generation = current;
         const operation = control[OPERATION];
         if (operation !== STOP) {
           try {
@@ -184,13 +191,22 @@ function kernelWorker(port, routines) {
       Atomics.store(control, ARRIVED, 0);
       Atomics.add(control, GENERATION, 1);
       Atomics.notify(control, GENERATION);
-      if (operation !== STOP) run(operation, first, second, third, fourth, alpha);
+      // The leader always waits for the others, even when its own part throws, so that no worker is still in this
+      // operation when the next one starts; STOP never throws, so the leader always answers
+      if (operation !== STOP) {
+        try {
+          run(operation, first, second, third, fourth, alpha);
+        } catch {
+          Atomics.store(control, FAILED, 1);
+        }
+      }
       for (let arrived = Atomics.load(control, ARRIVED); arrived < threads - 1; ) {
         Atomics.wait(control, ARRIVED, arrived);
         arrived = Atomics.load(control, ARRIVED);
       }
-      if (Atomics.load(control, FAILED))
+      if (operation !== STOP && Atomics.load(control, FAILED)) {
         throw new Error("An operation failed in a worker of the thread pool.");
+      }
     };
     const kernels = {
       multiply: (source, target) => dispatch(MULTIPLY, source, target),
@@ -234,61 +250,101 @@ const browserWorkerSource =
   `send: (message) => self.postMessage(message) }, ${routinesSource});\n`;
 
 /**
- * Function to start a worker of the pool, in Node.js or in a browser, behind one small interface
+ * Function to start a worker of the pool, in Node.js or in a browser, behind one small interface, and wait until
+ * it runs
  * @returns {Promise<object>} The worker: post(message), on(handlers) with message and failure, hold() and
  *  release() (whether it keeps Node.js running), stop()
+ * @throws {FEAScriptError} WORKER_UNAVAILABLE when the worker cannot start, e.g. on a page whose
+ *  Content-Security-Policy does not allow blob: workers
  */
 async function startKernelWorker() {
   let handlers = {};
-  if (isNode) {
-    const { Worker } = await importNodeModule("worker_threads");
-    // As in batchPool.js: --input-type (of node -e scripts) would make the worker's code a module, without require
-    const inputType = process.execArgv.some((option) => option.startsWith("--input-type"));
-    const worker = new Worker(nodeWorkerSource, {
-      eval: true,
-      ...(inputType && { execArgv: process.execArgv.filter((option) => !option.startsWith("--input-type")) }),
+  let worker;
+  let browserUrl = null;
+  let pooled;
+  try {
+    if (isNode) {
+      const { Worker: NodeWorker } = await importNodeModule("worker_threads");
+      // As in batchPool.js: --input-type (of node -e scripts) would make the worker's code a module, without require
+      const inputType = process.execArgv.some((option) => option.startsWith("--input-type"));
+      worker = new NodeWorker(nodeWorkerSource, {
+        eval: true,
+        ...(inputType && {
+          execArgv: process.execArgv.filter((option) => !option.startsWith("--input-type")),
+        }),
+      });
+      worker.on("message", (message) => handlers.message?.(message));
+      worker.on("error", (error) => handlers.failure?.(error?.message ?? String(error)));
+      worker.on("exit", (code) => handlers.failure?.(`it stopped (exit code ${code})`));
+      pooled = {
+        post: (message) => worker.postMessage(message),
+        on: (next) => (handlers = next),
+        hold: () => worker.ref(),
+        release: () => worker.unref(),
+        stop: () => worker.terminate(),
+      };
+    } else {
+      if (typeof Worker === "undefined") throw new Error("this page has no web workers");
+      browserUrl = URL.createObjectURL(new Blob([browserWorkerSource], { type: "application/javascript" }));
+      worker = new Worker(browserUrl);
+      worker.addEventListener("message", (event) => handlers.message?.(event.data));
+      worker.addEventListener("error", (event) => {
+        event.preventDefault?.();
+        handlers.failure?.(event.message || "it could not run");
+      });
+      pooled = {
+        post: (message) => worker.postMessage(message),
+        on: (next) => (handlers = next),
+        hold: () => {},
+        release: () => {},
+        stop: () => worker.terminate(),
+      };
+    }
+
+    // The worker says it runs with its first message
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("it did not answer")), workerStartTimeout);
+      handlers = {
+        message: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        failure: (reason) => {
+          clearTimeout(timer);
+          reject(new Error(reason));
+        },
+      };
     });
-    worker.unref();
-    worker.on("message", (message) => handlers.message?.(message));
-    worker.on("error", (error) => handlers.failure?.(error?.message ?? String(error)));
-    worker.on("exit", (code) => handlers.failure?.(`it stopped (exit code ${code})`));
-    return {
-      post: (message) => worker.postMessage(message),
-      on: (next) => (handlers = next),
-      hold: () => worker.ref(),
-      release: () => worker.unref(),
-      stop: () => worker.terminate(),
-    };
+    handlers = {};
+    pooled.release();
+    return pooled;
+  } catch (error) {
+    worker?.terminate();
+    throw new FEAScriptError(
+      "WORKER_UNAVAILABLE",
+      `A worker of the thread pool could not start: ${error?.message ?? error}.`,
+    );
+  } finally {
+    if (browserUrl) URL.revokeObjectURL(browserUrl);
   }
-  if (typeof Worker === "undefined") {
-    throw new FEAScriptError("WORKER_UNAVAILABLE", "This page cannot start web workers.");
-  }
-  const url = URL.createObjectURL(new Blob([browserWorkerSource], { type: "application/javascript" }));
-  const worker = new Worker(url);
-  URL.revokeObjectURL(url);
-  worker.addEventListener("message", (event) => handlers.message?.(event.data));
-  worker.addEventListener("error", (event) => {
-    event.preventDefault?.();
-    handlers.failure?.(event.message || "it could not run");
-  });
-  return {
-    post: (message) => worker.postMessage(message),
-    on: (next) => (handlers = next),
-    hold: () => {},
-    release: () => {},
-    stop: () => worker.terminate(),
-  };
 }
 
-// The workers of the pool, and the job running on them: one job at a time, the next waits for it
-const pool = { workers: [], queue: Promise.resolve() };
+// Milliseconds. A worker of the pool loads no file, so it starts in a few milliseconds
+const workerStartTimeout = 10000;
+
+// The workers of the pool; the job running on them, one at a time (the next waits for it); its reject, so that
+// stopping the pool ends it; and the error of a worker that could not start, so that later solves do not try again
+const pool = { workers: [], queue: Promise.resolve(), abort: null, unavailable: null };
 
 /**
- * Function to stop every worker of the pool. The next threaded solve starts new ones
+ * Function to stop every worker of the pool, and the solve running on it, which then throws INTERNAL_ERROR. The
+ * next threaded solve starts new workers
  */
 export function terminateThreadPool() {
-  pool.workers.forEach((worker) => worker.stop());
+  const workers = pool.workers;
   pool.workers = [];
+  workers.forEach((worker) => worker.stop());
+  pool.abort?.("the pool was stopped");
 }
 
 /**
@@ -314,7 +370,8 @@ function shared(Type, array) {
  *  - parameters: The parameters of the iterations, such as maxIterations and tolerance
  *  - threads: The number of threads, at least 2
  * @returns {Promise<object>} outcome, what the iterations return, and solutionVector, the vector x at the end
- * @throws {FEAScriptError} INTERNAL_ERROR when a worker fails; WORKER_UNAVAILABLE when no worker can start
+ * @throws {FEAScriptError} INTERNAL_ERROR when a worker fails or the pool is stopped; WORKER_UNAVAILABLE when a
+ *  worker cannot start (then, and in every later call, before anything runs)
  */
 export function runOnThreads(job) {
   const run = pool.queue.then(() => runJob(job));
@@ -323,7 +380,30 @@ export function runOnThreads(job) {
 }
 
 async function runJob({ routine, csr, diagonal = [], inverseDiagonal = [], vectors, parameters, threads }) {
-  while (pool.workers.length < threads) pool.workers.push(await startKernelWorker());
+  if (pool.unavailable) throw pool.unavailable;
+
+  // A stop while the workers start ends this solve too. A worker joins the pool only once it runs, so that one
+  // started across a stop is not lost outside it
+  let stoppedWhileStarting = null;
+  pool.abort = (reason) => (stoppedWhileStarting = reason);
+  try {
+    while (pool.workers.length < threads) {
+      const worker = await startKernelWorker();
+      if (stoppedWhileStarting) {
+        worker.stop();
+        break;
+      }
+      pool.workers.push(worker);
+    }
+  } catch (error) {
+    pool.abort = null;
+    pool.unavailable = error;
+    throw error;
+  }
+  if (stoppedWhileStarting) {
+    pool.abort = null;
+    throw new FEAScriptError("INTERNAL_ERROR", `A worker of the thread pool failed: ${stoppedWhileStarting}`);
+  }
   const workers = pool.workers.slice(0, threads);
   const n = vectors[0].length;
   const buffers = {
@@ -344,9 +424,11 @@ async function runJob({ routine, csr, diagonal = [], inverseDiagonal = [], vecto
     const outcome = await new Promise((resolve, reject) => {
       // A worker that fails leaves the others waiting at the barrier, so the whole pool is stopped
       const fail = (reason) => {
+        pool.abort = null;
         terminateThreadPool();
         reject(new FEAScriptError("INTERNAL_ERROR", `A worker of the thread pool failed: ${reason}`));
       };
+      pool.abort = fail;
       workers.forEach((worker, index) => {
         worker.on({
           message:
@@ -363,6 +445,7 @@ async function runJob({ routine, csr, diagonal = [], inverseDiagonal = [], vecto
     });
     return { outcome, solutionVector: Float64Array.from(new Float64Array(buffers.vectors[0])) };
   } finally {
+    pool.abort = null;
     workers.forEach((worker) => {
       worker.on({});
       worker.release();
