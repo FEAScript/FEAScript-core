@@ -124,7 +124,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   GMRES with the Jacobi preconditioner run on a pool of
   workers that share the matrix and the vectors through `SharedArrayBuffer` and meet at an `Atomics` barrier after
   each operation, with no message per iteration. The workers run a small piece of code of their own, so they start
-  in milliseconds and need no `workerUrl`. On the 2D fin with 80,601 unknowns, PCG took 1.89 s on one thread, 0.77 s
+  in milliseconds and need no `workerUrl`; a page that cannot start them (for example one whose
+  Content-Security-Policy refuses `blob:` workers) solves on one thread. On the 2D fin with 80,601 unknowns, PCG took 1.89 s on one thread, 0.77 s
   on two and 0.50 s on four (Node.js, one run). It is not in the public API yet: it comes with the async
   `solve({ threads })`. The lite build has no pool, and its size limit is raised from 200 KB to 208 KB for the
   shared PCG code
