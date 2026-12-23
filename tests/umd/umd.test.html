@@ -206,6 +206,48 @@
           report("Batch on two workers", false, error.message);
         }
 
+        // A worker file that cannot be loaded, as when a bundler moves the library without it, fails at once with
+        // WORKER_UNAVAILABLE instead of after the 50 s wait for the worker; a workerUrl that points at it works
+        try {
+          const config = {
+            model: "heatConduction",
+            geometry,
+            meshConfig: mesh,
+            boundaryConditions: Object.fromEntries(conditions),
+          };
+          const missing = "/tests/umd/no-such-worker.js";
+          const started = performance.now();
+          const workerError = await new FEAScriptWorker({ workerUrl: missing }).ping().then(
+            () => null,
+            (error) => error,
+          );
+          const batchError = await new FEAScriptModel(config)
+            .solveBatch([{}, {}], { threads: 2, workerUrl: missing })
+            .then(
+              () => null,
+              (error) => error,
+            );
+          const seconds = (performance.now() - started) / 1000;
+          report(
+            "A worker file that cannot be loaded fails at once",
+            workerError?.code === "WORKER_UNAVAILABLE" &&
+              batchError?.code === "WORKER_UNAVAILABLE" &&
+              seconds < 10,
+            `${workerError?.code} and ${batchError?.code} in ${seconds.toFixed(1)} s`,
+          );
+          const results = await new FEAScriptModel(config).solveBatch([{}, {}], {
+            threads: 2,
+            workerUrl: "/dist/feascript-worker.esm.js",
+          });
+          report(
+            "Batch with workerUrl",
+            results.every((result) => !(result instanceof Error) && result.fields.temperature.length > 0),
+            `${results.length} runs`,
+          );
+        } catch (error) {
+          report("Worker file", false, error.message);
+        }
+
         // Workers log at the level of the page: at "none", a worker and the workers of a batch print nothing. The
         // page cannot read the console of a worker, so runBrowserTests.js reads the lines between the two markers
         try {
