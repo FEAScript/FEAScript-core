@@ -371,7 +371,8 @@ export class FEAScriptModel {
      * @param {BatchRun[]} runs - The changes of each run, in the form of a config object (see setConfig), e.g.
      *  `{ coefficients: { k: 50 } }` or `{ boundaryConditions: { top: { type: "convection", h: 10,
      *  ambientTemperature: 20 } } }`
-     * @param {SolveBatchOptions} [options] - threads ("auto" or a number), signal and onResult
+     * @param {SolveBatchOptions} [options] - threads ("auto" or a number), signal, onResult and, in the browser,
+     *  workerUrl
      * @returns {Promise<Array<SolveResult | Error>>} The results, in the order of the runs. A run that fails while
      *  solving (e.g. NOT_CONVERGED) does not stop the others: its error, with "Run i: " before its message and its
      *  code kept, is in its place among the results, so check each with `result instanceof Error`

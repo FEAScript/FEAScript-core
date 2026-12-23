@@ -28,11 +28,12 @@ export function startNodeWorker(libraryUrl?: string): Promise<object>;
  *  - signal: An AbortSignal that stops the batch and its workers
  *  - onResult: Called with (index, result) as each run finishes
  *  - firstIndex: The index of the first of these runs in the whole batch (default 0), for onResult and errors
+ *  - workerUrl: In the browser, the URL of the worker file, when a bundler moved it
  * @returns {Promise<Array<object|Error>>} The results, in the order of the runs, with the error of each run
  *  that fails in its place
- * @throws {FEAScriptError} INTERNAL_ERROR when a worker itself fails; the reason of the signal when it aborts;
- *  the error that onResult throws
+ * @throws {FEAScriptError} WORKER_UNAVAILABLE when a worker cannot start; INTERNAL_ERROR when a worker itself
+ *  fails; the reason of the signal when it aborts; the error that onResult throws
  */
-export function runBatchInWorkers(configs: object[], { threads, signal, onResult, firstIndex }: object): Promise<Array<object | Error>>;
+export function runBatchInWorkers(configs: object[], { threads, signal, onResult, firstIndex, workerUrl }: object): Promise<Array<object | Error>>;
 /** Whether this build can start workers */
 export const workersAvailable: true;
