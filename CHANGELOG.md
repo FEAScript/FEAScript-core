@@ -117,10 +117,11 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Changed
 
-- The `"pcg"` solver sums its dot products and norms in fixed blocks of 4,096 rows and adds the block sums in order
+- The `"pcg"`, `"jacobi"` and `"gmres"` solvers sum their dot products and norms in fixed blocks of 4,096 rows and adds the block sums in order
   ([#139](https://github.com/FEAScript/FEAScript-core/issues/139)), so that one solve gives the same result bit for
-  bit on one thread and on any number of threads (the worker pool). Its solutions change by rounding
-  only. The core of a threaded solve is in place: the PCG iterations with the Jacobi preconditioner run on a pool of
+  bit on one thread and on any number of threads (the worker pool). Their solutions change by rounding
+  only. The core of a threaded solve is in place: the PCG iterations with the Jacobi preconditioner, the Jacobi solver and
+  GMRES with the Jacobi preconditioner run on a pool of
   workers that share the matrix and the vectors through `SharedArrayBuffer` and meet at an `Atomics` barrier after
   each operation, with no message per iteration. The workers run a small piece of code of their own, so they start
   in milliseconds and need no `workerUrl`. On the 2D fin with 80,601 unknowns, PCG took 1.89 s on one thread, 0.77 s
