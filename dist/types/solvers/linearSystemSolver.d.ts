@@ -14,7 +14,7 @@ export function relativeResidual(jacobianMatrix: any, residualVector: any, solut
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
- *  PCG and GMRES), `preconditioner` (PCG: "jacobi", "ssor" or "ic0"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
+ *  PCG and GMRES), `preconditioner` (PCG: "ic0" (default), "jacobi" or "ssor"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
@@ -24,6 +24,20 @@ export function relativeResidual(jacobianMatrix: any, residualVector: any, solut
  * @throws {FEAScriptError} If the method is unknown, or if it does not converge
  */
 export function solveLinearSystem(solverMethod: string, jacobianMatrix: SparseMatrix, residualVector: any[], options?: object): object;
+/**
+ * Function to tell whether a linear system falls back to its fallback method after an error, and to say so once
+ * @param {object} step - The linear system: solverMethod and fallback (undefined when the method was set)
+ * @param {Error} error - The error of the solve with solverMethod
+ * @returns {boolean} Whether to solve the system again with step.fallback
+ */
+export function shouldFallBack(step: object, error: Error): boolean;
+/**
+ * Function to solve one linear system of the steps of a solve on this thread, with the fallback of a default
+ * method (see FEAScriptModel.resolveSolverMethod)
+ * @param {object} step - The linear system: solverMethod, fallback, jacobianMatrix, residualVector and options
+ * @returns {object} What solveLinearSystem returns, and method: the method that solved the system
+ */
+export function solveLinearStep(step: object): object;
 /**
  * Function to solve asynchronously a system of linear equations using different solver methods
  * @param {string} solverMethod - The solver method to use: "jacobi-gpu", or "pcg", "jacobi" or "gmres" on

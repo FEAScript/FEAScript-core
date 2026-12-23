@@ -25,9 +25,12 @@ export class FEAScriptModel {
     mesh: object | null;
     boundaryConditions: {};
     solverMethod: string;
+    solverMethodSet: boolean;
     solverOptions: {
         /**
-         * - The linear solver method (default "lusolve")
+         * - The linear solver method. Without it, "pcg" for heat conduction, the
+         * Euler-Bernoulli beam and the linear general form PDE (falling back to "lusolve" if PCG cannot solve the system,
+         * e.g. a PDE with advection), and "lusolve" for the other models
          */
         method?: SolverMethod | undefined;
         /**
@@ -41,7 +44,7 @@ export class FEAScriptModel {
         tolerance?: number | undefined;
         /**
          * - The preconditioner of "pcg" (default
-         * "jacobi") or "gmres" (default "ilu0"); only with those methods
+         * "ic0"; "jacobi" runs on several threads) or "gmres" (default "ilu0"); only with those methods
          */
         preconditioner?: "jacobi" | "ssor" | "ic0" | "ilu0" | undefined;
     } | null;
@@ -220,11 +223,12 @@ export class FEAScriptModel {
     private resolveBoundaryConditions;
     /**
      * Method to set the solver options. Called by setModelConfig with its `solver` option
-     * @param {SolverOptions} solver - The solver options: method, "lusolve" (default), "jacobi", "frontal", "pcg"
-     *  (symmetric positive definite systems), "gmres" (also non-symmetric systems), or "jacobi-gpu" (with solveAsync);
-     *  maxIterations and tolerance of the iterative linear solvers, the tolerance on the residual relative to the
-     *  right-hand side; and the preconditioner of "pcg": "jacobi" (default), "ssor" or "ic0", or of "gmres": "ilu0"
-     *  (default) or "jacobi"
+     * @param {SolverOptions} solver - The solver options: method, "lusolve", "jacobi", "frontal", "pcg" (symmetric
+     *  positive definite systems), "gmres" (also non-symmetric systems), or "jacobi-gpu" (with solveAsync); without a
+     *  method, "pcg" for the symmetric positive definite systems and "lusolve" for the others (see
+     *  resolveSolverMethod); maxIterations and tolerance of the iterative linear solvers, the tolerance on the
+     *  residual relative to the right-hand side; and the preconditioner of "pcg": "ic0" (default), "jacobi" (the one
+     *  that runs on several threads) or "ssor", or of "gmres": "ilu0" (default) or "jacobi"
      * @throws {FEAScriptError} INVALID_INPUT, listing each problem
      */
     setSolverOptions(solver: SolverOptions): void;
@@ -272,6 +276,15 @@ export class FEAScriptModel {
      * @private
      */
     private validateSolverMethod;
+    /**
+     * Method to get the solver method of a solve: the one set, or else the default of the model. The default is
+     * "pcg" (with the "ic0" preconditioner) for the models whose linear system is symmetric positive definite, or
+     * can be: heat conduction, the Euler-Bernoulli beam and the linear general form PDE; "lusolve" for the others. A
+     * solve with the default "pcg" falls back to "lusolve" if PCG cannot solve the system: quietly when the system is
+     * not symmetric (a general form PDE with advection), and with a warning otherwise
+     * @returns {SolverMethod} The solver method
+     */
+    resolveSolverMethod(): SolverMethod;
     /**
      * Method to check the model input that does not depend on the mesh, before anything is computed. Every
      * problem found is reported at once, in one error

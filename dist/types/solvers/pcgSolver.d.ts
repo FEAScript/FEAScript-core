@@ -23,7 +23,7 @@
  * @param {object} [options] - Optional parameters for the solver:
  *  - maxIterations: The most iterations to perform
  *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
- *  - preconditioner: "jacobi" (default), "ssor" or "ic0" (see preconditioners.js)
+ *  - preconditioner: "ic0" (default), "jacobi" or "ssor" (see preconditioners.js)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - iterations: The number of iterations performed

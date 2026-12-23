@@ -33,7 +33,9 @@ export type SolverMethod = "lusolve" | "jacobi" | "frontal" | "pcg" | "gmres" | 
  */
 export type SolverOptions = {
     /**
-     * - The linear solver method (default "lusolve")
+     * - The linear solver method. Without it, "pcg" for heat conduction, the
+     * Euler-Bernoulli beam and the linear general form PDE (falling back to "lusolve" if PCG cannot solve the system,
+     * e.g. a PDE with advection), and "lusolve" for the other models
      */
     method?: SolverMethod | undefined;
     /**
@@ -47,7 +49,7 @@ export type SolverOptions = {
     tolerance?: number | undefined;
     /**
      * - The preconditioner of "pcg" (default
-     * "jacobi") or "gmres" (default "ilu0"); only with those methods
+     * "ic0"; "jacobi" runs on several threads) or "gmres" (default "ilu0"); only with those methods
      */
     preconditioner?: "jacobi" | "ssor" | "ic0" | "ilu0" | undefined;
 };
@@ -655,7 +657,7 @@ export type SolveAsyncOptions = {
     /**
      * - The threads of the iterative solvers ("pcg" and "gmres" with the "jacobi"
      * preconditioner, and "jacobi"), which give the result of solve() bit for bit on any number of threads. "auto"
-     * uses one thread below 20,000 unknowns and otherwise up to 4. One thread where SharedArrayBuffer is missing (a
+     * uses one thread below 10,000 unknowns and otherwise up to 4. One thread where SharedArrayBuffer is missing (a
      * page that is not cross-origin isolated) or the workers cannot start; result.info.threads gives the number used
      */
     threads?: number | "auto" | undefined;
