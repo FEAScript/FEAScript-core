@@ -619,6 +619,21 @@ export type SolveBatchOptions = {
      * the index of the run and its result, or its error when it fails
      */
     onResult?: ((index: number, result: SolveResult | Error) => void) | undefined;
+    /**
+     * - In the browser, the URL of feascript-worker.esm.js, for a page built with
+     * a bundler such as Vite or webpack, which does not keep it beside feascript.esm.js
+     */
+    workerUrl?: string | URL | undefined;
+};
+/**
+ * The options of new FEAScriptWorker()
+ */
+export type FEAScriptWorkerOptions = {
+    /**
+     * - The URL of feascript-worker.esm.js, for a page built with a bundler such
+     * as Vite or webpack, which does not keep it beside feascript.esm.js
+     */
+    workerUrl?: string | URL | undefined;
 };
 /**
  * The options of solve() and solveAsync(), which take precedence over those of setModelConfig for one solve
@@ -799,4 +814,4 @@ export type PlotResult = Pick<SolveResult, "solutionVector" | "nodesCoordinates"
 /**
  * The code of a FEAScriptError
  */
-export type ErrorCode = "INVALID_INPUT" | "UNSUPPORTED_MESH" | "MESH_TOO_FINE" | "UNSUPPORTED_SOLVER" | "NOT_CONVERGED" | "SINGULAR_MATRIX" | "NON_FINITE_VALUES" | "INTERNAL_ERROR";
+export type ErrorCode = "INVALID_INPUT" | "UNSUPPORTED_MESH" | "MESH_TOO_FINE" | "UNSUPPORTED_SOLVER" | "NOT_CONVERGED" | "SINGULAR_MATRIX" | "NON_FINITE_VALUES" | "WORKER_UNAVAILABLE" | "INTERNAL_ERROR";

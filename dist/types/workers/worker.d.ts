@@ -11,9 +11,17 @@
  * Class to facilitate communication with web workers for FEAScript operations
  */
 export class FEAScriptWorker {
+    /**
+     * Constructor to initialize the FEAScriptWorker class
+     * Sets up the worker and initializes the workerWrapper
+     * @param {FEAScriptWorkerOptions} [options] - `workerUrl`: the URL of feascript-worker.esm.js, for a page built
+     *  with a bundler such as Vite or webpack, which does not keep the worker file beside feascript.esm.js
+     */
+    constructor(options?: FEAScriptWorkerOptions);
     worker: Worker | null;
     feaWorker: any;
     isReady: boolean;
+    workerUrl: string | URL | null;
     started: Promise<void>;
     /**
      * Function to initialize the web worker and wrap it using Comlink
@@ -121,3 +129,4 @@ import type { SolverMethod } from "../types.js";
 import type { SolveOptions } from "../types.js";
 import type { WorkerSolveResult } from "../types.js";
 import type { ModelInfo } from "../types.js";
+import type { FEAScriptWorkerOptions } from "../types.js";
