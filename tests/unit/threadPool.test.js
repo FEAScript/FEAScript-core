@@ -16,8 +16,15 @@
  *  - The relative residual is below the tolerance
  *  - A system smaller than one block per thread gives the same result bit for bit
  *  - Solves one after another and at the same time reuse the pool; a stopped pool starts again
+ * Threaded Jacobi and GMRES (with the Jacobi preconditioner):
+ *  - On the same system, capped at a few hundred iterations (several GMRES restarts), 2 and 4 threads give the
+ *    iterate of one thread bit for bit
+ *  - A non-symmetric convection-diffusion system (about 20,000 unknowns) converges with GMRES on 4 threads, bit for
+ *    bit as on one thread; a diagonally dominant system converges with Jacobi on 4 threads
+ *  - solveLinearSystemAsync takes "jacobi" and "gmres" with threads
  * Fallback to one thread:
- *  - The "ssor" and "ic0" preconditioners, threads: 1, and no SharedArrayBuffer each run on one thread
+ *  - The "ssor" and "ic0" preconditioners of PCG and "ilu0" of GMRES, threads: 1, and no SharedArrayBuffer each
+ *    run on one thread
  * Errors:
  *  - A symmetric indefinite matrix throws UNSUPPORTED_SOLVER from the threads
  *  - Too few iterations give converged: false; solveLinearSystemAsync then throws NOT_CONVERGED
@@ -29,6 +36,9 @@ import { FEAScriptModel } from "../../src/FEAScript.js";
 import { prepareMesh } from "../../src/mesh/meshUtils.js";
 import { assembleHeatConductionMat } from "../../src/physics/heatConduction.js";
 import { pcgSolver, pcgSolverThreaded } from "../../src/solvers/pcgSolver.js";
+import { jacobiSolver, jacobiSolverThreaded } from "../../src/solvers/jacobiSolver.js";
+import { gmresSolver, gmresSolverThreaded } from "../../src/solvers/gmresSolver.js";
+import { SparseMatrix } from "../../src/linalg/sparseMatrix.js";
 import { relativeResidual, solveLinearSystemAsync } from "../../src/solvers/linearSystemSolver.js";
 import { FEAScriptError } from "../../src/utilities/errors.js";
 import { terminateThreadPool } from "../../src/workers/threadPool.js";
@@ -222,6 +232,82 @@ const options = { maxIterations: 10000, tolerance: 1e-8 };
     ),
     "A symmetric indefinite matrix throws UNSUPPORTED_SOLVER",
   );
+}
+
+{
+  basicLog("");
+  basicLog("[6] Threaded Jacobi and GMRES");
+  const { jacobianMatrix, residualVector } = heatConductionSystem(120, 60);
+  const n = residualVector.length;
+  const zeros = new Float64Array(n);
+  const capped = { maxIterations: 300, tolerance: 1e-14 };
+  const jacobiReference = jacobiSolver(jacobianMatrix, residualVector, zeros, capped);
+  const gmresCapped = { ...capped, preconditioner: "jacobi", restart: 40 };
+  const gmresReference = gmresSolver(jacobianMatrix, residualVector, zeros, gmresCapped);
+  for (const threads of [2, 4]) {
+    const jacobi = await jacobiSolverThreaded(jacobianMatrix, residualVector, zeros, { ...capped, threads });
+    assert(
+      jacobi.threads === threads && sameBits(jacobi.solutionVector, jacobiReference.solutionVector),
+      `Jacobi, 300 iterations on ${threads} threads: the iterate of one thread bit for bit`,
+    );
+    const gmres = await gmresSolverThreaded(jacobianMatrix, residualVector, zeros, {
+      ...gmresCapped,
+      threads,
+    });
+    assert(
+      gmres.threads === threads && sameBits(gmres.solutionVector, gmresReference.solutionVector),
+      `GMRES(40), 300 iterations on ${threads} threads: the iterate of one thread bit for bit`,
+    );
+  }
+
+  // Convection-diffusion on a square grid, upwind: non-symmetric and diagonally dominant
+  const side = 140;
+  const size = side * side;
+  const convection = new SparseMatrix(size);
+  for (let i = 0; i < size; i++) {
+    const row = Math.floor(i / side);
+    const column = i % side;
+    convection.setValue(i, i, 4.5);
+    if (column > 0) convection.setValue(i, i - 1, -1.5);
+    if (column < side - 1) convection.setValue(i, i + 1, -1);
+    if (row > 0) convection.setValue(i, i - side, -1);
+    if (row < side - 1) convection.setValue(i, i + side, -1);
+  }
+  const b = Array.from({ length: size }, (_, i) => 1 + Math.sin(i / 7));
+  const start = new Float64Array(size);
+  const gmresOptions = { maxIterations: 2000, tolerance: 1e-8, preconditioner: "jacobi" };
+  const gmresOne = gmresSolver(convection, b, start, gmresOptions);
+  const gmresFour = await gmresSolverThreaded(convection, b, start, { ...gmresOptions, threads: 4 });
+  assert(
+    gmresFour.converged &&
+      gmresFour.threads === 4 &&
+      sameBits(gmresFour.solutionVector, gmresOne.solutionVector),
+    `GMRES converges on 4 threads on a non-symmetric system, bit for bit (${gmresFour.iterations} iterations)`,
+  );
+  const jacobiOptions = { maxIterations: 5000, tolerance: 1e-8 };
+  const jacobiOne = jacobiSolver(convection, b, start, jacobiOptions);
+  const jacobiFour = await jacobiSolverThreaded(convection, b, start, { ...jacobiOptions, threads: 4 });
+  assert(
+    jacobiFour.converged && sameBits(jacobiFour.solutionVector, jacobiOne.solutionVector),
+    `Jacobi converges on 4 threads, bit for bit (${jacobiFour.iterations} iterations)`,
+  );
+  const ilu = await gmresSolverThreaded(convection, b, start, {
+    ...gmresOptions,
+    preconditioner: "ilu0",
+    threads: 4,
+  });
+  assert(ilu.threads === 1 && ilu.converged, '"ilu0" runs on one thread');
+
+  for (const method of ["jacobi", "gmres"]) {
+    const result = await solveLinearSystemAsync(method, convection, b, {
+      threads: 2,
+      preconditioner: method === "gmres" ? "jacobi" : undefined,
+    });
+    assert(
+      result.threads === 2 && result.residual < 1e-8,
+      `solveLinearSystemAsync("${method}") on 2 threads (residual ${result.residual.toExponential(2)})`,
+    );
+  }
 }
 
 terminateThreadPool();
