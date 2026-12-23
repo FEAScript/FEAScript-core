@@ -32,7 +32,7 @@
 // same result bit for bit on any number of threads. A fused kernel gives the same bits as the kernels it fuses
 
 // Internal imports
-import { blockedDot } from "../linalg/reductions.js";
+import { blockedDot, reductionBlockSize } from "../linalg/reductions.js";
 
 /**
  * Function to run the iterations of the preconditioned conjugate gradient method on a symmetric positive definite
@@ -256,26 +256,65 @@ export function createKernels(vectors, csr, { precondition, diagonal } = {}) {
       for (let i = 0; i < n; i++) to[i] = from[i] + beta * to[i];
     },
     precondition: (source, target) => precondition(vectors[source], vectors[target]),
-    // The fused kernels, as the kernels they fuse: the preconditioner here can be any (on several threads it is
-    // Jacobi only, applied row by row in the same pass)
+    // The fused kernels, in one pass over the rows where they can, block by block as blockedDot: the same
+    // arithmetic in the same order as the kernels they fuse. The preconditioner here can be any, so it runs on its
+    // own (on several threads it is Jacobi only, applied row by row in the same pass)
     multiplyDot(source, target) {
-      this.multiply(source, target);
-      return blockedDot(vectors[source], vectors[target]);
+      const from = vectors[source];
+      const to = vectors[target];
+      let total = 0;
+      for (let start = 0; start < n; start += reductionBlockSize) {
+        const end = Math.min(n, start + reductionBlockSize);
+        let dot = 0;
+        for (let i = start; i < end; i++) {
+          let sum = 0;
+          for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) sum += values[k] * from[columnIndices[k]];
+          to[i] = sum;
+          dot += from[i] * sum;
+        }
+        total += dot;
+      }
+      return total;
     },
     pcgStep(alpha, p, q, x, r, z) {
-      this.axpy(alpha, p, x);
-      this.axpy(-alpha, q, r);
-      const residualSquared = blockedDot(vectors[r], vectors[r]);
-      precondition(vectors[r], vectors[z]);
-      return [residualSquared, blockedDot(vectors[r], vectors[z])];
+      const direction = vectors[p];
+      const product = vectors[q];
+      const solution = vectors[x];
+      const residual = vectors[r];
+      let residualSquared = 0;
+      for (let start = 0; start < n; start += reductionBlockSize) {
+        const end = Math.min(n, start + reductionBlockSize);
+        let sum = 0;
+        for (let i = start; i < end; i++) {
+          solution[i] += alpha * direction[i];
+          residual[i] += -alpha * product[i];
+          sum += residual[i] * residual[i];
+        }
+        residualSquared += sum;
+      }
+      precondition(residual, vectors[z]);
+      return [residualSquared, blockedDot(residual, vectors[z])];
     },
     axpyDot(alpha, source, target, other) {
-      this.axpy(alpha, source, target);
-      return blockedDot(vectors[target], vectors[other]);
+      const from = vectors[source];
+      const to = vectors[target];
+      const otherVector = vectors[other];
+      let total = 0;
+      for (let start = 0; start < n; start += reductionBlockSize) {
+        const end = Math.min(n, start + reductionBlockSize);
+        let sum = 0;
+        for (let i = start; i < end; i++) {
+          to[i] += alpha * from[i];
+          sum += to[i] * otherVector[i];
+        }
+        total += sum;
+      }
+      return total;
     },
     scaleAndPrecondition(target, divisor, preconditioned) {
-      this.divide(target, divisor);
-      precondition(vectors[target], vectors[preconditioned]);
+      const to = vectors[target];
+      for (let i = 0; i < n; i++) to[i] /= divisor;
+      precondition(to, vectors[preconditioned]);
     },
     jacobiSweep(current, next, difference, rightHandSide) {
       const x = vectors[current];
