@@ -19,7 +19,8 @@
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "NOTICE.md"
   ],
   "directories": {
     "example": "examples"
