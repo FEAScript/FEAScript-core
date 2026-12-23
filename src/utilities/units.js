@@ -8,7 +8,7 @@
  */
 
 // Internal imports
-import { FEAScriptError } from "./errors.js";
+import { describeValue, FEAScriptError } from "./errors.js";
 
 // Units as text, such as "mm", "kN*m" or "W/(m*K)". A unit is reduced to a factor to SI and the exponents of its
 // dimension, so it can be checked against the quantity it is given for and converted. The parser is our own, like
@@ -401,11 +401,7 @@ export function readUnits(units) {
     }
     const siUnit = quantityUnits[quantity];
     if (typeof unit !== "string") {
-      problems.push(
-        `The unit of ${quantity} must be text, e.g. "${siUnit}"; got ${
-          unit === null || unit === undefined ? String(unit) : `${typeof unit} ${String(unit)}`
-        }.`,
-      );
+      problems.push(`The unit of ${quantity} must be text, e.g. "${siUnit}"; got ${describeValue(unit)}.`);
       continue;
     }
     let parsed;

@@ -380,6 +380,30 @@ for (const [config, expectedStarts] of configProblems) {
   );
 }
 
+// A wrong value is shown as it was written: an array with its brackets, an object as JSON, never
+// "[object Object]"
+{
+  const shown = [
+    [
+      { ...heatConfig, boundaryConditions: { left: ["constantTemperature", 1] } },
+      'got ["constantTemperature",1].',
+    ],
+    [{ ...heatConfig, boundaryConditions: [{ left: 1 }] }, 'got [{"left":1}].'],
+    [
+      { ...heatConfig, model: { name: "heatConduction" } },
+      'Config model {"name":"heatConduction"} is not known',
+    ],
+    [{ ...heatConfig, units: { length: { m: 1 } } }, 'got {"m":1}.'],
+  ];
+  for (const [config, expected] of shown) {
+    const error = errorOf(() => new FEAScriptModel(config));
+    assert(
+      error?.message.includes(expected) && !error.message.includes("[object Object]"),
+      `a wrong value is shown as written: ${expected} (got ${error?.message})`,
+    );
+  }
+}
+
 // The worker path: functions sent as source code, through a structured clone
 {
   const config = {

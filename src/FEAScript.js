@@ -32,7 +32,7 @@ import {
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { functionsInConfig, mergeRunConfig, runError } from "./utilities/batchConfig.js";
-import { FEAScriptError } from "./utilities/errors.js";
+import { describeValue, FEAScriptError } from "./utilities/errors.js";
 import { compileFormula } from "./utilities/formula.js";
 import { quantityUnits, readUnits } from "./utilities/units.js";
 import { version } from "./version.js";
@@ -150,7 +150,6 @@ const coefficientFunctionNames = {
 const workerStartupTime = 2000;
 
 // Text of a value in a message: strings in quotes, so that "5" and 5 can be told apart
-const describeValue = (value) => (typeof value === "string" ? `"${value}"` : String(value));
 
 // Solver methods of solve() for each model. "jacobi-gpu" runs through solveAsync()
 const supportedSolverMethods = {

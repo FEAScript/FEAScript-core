@@ -295,7 +295,7 @@ for (const [text, expected] of invalid) {
     `a null unit says "got null" (got ${nullUnit})`,
   );
   const numberUnit = errorOf(() => readUnits({ length: 5 }))?.details?.[0];
-  assert(numberUnit?.endsWith("got number 5."), `a number unit says "got number 5" (got ${numberUnit})`);
+  assert(numberUnit?.endsWith("got 5."), `a number unit says "got 5" (got ${numberUnit})`);
   const prefixed = ["kmin", "mdeg", "kC", "kF", "kpsi", "mft"].filter(
     (text) => errorOf(() => parseUnit(text)) === null,
   );
@@ -314,7 +314,7 @@ for (const [text, expected] of invalid) {
     error?.code === "INVALID_INPUT" &&
       error.details.length === 4 &&
       error.details[0].startsWith("Unknown quantity k. Quantities: length, temperature,") &&
-      error.details[1] === 'The unit of force must be text, e.g. "N"; got number 3.' &&
+      error.details[1] === 'The unit of force must be text, e.g. "N"; got 3.' &&
       error.details[2].startsWith('The unit of pressure "N" has the wrong dimension') &&
       error.details[3].startsWith('The unit of temperature "W/m K" is not valid'),
     `readUnits lists every problem at once (got ${error?.details?.join(" | ")})`,
