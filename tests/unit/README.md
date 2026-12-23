@@ -23,6 +23,7 @@ and utilities.
 | `config.test.js`                 | Config object: same result as the builders (heat conduction, nonlinear PDE, beam), toConfig round trip through JSON, json option, every config error, worker path |
 | `batch.test.js`                  | Batch runs: run merging, results against `solve()` bit for bit with 1, 2 and 4 threads, result order, `onResult`, `"auto"`, nonlinear and beam batches, run errors named, function coefficients, stopping, option errors |
 | `threadPool.test.js`             | One solve on several threads: threaded PCG against one thread bit for bit with 1, 2 and 4 threads, the pool reused and restarted, fallback to one thread (`"ssor"`, `"ic0"`, no `SharedArrayBuffer`), errors |
+| `reductions.test.js`             | blockedDot: an empty vector, the plain sum within one block bit for bit, the block sums in order at 4,095, 4,096 and 4,097 entries, a block summed before it is added, Array and Float64Array |
 | `deprecatedMeshSettings.test.js` | Mesh settings and boundary keys of 0.3: same solution as the new form; each deprecation warning printed once                                                      |
 
 Run all unit, regression, and verification tests from the repository root with:
