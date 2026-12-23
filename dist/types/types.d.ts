@@ -649,6 +649,31 @@ export type SolveOptions = {
     tolerance?: number | undefined;
 };
 /**
+ * The options of solveAsync()
+ */
+export type SolveAsyncOptions = {
+    /**
+     * - The threads of the iterative solvers ("pcg" and "gmres" with the "jacobi"
+     * preconditioner, and "jacobi"), which give the result of solve() bit for bit on any number of threads. "auto"
+     * uses one thread below 20,000 unknowns and otherwise up to 4. One thread where SharedArrayBuffer is missing (a
+     * page that is not cross-origin isolated) or the workers cannot start; result.info.threads gives the number used
+     */
+    threads?: number | "auto" | undefined;
+    /**
+     * - For "jacobi-gpu": an initialized WebGPU compute engine to reuse
+     * across solves; when omitted, a temporary one is created for the solve
+     */
+    computeEngine?: object | null | undefined;
+    /**
+     * - Iteration limit of the iterative method in use
+     */
+    maxIterations?: number | undefined;
+    /**
+     * - Tolerance of the iterative method in use
+     */
+    tolerance?: number | undefined;
+};
+/**
  * The run report of a solve, `result.info`, with the same properties for every model and solver method
  */
 export type RunReport = {
@@ -678,6 +703,11 @@ export type RunReport = {
         iterations: number;
         increment: number;
     } | null;
+    /**
+     * - The threads of the linear solver: 1 for solve(), and the number used by
+     * solveAsync({ threads })
+     */
+    threads: number;
     /**
      * - The time of the whole solve, in milliseconds
      */

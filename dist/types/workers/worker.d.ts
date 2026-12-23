@@ -96,11 +96,15 @@ export class FEAScriptWorker {
      */
     setSolverMethod(solverMethod: SolverMethod): Promise<boolean>;
     /**
-     * Function to request the worker to solve the problem
-     * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
+     * Function to request the worker to solve the problem. With `threads`, the worker solves with solveAsync, so the
+     *  iterative solvers run on threads of their own, with the same result (see FEAScriptModel.solveAsync)
+     * @param {SolveOptions & { threads?: "auto" | number }} [options] - Additional parameters for the solver, such as
+     *  `maxIterations`, `tolerance` and `threads`
      * @returns {Promise<WorkerSolveResult>} Resolves with the solution result
      */
-    solve(options?: SolveOptions): Promise<WorkerSolveResult>;
+    solve(options?: SolveOptions & {
+        threads?: "auto" | number;
+    }): Promise<WorkerSolveResult>;
     /**
      * Function to retrieve model information from the worker
      * @returns {Promise<ModelInfo>} Resolves with the model information

@@ -364,6 +364,16 @@ export class FEAScriptModel {
      */
     solve(options?: SolveOptions): SolveResult;
     /**
+     * Method to run a solve as steps that yield each linear system to solve, so that solve() can drive it on this
+     * thread and solveAsync() with the threaded solvers, with the same code and the same result
+     * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
+     * @yields {object} A linear system { solverMethod, jacobianMatrix, residualVector, options }, to be answered with
+     *  what solveLinearSystem returns for it
+     * @returns {SolveResult} The result of the solve (see solve)
+     * @private
+     */
+    private solveSteps;
+    /**
      * Method to solve the model for a list of runs, each a change to it, spread over workers: a parameter sweep,
      * for example one solve for each value of a coefficient or a boundary condition. The runs are independent, so
      * they need no shared memory and work on any page; each gives the result that solve() gives for the model with
@@ -382,14 +392,27 @@ export class FEAScriptModel {
      */
     solveBatch(runs: BatchRun[], options?: SolveBatchOptions): Promise<Array<SolveResult | Error>>;
     /**
-     * Method to solve the finite element problem asynchronously
-     * @param {object | null} [computeEngine] - An initialized WebGPU compute engine to reuse across solves; when omitted
-     *  or null, a temporary one is created for this solve and terminated afterwards. A provided engine is not
-     *  terminated, so the caller remains responsible for it
+     * Method to solve the finite element problem asynchronously: with the iterative solvers on several threads, or
+     * with "jacobi-gpu" on the GPU. It gives the result of solve() bit for bit, whatever the number of threads
+     * @param {SolveAsyncOptions | object | null} [options] - threads ("auto" or a number; see SolveAsyncOptions),
+     *  computeEngine (for "jacobi-gpu"), maxIterations and tolerance; in the deprecated form of 0.4,
+     *  solveAsync(computeEngine, options), the compute engine or null
+     * @param {SolveOptions} [deprecatedOptions] - The options of the deprecated form solveAsync(computeEngine, options)
+     * @returns {Promise<SolveResult>} A promise that resolves to the result, in the same shape as for solve();
+     *  `info.threads` gives the threads used
+     * @throws {FEAScriptError} INVALID_INPUT for unknown or wrong options, and what solve() throws
+     */
+    solveAsync(options?: SolveAsyncOptions | object | null, deprecatedOptions?: SolveOptions): Promise<SolveResult>;
+    /**
+     * Method to solve the finite element problem with "jacobi-gpu", on the GPU
+     * @param {object | null} computeEngine - An initialized WebGPU compute engine to reuse across solves; when null,
+     *  a temporary one is created for this solve and terminated afterwards. A provided engine is not terminated, so
+     *  the caller remains responsible for it
      * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
      * @returns {Promise<SolveResult>} A promise that resolves to the result, in the same shape as for solve()
+     * @private
      */
-    solveAsync(computeEngine?: object | null, options?: SolveOptions): Promise<SolveResult>;
+    private solveOnGpu;
     /**
      * Method to build the result of a solve, the same shape for every model and solver method
      * @param {Float64Array} solutionVector - The solution vector
@@ -419,3 +442,4 @@ import type { SolveOptions } from "./types.js";
 import type { SolveResult } from "./types.js";
 import type { BatchRun } from "./types.js";
 import type { SolveBatchOptions } from "./types.js";
+import type { SolveAsyncOptions } from "./types.js";
