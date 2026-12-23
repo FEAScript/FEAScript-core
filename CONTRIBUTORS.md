@@ -3,6 +3,7 @@
 (alphabetical order)
 
 - [Akhilesh Tiwari](https://github.com/silky-x0)
+- [AtharvVhanalkar](https://github.com/AtharvVhanalkar)
 - [Edoardo R](https://github.com/Ed6003)
 - [Enea Cortese](https://github.com/breachato)
 - [Felipe Ferrari](https://github.com/ferrari212)
