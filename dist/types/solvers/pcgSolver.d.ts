@@ -31,4 +31,17 @@
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix is not symmetric or not positive definite
  */
 export function pcgSolver(systemMatrix: SparseMatrix | array, rightHandSideVector: array, initialGuess: array, options?: object): object;
+/**
+ * Function to solve a symmetric definite system with the PCG method, as pcgSolver does, on several threads (see
+ * threadPool.js). The result is the same, bit for bit, on any number of threads. The threads need
+ * SharedArrayBuffer and the Jacobi preconditioner; without them, or with threads ≤ 1, the solve runs on this thread
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {object} [options] - The options of pcgSolver, and threads: the number of threads
+ * @returns {Promise<object>} What pcgSolver returns, and threads: the number of threads used
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix is not symmetric or not positive definite;
+ *  INTERNAL_ERROR if a worker fails
+ */
+export function pcgSolverThreaded(systemMatrix: SparseMatrix | array, rightHandSideVector: array, initialGuess: array, options?: object): Promise<object>;
 import { SparseMatrix } from "../linalg/sparseMatrix.js";

@@ -26,16 +26,19 @@ export function relativeResidual(jacobianMatrix: any, residualVector: any, solut
 export function solveLinearSystem(solverMethod: string, jacobianMatrix: SparseMatrix, residualVector: any[], options?: object): object;
 /**
  * Function to solve asynchronously a system of linear equations using different solver methods
- * @param {string} solverMethod - The solver method to use (e.g., "jacobi-gpu")
+ * @param {string} solverMethod - The solver method to use: "jacobi-gpu", or "pcg" on several threads
  * @param {SparseMatrix|array} jacobianMatrix - The coefficient matrix
  * @param {array} residualVector - The right-hand side vector
- * @param {object} [options] - Optional parameters for the solver, such as `maxIterations`, `tolerance` and
- *  `computeEngine` (an initialized WebGPU compute engine to reuse; when omitted, a temporary one is created)
+ * @param {object} [options] - Optional parameters for the solver, such as `maxIterations`, `tolerance`,
+ *  `computeEngine` ("jacobi-gpu": an initialized WebGPU compute engine to reuse; when omitted, a temporary one is
+ *  created), and `threads` and `preconditioner` ("pcg": the number of threads, used with the "jacobi"
+ *  preconditioner where SharedArrayBuffer is available; see threadPool.js)
  * @returns {Promise<object>} A promise that resolves to an object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - converged: Boolean indicating whether the method converged
  *  - iterations: Number of iterations performed
  *  - residual: The residual relative to the right-hand side, in 64-bit floats (see relativeResidual)
+ *  - threads: The number of threads the solve used
  * @throws {FEAScriptError} If the method is unknown, or if it does not converge
  */
 export function solveLinearSystemAsync(solverMethod: string, jacobianMatrix: SparseMatrix | array, residualVector: array, options?: object): Promise<object>;
