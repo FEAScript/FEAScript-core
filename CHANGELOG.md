@@ -218,6 +218,12 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 - A point, curve or surface of a Gmsh 4.1 mesh that is reversed in its physical group, such as
   `Physical Line("left") = {-4};`, belongs to that group
   ([#217](https://github.com/FEAScript/FEAScript-core/issues/217)). The group came out empty with no warning
+- The type declarations import `ModelConfig` and `ToConfigOptions`. A TypeScript project that checks library
+  declarations (the default) got `TS2304` errors in `FEAScript.d.ts`, and the constructor, `setConfig` and
+  `toConfig` lost their types
+- The npm package includes `NOTICE.md`, with the notices of the bundled third-party code
+- A wrong value in a message is shown as written: an array with its brackets, an object as JSON. It read
+  `got constantTemperature,1` or `[object Object]`
 
 ### Deprecated
 
