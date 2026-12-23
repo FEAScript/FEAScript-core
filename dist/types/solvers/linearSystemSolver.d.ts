@@ -26,13 +26,15 @@ export function relativeResidual(jacobianMatrix: any, residualVector: any, solut
 export function solveLinearSystem(solverMethod: string, jacobianMatrix: SparseMatrix, residualVector: any[], options?: object): object;
 /**
  * Function to solve asynchronously a system of linear equations using different solver methods
- * @param {string} solverMethod - The solver method to use: "jacobi-gpu", or "pcg" on several threads
+ * @param {string} solverMethod - The solver method to use: "jacobi-gpu", or "pcg", "jacobi" or "gmres" on
+ *  several threads
  * @param {SparseMatrix|array} jacobianMatrix - The coefficient matrix
  * @param {array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations`, `tolerance`,
  *  `computeEngine` ("jacobi-gpu": an initialized WebGPU compute engine to reuse; when omitted, a temporary one is
- *  created), and `threads` and `preconditioner` ("pcg": the number of threads, used with the "jacobi"
- *  preconditioner where SharedArrayBuffer is available; see threadPool.js)
+ *  created), `threads` (the number of threads of "pcg", "jacobi" and "gmres", used where SharedArrayBuffer is
+ *  available and, for "pcg" and "gmres", with the "jacobi" preconditioner; see threadPool.js), and
+ *  `preconditioner` and `restart` (as for solveLinearSystem)
  * @returns {Promise<object>} A promise that resolves to an object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - converged: Boolean indicating whether the method converged

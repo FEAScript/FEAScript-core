@@ -32,5 +32,18 @@
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the preconditioner cannot be built (a zero pivot)
  */
 export function gmresSolver(systemMatrix: SparseMatrix | array, rightHandSideVector: array, initialGuess: array, options?: object): object;
+/**
+ * Function to solve a general system with GMRES, as gmresSolver does, on several threads (see threadPool.js). The
+ * result is the same, bit for bit, on any number of threads. The threads need SharedArrayBuffer and the Jacobi
+ * preconditioner (ILU(0) is sequential); without them, or with threads ≤ 1, the solve runs on this thread
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {object} [options] - The options of gmresSolver, and threads: the number of threads
+ * @returns {Promise<object>} What gmresSolver returns, and threads: the number of threads used
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the preconditioner cannot be built; INTERNAL_ERROR if a worker
+ *  fails
+ */
+export function gmresSolverThreaded(systemMatrix: SparseMatrix | array, rightHandSideVector: array, initialGuess: array, options?: object): Promise<object>;
 export const defaultRestart: 50;
 import { SparseMatrix } from "../linalg/sparseMatrix.js";

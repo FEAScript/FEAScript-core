@@ -20,11 +20,12 @@ export function terminateThreadPool(): void;
 /**
  * Function to run the iterations of an iterative solver on several threads
  * @param {object} job - The job:
- *  - routine: The iterations to run, "pcg" (see pcgIterations)
+ *  - routine: The iterations to run, "pcg", "jacobi" or "gmres" (see iterations.js)
  *  - csr: The matrix in CSR format: rowPointers, columnIndices, values
- *  - inverseDiagonal: The inverse of the diagonal of the matrix, for the Jacobi preconditioner
- *  - vectors: The vectors of the iterations, in their order (for "pcg": x, r, z, p, q, b); x is the initial guess
- *  - parameters: The parameters of the iterations (for "pcg": maxIterations, tolerance)
+ *  - diagonal: The diagonal of the matrix, for the Jacobi method (optional)
+ *  - inverseDiagonal: The inverse of the diagonal of the matrix, for the Jacobi preconditioner (optional)
+ *  - vectors: The vectors of the iterations, in their order; the first, x, is the initial guess
+ *  - parameters: The parameters of the iterations, such as maxIterations and tolerance
  *  - threads: The number of threads, at least 2
  * @returns {Promise<object>} outcome, what the iterations return, and solutionVector, the vector x at the end
  * @throws {FEAScriptError} INTERNAL_ERROR when a worker fails; WORKER_UNAVAILABLE when no worker can start
