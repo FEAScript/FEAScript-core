@@ -41,9 +41,9 @@ import { logicalCores, runBatchInWorkers, workersAvailable } from "./workers/bat
 import { basicLog, debugLog, showLicenseNotice, warnLog, warnOnce } from "./utilities/logging.js";
 
 /**
- * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverOptions, SolverMethod,
- *  BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult, Units, Quantity, BatchRun,
- *  SolveBatchOptions } from "./types.js"
+ * @import { ModelName, ModelOptions, ModelConfig, ToConfigOptions, Geometry, MeshConfig, Mesh, MeshInput,
+ *  SolverOptions, SolverMethod, BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult, Units,
+ *  Quantity, BatchRun, SolveBatchOptions } from "./types.js"
  */
 
 // Model names. The names of FEAScript 0.3, with the "Script" suffix, still work with a warning

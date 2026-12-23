@@ -74,7 +74,7 @@ try {
         moduleResolution: "Bundler",
         strict: true,
         noEmit: true,
-        skipLibCheck: true,
+        skipLibCheck: false,
         lib: ["ES2020", "DOM"],
         paths: { feascript: [join(typesFolder, "index.d.ts")] },
       },
