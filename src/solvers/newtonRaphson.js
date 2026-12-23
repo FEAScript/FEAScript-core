@@ -31,6 +31,36 @@ import { runFrontalSolver } from "./frontalSolver.js";
  */
 
 export function newtonRaphson(assembleMat, context = {}) {
+  return runLinearSolves(newtonRaphsonSteps(assembleMat, context));
+}
+
+/**
+ * Function to drive the steps of a solve on this thread: each linear system that the steps yield is solved with
+ * solveLinearSystem, and its result sent back
+ * @param {Generator} steps - The steps, e.g. of newtonRaphsonSteps or of FEAScriptModel.solve; each yields a linear
+ *  system { solverMethod, jacobianMatrix, residualVector, options } and returns its result
+ * @returns {*} What the steps return
+ */
+export function runLinearSolves(steps) {
+  let step = steps.next();
+  while (!step.done) {
+    const { solverMethod, jacobianMatrix, residualVector, options } = step.value;
+    step = steps.next(solveLinearSystem(solverMethod, jacobianMatrix, residualVector, options));
+  }
+  return step.value;
+}
+
+/**
+ * Function to run the Newton-Raphson method as steps that yield each linear system to solve, so that it can be
+ * driven on this thread (newtonRaphson) or with the threaded solvers of solveAsync. The arguments and the result are
+ * those of newtonRaphson
+ * @param {function} assembleMat - Matrix assembler based on the physical model
+ * @param {object} context - Context object containing simulation data and options (see newtonRaphson)
+ * @yields {object} A linear system { solverMethod, jacobianMatrix, residualVector, options }, to be answered with
+ *  what solveLinearSystem returns for it
+ * @returns {object} What newtonRaphson returns
+ */
+export function* newtonRaphsonSteps(assembleMat, context = {}) {
   let errorNorm = 0;
   let converged = false;
   let iterations = 0;
@@ -76,12 +106,12 @@ export function newtonRaphson(assembleMat, context = {}) {
       ));
 
       // Solve the linear system based on the specified solver method
-      const linearSystemResult = solveLinearSystem(
-        context.solverMethod,
+      const linearSystemResult = yield {
+        solverMethod: context.solverMethod,
         jacobianMatrix,
         residualVector,
-        context.linearSolverOptions,
-      );
+        options: context.linearSolverOptions,
+      };
       deltaX = linearSystemResult.solutionVector;
       if (linearSystemResult.iterations !== null) {
         linearIterations = (linearIterations ?? 0) + linearSystemResult.iterations;
