@@ -74,6 +74,7 @@ const x: ArrayLike<number> = result.nodesCoordinates.nodesXCoordinates; // Depre
 const info: RunReport = result.info;
 const iterations: number | null = info.iterations;
 const residual: number | null = info.residual;
+const preconditioner: string | null = info.preconditioner;
 const solveTime: number = info.solveTime;
 const newtonIncrement: number | undefined = info.newton?.increment;
 plotSolution(model, result, "contour", "plot");
