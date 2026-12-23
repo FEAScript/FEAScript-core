@@ -11,7 +11,7 @@
 import { jacobiSolver } from "./jacobiSolver.js";
 import { mathjsLUSolver } from "./mathjsLUSolver.js";
 import { gmresSolver } from "./gmresSolver.js";
-import { pcgSolver } from "./pcgSolver.js";
+import { pcgSolver, pcgSolverThreaded } from "./pcgSolver.js";
 import { assertWebGPUAvailable } from "./webgpuAvailability.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
 import { FEAScriptError } from "../utilities/errors.js";
@@ -232,16 +232,19 @@ async function createDefaultComputeEngine() {
 
 /**
  * Function to solve asynchronously a system of linear equations using different solver methods
- * @param {string} solverMethod - The solver method to use (e.g., "jacobi-gpu")
+ * @param {string} solverMethod - The solver method to use: "jacobi-gpu", or "pcg" on several threads
  * @param {SparseMatrix|array} jacobianMatrix - The coefficient matrix
  * @param {array} residualVector - The right-hand side vector
- * @param {object} [options] - Optional parameters for the solver, such as `maxIterations`, `tolerance` and
- *  `computeEngine` (an initialized WebGPU compute engine to reuse; when omitted, a temporary one is created)
+ * @param {object} [options] - Optional parameters for the solver, such as `maxIterations`, `tolerance`,
+ *  `computeEngine` ("jacobi-gpu": an initialized WebGPU compute engine to reuse; when omitted, a temporary one is
+ *  created), and `threads` and `preconditioner` ("pcg": the number of threads, used with the "jacobi"
+ *  preconditioner where SharedArrayBuffer is available; see threadPool.js)
  * @returns {Promise<object>} A promise that resolves to an object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - converged: Boolean indicating whether the method converged
  *  - iterations: Number of iterations performed
  *  - residual: The residual relative to the right-hand side, in 64-bit floats (see relativeResidual)
+ *  - threads: The number of threads the solve used
  * @throws {FEAScriptError} If the method is unknown, or if it does not converge
  */
 export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, residualVector, options = {}) {
@@ -268,8 +271,21 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
   let solutionVector = new Float64Array(0);
   let converged = true;
   let iterations;
+  let threads = 1;
 
-  if (solverMethod === "jacobi-gpu") {
+  if (solverMethod === "pcg") {
+    const pcgSolverResult = await pcgSolverThreaded(
+      systemMatrix,
+      rightHandSideVector,
+      new Float64Array(rightHandSideVector.length),
+      { maxIterations, tolerance, preconditioner: options.preconditioner, threads: options.threads },
+    );
+    solutionVector = pcgSolverResult.solutionVector;
+    converged = pcgSolverResult.converged;
+    iterations = pcgSolverResult.iterations;
+    threads = pcgSolverResult.threads;
+    if (converged) debugLog(`PCG method converged in ${iterations} iterations on ${threads} thread(s)`);
+  } else if (solverMethod === "jacobi-gpu") {
     // Reuse the caller's compute engine, or spin up a temporary worker-backed one
     if (options.computeEngine) {
       computeEngine = options.computeEngine;
@@ -301,10 +317,11 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
   }
 
   if (!converged) {
-    throw new FEAScriptError("NOT_CONVERGED", notConvergedMessage("Jacobi", iterations));
+    const methodName = solverMethod === "pcg" ? "PCG" : "Jacobi";
+    throw new FEAScriptError("NOT_CONVERGED", notConvergedMessage(methodName, iterations));
   }
   basicLog(`System solved successfully (${solverMethod})`);
 
   const residual = relativeResidual(systemMatrix, rightHandSideVector, solutionVector);
-  return { solutionVector, converged, iterations, residual };
+  return { solutionVector, converged, iterations, residual, threads };
 }

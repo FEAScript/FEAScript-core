@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
 const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
 if (!version) throw new Error("The version in the banner of src/index.js was not found");
-const maxSize = 200 * 1024; // Bytes. The lite files are about 193 KB (0.5.0, with solveBatch); a much larger file means a dependency got in
+const maxSize = 208 * 1024; // Bytes. The lite files are about 201 KB (0.5.0, with solveBatch and the PCG kernels); a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
@@ -63,6 +63,14 @@ const stubs = {
     export const workersAvailable = false;
     export async function logicalCores() { return 1; }
     export async function runBatchInWorkers() {
+      throw new FEAScriptError("INTERNAL_ERROR", "The lite build of FEAScript has no workers.");
+    }`,
+  // One solve on several threads: no workers, so a threaded PCG solve runs on one thread, with the same result
+  "workers/threadPool.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export function sharedMemoryAvailable() { return false; }
+    export function terminateThreadPool() {}
+    export async function runOnThreads() {
       throw new FEAScriptError("INTERNAL_ERROR", "The lite build of FEAScript has no workers.");
     }`,
   "visualization/vtkPlot.js": `
