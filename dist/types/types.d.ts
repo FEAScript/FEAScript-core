@@ -706,6 +706,11 @@ export type RunReport = {
         increment: number;
     } | null;
     /**
+     * - The preconditioner of "pcg" ("ic0", "jacobi" or "ssor") or "gmres"
+     * ("ilu0" or "jacobi"), the one set or the default of the method; null for the other methods
+     */
+    preconditioner: string | null;
+    /**
      * - The threads of the linear solver: 1 for solve(), and the number used by
      * solveAsync({ threads })
      */

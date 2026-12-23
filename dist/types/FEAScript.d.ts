@@ -370,10 +370,12 @@ export class FEAScriptModel {
      *  `mesh`, the named `fields` (one Float64Array per field, one value per mesh node, e.g. `fields.temperature`) with
      *  their `fieldInfo`, the run report `info`, and `solutionVector`, the raw unknowns in solver order.
      *  `nodesCoordinates` is deprecated (use `mesh.nodes`). The run report is
-     *  `{ method, converged, iterations, residual, newton, solveTime }`, where
+     *  `{ method, converged, iterations, residual, newton, preconditioner, solveTime }`, where
      *  `iterations` are those of the linear solver (null for the direct solvers), `residual` is ‖R − J u‖₂ / ‖R‖₂ of
      *  the linear system (null for the frontal solver and for nonlinear models), `newton` is `{ iterations, increment }` for nonlinear
-     *  models (null otherwise), and `solveTime` is the time of the whole solve in milliseconds
+     *  models (null otherwise), `preconditioner` is the preconditioner of `"pcg"` or `"gmres"` (the one set, or the
+     *  default `"ic0"` or `"ilu0"`; null for the other methods), and `solveTime` is the time of the whole solve in
+     *  milliseconds
      */
     solve(options?: SolveOptions): SolveResult;
     /**
