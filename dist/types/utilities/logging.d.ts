@@ -44,6 +44,11 @@ export function warnLog(message: string): void;
  */
 export function warnOnce(key: string, message: string): void;
 /**
+ * Function to show the license notice, once per page load, Node.js run or worker. FEAScriptModel shows it, and so
+ * does FEAScriptWorker in the page, as its worker starts its model without a word
+ */
+export function showLicenseNotice(): void;
+/**
  * Function to forget the warnings shown by warnOnce, so that each is shown again. Used only by the tests, to
  * start each test from a clean state
  */
