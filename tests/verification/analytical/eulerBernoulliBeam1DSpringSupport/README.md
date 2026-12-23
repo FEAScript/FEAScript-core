@@ -59,4 +59,4 @@ more `FAIL:` lines, ends with the same summary line format, and exits with code 
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Bug fix that should not change results             | Run the test — it must still pass.                                                                       |
 | Change to the beam assembler or spring BC handling | The expected values do not move. If a case now fails, the change altered the physics, not the reference. |
-| New spring option (e.g. non-zero reference)        | Add a closed-form case for it here.                                                                      |
+| New beam boundary condition or load type           | Add a closed-form case for it here.                                                                      |
