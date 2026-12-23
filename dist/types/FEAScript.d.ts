@@ -46,9 +46,11 @@ export class FEAScriptModel {
         preconditioner?: "jacobi" | "ssor" | "ic0" | "ilu0" | undefined;
     } | null;
     coefficientFunctions: import("./types.js").CoefficientFunctions | null;
-    coefficientInputs: any;
+    coefficientInputs: {
+        [x: string]: import("./types.js").ConfigCoefficient;
+    } | null;
     geometryInput: Geometry | null;
-    meshConfigInput: any;
+    meshConfigInput: MeshConfig | import("./types.js").ConfigMeshConfig | null;
     meshFromSetMesh: boolean;
     boundaryConditionInputs: {};
     units: {
@@ -402,14 +404,16 @@ export class FEAScriptModel {
 import type { ModelName } from "./types.js";
 import type { SolverMethod } from "./types.js";
 import type { Geometry } from "./types.js";
+import type { MeshConfig } from "./types.js";
 import type { ModelOptions } from "./types.js";
 import type { Units } from "./types.js";
-import type { MeshConfig } from "./types.js";
 import type { MeshInput } from "./types.js";
 import type { Mesh } from "./types.js";
 import type { SolverOptions } from "./types.js";
 import type { BoundaryCondition } from "./types.js";
 import type { ArrayBoundaryCondition } from "./types.js";
+import type { ModelConfig } from "./types.js";
+import type { ToConfigOptions } from "./types.js";
 import type { SolveOptions } from "./types.js";
 import type { SolveResult } from "./types.js";
 import type { BatchRun } from "./types.js";

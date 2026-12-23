@@ -8,6 +8,13 @@
  */
 /** @import { ErrorCode } from "../types.js" */
 /**
+ * Function to show a value in a message: text in quotes, a function as "a function", and an array or an object
+ * as JSON, cut after 80 characters, so a message never shows "[object Object]" or an array without its brackets
+ * @param {*} value - The value
+ * @returns {string} The value as the message shows it
+ */
+export function describeValue(value: any): string;
+/**
  * Class of the errors that stop a solve, because it would otherwise return an empty or a wrong result.
  * The error codes, which programs can check:
  *  - "INVALID_INPUT": the model input is missing, misspelled or out of range (model, mesh settings, boundary
