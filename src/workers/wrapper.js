@@ -12,6 +12,7 @@ import * as Comlink from "../vendor/comlink.mjs";
 
 // Internal imports
 import { FEAScriptModel } from "../FEAScript.js";
+import { debugLog, logSystem } from "../utilities/logging.js";
 import { deserializeFunctions } from "./functionSerialization.js";
 import "./errorTransfer.js"; // Keeps the code of a FEAScriptError thrown in the worker
 
@@ -22,14 +23,18 @@ class workerWrapper {
   /**
    * Constructor to initialize the workerWrapper class.
    * Creates an instance of the FEAScriptModel.
+   * @param {string} [level] - The log level of the page that starts the worker, as logSystem takes it
    * @throws Will throw an error if the FEAScriptModel fails to initialize.
    */
-  constructor() {
+  constructor(level = "basic") {
+    // Without a word: setting the level and starting the model would log it, and the page shows the license notice
+    const log = console.log;
+    console.log = () => {};
     try {
+      logSystem(level);
       this.model = new FEAScriptModel();
-    } catch (error) {
-      console.error("FEA Worker: Error initializing FEAScriptModel", error);
-      throw error;
+    } finally {
+      console.log = log;
     }
   }
 
@@ -45,7 +50,7 @@ class workerWrapper {
       this.model.setModelConfig(modelConfig, deserializeFunctions(options));
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in setModelConfig", error);
+      debugLog(`FEA Worker: Error in setModelConfig: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -61,7 +66,7 @@ class workerWrapper {
       this.model.setUnits(units);
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in setUnits", error);
+      debugLog(`FEA Worker: Error in setUnits: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -77,7 +82,7 @@ class workerWrapper {
       this.model.setConfig(deserializeFunctions(config));
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in setConfig", error);
+      debugLog(`FEA Worker: Error in setConfig: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -93,7 +98,7 @@ class workerWrapper {
       this.model.setMeshConfig(deserializeFunctions(meshConfig));
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in setMeshConfig", error);
+      debugLog(`FEA Worker: Error in setMeshConfig: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -108,7 +113,7 @@ class workerWrapper {
       this.model.setGeometry(geometry);
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in setGeometry", error);
+      debugLog(`FEA Worker: Error in setGeometry: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -123,7 +128,7 @@ class workerWrapper {
       this.model.setMesh(mesh);
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in setMesh", error);
+      debugLog(`FEA Worker: Error in setMesh: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -140,7 +145,7 @@ class workerWrapper {
       this.model.addBoundaryCondition(boundaryKey, condition);
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in addBoundaryCondition", error);
+      debugLog(`FEA Worker: Error in addBoundaryCondition: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -157,7 +162,7 @@ class workerWrapper {
       this.model.setSolverMethod(solverMethod);
       return true;
     } catch (error) {
-      console.error("FEA Worker: Error in setSolverMethod", error);
+      debugLog(`FEA Worker: Error in setSolverMethod: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -178,7 +183,7 @@ class workerWrapper {
         meshDimension: this.model.getMeshDimension(),
       };
     } catch (error) {
-      console.error("FEA Worker: Error in solve", error);
+      debugLog(`FEA Worker: Error in solve: ${error?.message ?? error}`);
       throw error;
     }
   }
@@ -205,7 +210,7 @@ class workerWrapper {
         solverMethod: this.model.solverMethod,
       };
     } catch (error) {
-      console.error("FEA Worker: Error in getModelInfo", error);
+      debugLog(`FEA Worker: Error in getModelInfo: ${error?.message ?? error}`);
       throw error;
     }
   }

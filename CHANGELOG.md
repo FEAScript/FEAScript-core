@@ -139,6 +139,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   iterative solver that does not converge counts "1 iteration" in the singular and says what to try next (PCG
   for a symmetric system instead of Jacobi, GMRES or LU when PCG fails); and `.` multiplies in a unit, as in
   `N.m` or `W/(m.K)`, like `*` and `·`.
+- `FEAScriptWorker`, and so the threads of a `solveBatch` in the browser, log at the level of the page: at `"none"`
+  they print nothing, where each worker printed its `[INFO]` lines and the license notice. The page shows the notice
+  once. A worker takes the level that `logSystem` set when it starts, and its errors, which reach the caller,
+  show in the console only at `"debug"`.
 - The workers of a Node.js `solveBatch` start without printing the license notice and "FEAScriptModel instance
   created", so a batch at the log level `"none"` prints nothing. A batch from a script run with
   `node --input-type=module -e` no longer stops its workers, which took that option.

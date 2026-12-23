@@ -12,6 +12,7 @@ import * as Comlink from "../vendor/comlink.mjs";
 
 // Internal imports
 import { serializeFunctions } from "./functionSerialization.js";
+import { getLogLevel, showLicenseNotice } from "../utilities/logging.js";
 import "./errorTransfer.js"; // Keeps the code of a FEAScriptError thrown in the worker
 
 /**
@@ -65,7 +66,10 @@ export class FEAScriptWorker {
       };
       const workerWrapper = Comlink.wrap(this.worker);
 
-      this.feaWorker = await new workerWrapper();
+      // The worker logs at the level of the page when it starts, and starts its model without a word: the page
+      // shows the license notice, once
+      showLicenseNotice();
+      this.feaWorker = await new workerWrapper(getLogLevel());
 
       this.isReady = true;
     } catch (error) {

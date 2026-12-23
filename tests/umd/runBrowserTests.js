@@ -99,6 +99,8 @@ async function runInBrowser({ name, type, options }, baseUrl, { path, bundle, on
   try {
     const page = await browser.newPage();
     page.on("pageerror", (error) => console.log(`  page error: ${error.message}`));
+    const consoleLines = [];
+    page.on("console", (message) => consoleLines.push(message.text()));
     const otherRequests = [];
     const ownFiles = [baseUrl + path, `${baseUrl}/${bundle}`];
     page.on("request", (request) => {
@@ -116,6 +118,22 @@ async function runInBrowser({ name, type, options }, baseUrl, { path, bundle, on
     if (title !== "PASS" && title !== "FAIL") {
       console.log(`FAIL: the page did not finish within ${pageTimeout / 1000} s`);
     }
+    // At the log level "none", workers print nothing between the markers of the page (see umd.test.html). The
+    // license notice may come once, from FEAScriptWorker in the page, when no model of the page has shown it yet
+    let quiet = true;
+    const start = consoleLines.indexOf("[quiet-start]");
+    const end = consoleLines.indexOf("[quiet-end]");
+    if (start >= 0 && end > start) {
+      const printed = consoleLines
+        .slice(start + 1, end)
+        .filter((line) => /\[(INFO|DEBUG|ERROR)\]|as is/.test(line));
+      quiet = printed.length === 0;
+      console.log(
+        `${quiet ? "PASS" : "FAIL"}: Workers at the log level none print nothing${
+          quiet ? "" : ` (${printed.length} lines, e.g. ${printed[0].slice(0, 80)})`
+        }`,
+      );
+    }
     if (onlyOwnFiles) {
       const ok = otherRequests.length === 0;
       console.log(
@@ -123,9 +141,9 @@ async function runInBrowser({ name, type, options }, baseUrl, { path, bundle, on
           ok ? "" : ` (${otherRequests.join(", ")})`
         }`,
       );
-      return title === "PASS" && ok;
+      return title === "PASS" && ok && quiet;
     }
-    return title === "PASS";
+    return title === "PASS" && quiet;
   } finally {
     await browser.close();
   }
