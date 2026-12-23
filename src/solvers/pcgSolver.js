@@ -8,9 +8,10 @@
  */
 
 // Internal imports
-import { axpy, dotProduct, euclideanNorm } from "../linalg/blasUtilities.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
 import { createPreconditioner } from "./preconditioners.js";
+import { createPcgKernels, pcgIterations } from "./pcgIterations.js";
+import { runOnThreads, sharedMemoryAvailable } from "../workers/threadPool.js";
 import { FEAScriptError } from "../utilities/errors.js";
 
 // Relative tolerance of the symmetry check: |a_ij − a_ji| must stay below it times the largest entry of the
@@ -90,14 +91,61 @@ function assertSymmetric(csr, n) {
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix is not symmetric or not positive definite
  */
 export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
-  // Extract options
-  const { maxIterations, tolerance, preconditioner = "jacobi" } = options;
+  const { csr, rowSigns, precondition } = preparePcg(systemMatrix, options.preconditioner);
+  const vectors = pcgVectors(rightHandSideVector, initialGuess, rowSigns);
+  const outcome = pcgIterations(createPcgKernels(vectors, csr, precondition), options);
+  return pcgResult(outcome, vectors[0]);
+}
 
+/**
+ * Function to solve a symmetric definite system with the PCG method, as pcgSolver does, on several threads (see
+ * threadPool.js). The result is the same, bit for bit, on any number of threads. The threads need
+ * SharedArrayBuffer and the Jacobi preconditioner; without them, or with threads ≤ 1, the solve runs on this thread
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {object} [options] - The options of pcgSolver, and threads: the number of threads
+ * @returns {Promise<object>} What pcgSolver returns, and threads: the number of threads used
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix is not symmetric or not positive definite;
+ *  INTERNAL_ERROR if a worker fails
+ */
+export async function pcgSolverThreaded(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
+  const { threads = 1, preconditioner = "jacobi" } = options;
+  if (!(threads > 1 && preconditioner === "jacobi" && sharedMemoryAvailable())) {
+    return { ...pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
+  }
+  const { csr, rowSigns } = preparePcg(systemMatrix, preconditioner);
+
+  // The inverse diagonal, as the Jacobi preconditioner of pcgSolver computes it, so the result is the same
+  const n = rowSigns.length;
+  const inverseDiagonal = new Float64Array(n);
+  for (let i = 0; i < n; i++) inverseDiagonal[i] = 1 / csrValue(csr, i, i);
+
+  const { outcome, solutionVector } = await runOnThreads({
+    routine: "pcg",
+    csr,
+    inverseDiagonal,
+    vectors: pcgVectors(rightHandSideVector, initialGuess, rowSigns),
+    parameters: { maxIterations: options.maxIterations, tolerance: options.tolerance },
+    threads,
+  });
+  return { ...pcgResult(outcome, solutionVector), threads };
+}
+
+/**
+ * Function to prepare a PCG solve: the matrix in CSR format with each row multiplied by the sign of its diagonal,
+ * checked for symmetry, and its preconditioner
+ * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
+ * @param {string} [preconditioner] - "jacobi" (default), "ssor" or "ic0"
+ * @returns {object} csr (S A), rowSigns (S) and precondition (apply(r, z), which sets z = M⁻¹ r)
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix has a zero diagonal entry or is not symmetric
+ */
+function preparePcg(systemMatrix, preconditioner = "jacobi") {
   // Convert the system matrix to compressed sparse row (CSR) format
   const sparseMatrix =
     systemMatrix instanceof SparseMatrix ? systemMatrix : SparseMatrix.fromDense(systemMatrix);
   const csr = sparseMatrix.toCSR(); // A new copy, so its values can be scaled in place
-  const { rowPointers, columnIndices, values } = csr;
+  const { rowPointers, values } = csr;
   const n = sparseMatrix.size;
 
   // Row signs s, from the diagonal, which must not be zero in a definite matrix
@@ -122,66 +170,40 @@ export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, optio
 
   // z = M⁻¹ r, built from the scaled matrix, whose diagonal is now positive
   const precondition = createPreconditioner(preconditioner, csr, n);
+  return { csr, rowSigns, precondition };
+}
 
-  // y = A x
-  const multiply = (x, y) => {
-    for (let i = 0; i < n; i++) {
-      let sum = 0;
-      for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) sum += values[k] * x[columnIndices[k]];
-      y[i] = sum;
-    }
-  };
+/**
+ * Function to create the vectors of pcgIterations: x (the initial guess), r, z, p, q, and b = S times the
+ * right-hand side
+ * @param {array} rightHandSideVector - The right-hand side vector
+ * @param {array} initialGuess - Initial guess for solution vector
+ * @param {Float64Array} rowSigns - The sign of the diagonal entry of each row
+ * @returns {Float64Array[]} The vectors, in the order of pcgIterations
+ */
+function pcgVectors(rightHandSideVector, initialGuess, rowSigns) {
+  const n = rowSigns.length;
+  const vectors = [Float64Array.from(initialGuess)];
+  for (let k = 0; k < 4; k++) vectors.push(new Float64Array(n));
+  vectors.push(Float64Array.from(rightHandSideVector, (value, i) => rowSigns[i] * value)); // S b
+  return vectors;
+}
 
-  const rhs = Float64Array.from(rightHandSideVector, (value, i) => rowSigns[i] * value); // S b
-  const solutionVector = new Float64Array(initialGuess);
-  const rightHandSideNorm = euclideanNorm(rhs) || 1; // An absolute residual for a zero right-hand side
-
-  // Initial residual r = b − A x, preconditioned residual z = M⁻¹ r and first search direction p = z
-  const residual = new Float64Array(n);
-  const preconditioned = new Float64Array(n);
-  const direction = new Float64Array(n);
-  const matrixTimesDirection = new Float64Array(n);
-  multiply(solutionVector, matrixTimesDirection);
-  for (let i = 0; i < n; i++) {
-    residual[i] = rhs[i] - matrixTimesDirection[i];
+/**
+ * Function to turn what pcgIterations returns into the result of pcgSolver
+ * @param {object} outcome - What pcgIterations returns
+ * @param {Float64Array} solutionVector - The vector x at the end of the iterations
+ * @returns {object} solutionVector, iterations and converged
+ * @throws {FEAScriptError} UNSUPPORTED_SOLVER if a direction with p·Ap ≤ 0 stopped the iterations
+ */
+function pcgResult(outcome, solutionVector) {
+  if (outcome.curvature !== undefined) {
+    throw new FEAScriptError(
+      "UNSUPPORTED_SOLVER",
+      `The "pcg" solver needs a positive definite matrix, but at iteration ${outcome.iterations} it found a ` +
+        `direction p with p·Ap = ${outcome.curvature}. The system may be singular (e.g. no fixed value on any ` +
+        `boundary) or indefinite; use "lusolve" for it.`,
+    );
   }
-  precondition(residual, preconditioned);
-  direction.set(preconditioned);
-  if (euclideanNorm(residual) / rightHandSideNorm < tolerance) {
-    return { solutionVector, iterations: 0, converged: true };
-  }
-  let residualDotPreconditioned = dotProduct(residual, preconditioned);
-
-  for (let iter = 0; iter < maxIterations; iter++) {
-    multiply(direction, matrixTimesDirection);
-    const curvature = dotProduct(direction, matrixTimesDirection);
-    if (!(curvature > 0)) {
-      throw new FEAScriptError(
-        "UNSUPPORTED_SOLVER",
-        `The "pcg" solver needs a positive definite matrix, but at iteration ${
-          iter + 1
-        } it found a direction ` +
-          `p with p·Ap = ${curvature}. The system may be singular (e.g. no fixed value on any boundary) or ` +
-          `indefinite; use "lusolve" for it.`,
-      );
-    }
-
-    // x += α p, r −= α A p
-    const stepLength = residualDotPreconditioned / curvature;
-    axpy(stepLength, direction, solutionVector);
-    axpy(-stepLength, matrixTimesDirection, residual);
-
-    if (euclideanNorm(residual) / rightHandSideNorm < tolerance) {
-      return { solutionVector, iterations: iter + 1, converged: true };
-    }
-
-    // z = M⁻¹ r, p = z + β p
-    precondition(residual, preconditioned);
-    const updatedDot = dotProduct(residual, preconditioned);
-    const directionWeight = updatedDot / residualDotPreconditioned;
-    residualDotPreconditioned = updatedDot;
-    for (let i = 0; i < n; i++) direction[i] = preconditioned[i] + directionWeight * direction[i];
-  }
-
-  return { solutionVector, iterations: maxIterations, converged: false };
+  return { solutionVector, iterations: outcome.iterations, converged: outcome.converged };
 }
