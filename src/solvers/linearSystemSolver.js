@@ -17,6 +17,7 @@ import { SparseMatrix } from "../linalg/sparseMatrix.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { basicLog, debugLog } from "../utilities/logging.js";
 import * as Comlink from "../vendor/comlink.mjs";
+import { startModuleWorker, untilStarted } from "../workers/workerStart.js";
 
 /**
  * Function to stop a solve whose assembled system contains NaN or infinite values. These must not reach the
@@ -211,14 +212,17 @@ async function createDefaultComputeEngine() {
     ? "../workers/webgpuWorker.js"
     : "../src/workers/webgpuWorker.js";
   const wrapperUrl = new URL(workerFile, base).href;
-  const workerCode = `import "${wrapperUrl}";`;
-  const blob = new Blob([workerCode], { type: "application/javascript" });
-  const worker = new Worker(URL.createObjectURL(blob), {
-    type: "module",
-  });
+  const worker = startModuleWorker(wrapperUrl);
   const computeEngine = Comlink.wrap(worker);
   try {
-    await computeEngine.initialize();
+    await untilStarted(
+      worker,
+      computeEngine.initialize(),
+      wrapperUrl,
+      "The WebGPU solver loads its worker from the src/ folder that the package ships beside dist/; with a " +
+        "bundler such as Vite or webpack, load FEAScript from a CDN for jacobi-gpu, or serve both folders as " +
+        "they are.",
+    );
   } catch (error) {
     worker.terminate(); // The caller never receives this worker, so it could not terminate it
     throw error;

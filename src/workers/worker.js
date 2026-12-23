@@ -13,11 +13,13 @@ import * as Comlink from "../vendor/comlink.mjs";
 // Internal imports
 import { serializeFunctions } from "./functionSerialization.js";
 import { getLogLevel, showLicenseNotice } from "../utilities/logging.js";
+import { startModuleWorker, untilStarted } from "./workerStart.js";
 import "./errorTransfer.js"; // Keeps the code of a FEAScriptError thrown in the worker
 
 /**
  * @import { ModelName, ModelOptions, Geometry, MeshConfig, Mesh, MeshInput, SolverMethod, BoundaryCondition,
- *  ArrayBoundaryCondition, SolveOptions, WorkerSolveResult, ModelInfo, ModelConfig, Units } from "../types.js"
+ *  ArrayBoundaryCondition, SolveOptions, WorkerSolveResult, ModelInfo, ModelConfig, Units, FEAScriptWorkerOptions }
+ *  from "../types.js"
  */
 
 const readyTimeout = 50000; // Milliseconds. A slow connection can take a while to load the worker bundle
@@ -29,13 +31,17 @@ export class FEAScriptWorker {
   /**
    * Constructor to initialize the FEAScriptWorker class
    * Sets up the worker and initializes the workerWrapper
+   * @param {FEAScriptWorkerOptions} [options] - `workerUrl`: the URL of feascript-worker.esm.js, for a page built
+   *  with a bundler such as Vite or webpack, which does not keep the worker file beside feascript.esm.js
    */
-  constructor() {
+  constructor(options = {}) {
     this.worker = null;
     this.feaWorker = null;
     this.isReady = false;
+    this.workerUrl = options?.workerUrl ?? null;
 
     this.started = this._initWorker();
+    this.started.catch(() => {}); // Each method waits for it and gets its error; the page is not told twice
   }
 
   /**
@@ -44,38 +50,44 @@ export class FEAScriptWorker {
    * @throws Will throw an error if the worker fails to initialize
    */
   async _initWorker() {
+    // Determine the worker file based on how this module was loaded:
+    //   - Given as workerUrl: a bundler moved this module, so the page says where the worker file is.
+    //   - Source mode (URL contains /src/workers/): use the pre-built bundle so that
+    //     all bare-specifier deps (mathjs, @stdlib/*) are inlined; Firefox module
+    //     workers do not inherit the page's import map so bare specifiers would fail.
+    //   - Bundle mode (feascript.esm.js in dist/): the worker bundle is a sibling file.
+    const base = import.meta.url;
+    const workerFile = base.includes("/src/workers/")
+      ? "../../dist/feascript-worker.esm.js"
+      : "./feascript-worker.esm.js";
+    const wrapperUrl = this.workerUrl
+      ? new URL(String(this.workerUrl), globalThis.location?.href).href
+      : new URL(workerFile, base).href;
+    this.worker = startModuleWorker(wrapperUrl);
+    const workerWrapper = Comlink.wrap(this.worker);
+
+    // The worker logs at the level of the page when it starts, and starts its model without a word: the page
+    // shows the license notice, once
+    showLicenseNotice();
     try {
-      // Determine the worker file based on how this module was loaded:
-      //   - Source mode (URL contains /src/workers/): use the pre-built bundle so that
-      //     all bare-specifier deps (mathjs, @stdlib/*) are inlined; Firefox module
-      //     workers do not inherit the page's import map so bare specifiers would fail.
-      //   - Bundle mode (feascript.esm.js in dist/): the worker bundle is a sibling file.
-      const base = import.meta.url;
-      const workerFile = base.includes("/src/workers/")
-        ? "../../dist/feascript-worker.esm.js"
-        : "./feascript-worker.esm.js";
-      const wrapperUrl = new URL(workerFile, base).href;
-      const workerCode = `import "${wrapperUrl}";`;
-      const blob = new Blob([workerCode], { type: "application/javascript" });
-      this.worker = new Worker(URL.createObjectURL(blob), {
-        type: "module",
-      });
-
-      this.worker.onerror = (event) => {
-        console.error("FEAScriptWorker: Worker error:", event);
-      };
-      const workerWrapper = Comlink.wrap(this.worker);
-
-      // The worker logs at the level of the page when it starts, and starts its model without a word: the page
-      // shows the license notice, once
-      showLicenseNotice();
-      this.feaWorker = await new workerWrapper(getLogLevel());
-
-      this.isReady = true;
+      this.feaWorker = await untilStarted(
+        this.worker,
+        new workerWrapper(getLogLevel()),
+        wrapperUrl,
+        this.workerUrl
+          ? "Check that workerUrl is the URL of feascript-worker.esm.js."
+          : "With a bundler such as Vite or webpack, give its URL as workerUrl: " +
+              "https://docs.feascript.com/api/web-worker#bundlers",
+      );
     } catch (error) {
-      console.error("Failed to initialize worker", error);
+      this.worker.terminate();
       throw error;
     }
+    this.worker.addEventListener("error", (event) => {
+      console.error("FEAScriptWorker: Worker error:", event);
+    });
+
+    this.isReady = true;
   }
 
   /**

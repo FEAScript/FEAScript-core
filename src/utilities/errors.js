@@ -45,6 +45,8 @@ export function describeValue(value) {
  *  - "SINGULAR_MATRIX": the system matrix is singular
  *  - "NON_FINITE_VALUES": the assembled system or the solution contains NaN or infinite values, e.g. from a
  *    coefficient function that returns NaN somewhere in the domain
+ *  - "WORKER_UNAVAILABLE": a web worker could not start, because the page cannot start workers or the worker file
+ *    could not be loaded (a bundler moved feascript.esm.js without it; give its URL as workerUrl)
  *  - "INTERNAL_ERROR": a step of FEAScript itself failed; please report it
  */
 export class FEAScriptError extends Error {
