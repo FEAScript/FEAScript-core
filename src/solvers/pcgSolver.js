@@ -121,14 +121,22 @@ export async function pcgSolverThreaded(systemMatrix, rightHandSideVector, initi
   const inverseDiagonal = new Float64Array(n);
   for (let i = 0; i < n; i++) inverseDiagonal[i] = 1 / csrValue(csr, i, i);
 
-  const { outcome, solutionVector } = await runOnThreads({
-    routine: "pcg",
-    csr,
-    inverseDiagonal,
-    vectors: pcgVectors(rightHandSideVector, initialGuess, rowSigns),
-    parameters: { maxIterations: options.maxIterations, tolerance: options.tolerance },
-    threads,
-  });
+  let threadedRun;
+  try {
+    threadedRun = await runOnThreads({
+      routine: "pcg",
+      csr,
+      inverseDiagonal,
+      vectors: pcgVectors(rightHandSideVector, initialGuess, rowSigns),
+      parameters: { maxIterations: options.maxIterations, tolerance: options.tolerance },
+      threads,
+    });
+  } catch (error) {
+    // A page that cannot start the workers (e.g. its Content-Security-Policy refuses blob: workers) solves here
+    if (error?.code !== "WORKER_UNAVAILABLE") throw error;
+    return { ...pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
+  }
+  const { outcome, solutionVector } = threadedRun;
   return { ...pcgResult(outcome, solutionVector), threads };
 }
 

@@ -77,14 +77,22 @@ export async function gmresSolverThreaded(systemMatrix, rightHandSideVector, ini
     }
   }
 
-  const { outcome, solutionVector } = await runOnThreads({
-    routine: "gmres",
-    csr,
-    inverseDiagonal,
-    vectors: gmresVectors(rightHandSideVector, initialGuess, parameters.restart),
-    parameters,
-    threads,
-  });
+  let threadedRun;
+  try {
+    threadedRun = await runOnThreads({
+      routine: "gmres",
+      csr,
+      inverseDiagonal,
+      vectors: gmresVectors(rightHandSideVector, initialGuess, parameters.restart),
+      parameters,
+      threads,
+    });
+  } catch (error) {
+    // A page that cannot start the workers (e.g. its Content-Security-Policy refuses blob: workers) solves here
+    if (error?.code !== "WORKER_UNAVAILABLE") throw error;
+    return { ...gmresSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
+  }
+  const { outcome, solutionVector } = threadedRun;
   return { solutionVector, iterations: outcome.iterations, converged: outcome.converged, threads };
 }
 

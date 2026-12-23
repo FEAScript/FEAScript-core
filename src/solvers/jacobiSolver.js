@@ -47,14 +47,22 @@ export async function jacobiSolverThreaded(systemMatrix, rightHandSideVector, in
     return { ...jacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
   }
   const { csr, diagonal } = prepareJacobi(systemMatrix);
-  const { outcome, solutionVector } = await runOnThreads({
-    routine: "jacobi",
-    csr,
-    diagonal,
-    vectors: jacobiVectors(rightHandSideVector, initialGuess, diagonal.length),
-    parameters: { maxIterations, tolerance },
-    threads,
-  });
+  let threadedRun;
+  try {
+    threadedRun = await runOnThreads({
+      routine: "jacobi",
+      csr,
+      diagonal,
+      vectors: jacobiVectors(rightHandSideVector, initialGuess, diagonal.length),
+      parameters: { maxIterations, tolerance },
+      threads,
+    });
+  } catch (error) {
+    // A page that cannot start the workers (e.g. its Content-Security-Policy refuses blob: workers) solves here
+    if (error?.code !== "WORKER_UNAVAILABLE") throw error;
+    return { ...jacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
+  }
+  const { outcome, solutionVector } = threadedRun;
   return { solutionVector, iterations: outcome.iterations, converged: outcome.converged, threads };
 }
 
