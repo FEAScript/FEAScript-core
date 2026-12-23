@@ -22,6 +22,7 @@ and utilities.
 | `triangleMesh.test.js`           | Triangle mesh generator: angles, areas, boundaries, holes, embedded points, quadratic nodes, small angles, a solve                                                |
 | `config.test.js`                 | Config object: same result as the builders (heat conduction, nonlinear PDE, beam), toConfig round trip through JSON, json option, every config error, worker path |
 | `batch.test.js`                  | Batch runs: run merging, results against `solve()` bit for bit with 1, 2 and 4 threads, result order, `onResult`, `"auto"`, nonlinear and beam batches, run errors named, function coefficients, stopping, option errors |
+| `threadPool.test.js`             | One solve on several threads: threaded PCG against one thread bit for bit with 1, 2 and 4 threads, the pool reused and restarted, fallback to one thread (`"ssor"`, `"ic0"`, no `SharedArrayBuffer`), errors |
 | `deprecatedMeshSettings.test.js` | Mesh settings and boundary keys of 0.3: same solution as the new form; each deprecation warning printed once                                                      |
 
 Run all unit, regression, and verification tests from the repository root with:
