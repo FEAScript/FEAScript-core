@@ -117,6 +117,16 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Changed
 
+- The `"pcg"` solver sums its dot products and norms in fixed blocks of 4,096 rows and adds the block sums in order
+  ([#139](https://github.com/FEAScript/FEAScript-core/issues/139)), so that one solve gives the same result bit for
+  bit on one thread and on any number of threads (the worker pool). Its solutions change by rounding
+  only. The core of a threaded solve is in place: the PCG iterations with the Jacobi preconditioner run on a pool of
+  workers that share the matrix and the vectors through `SharedArrayBuffer` and meet at an `Atomics` barrier after
+  each operation, with no message per iteration. The workers run a small piece of code of their own, so they start
+  in milliseconds and need no `workerUrl`. On the 2D fin with 80,601 unknowns, PCG took 1.89 s on one thread, 0.77 s
+  on two and 0.50 s on four (Node.js, one run). It is not in the public API yet: it comes with the async
+  `solve({ threads })`. The lite build has no pool, and its size limit is raised from 200 KB to 208 KB for the
+  shared PCG code
 - Interpolated contour plots (Plotly and VTK) locate their grid points in the mesh once and reuse them for other
   fields and solves on that mesh. The grid has 200 points along the longer side of the domain, whatever the length
   unit, instead of 50 points per meter (Plotly) or per length unit (VTK)
