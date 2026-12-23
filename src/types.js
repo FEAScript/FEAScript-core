@@ -375,6 +375,19 @@
  */
 
 /**
+ * The options of solveAsync()
+ * @typedef {object} SolveAsyncOptions
+ * @property {"auto" | number} [threads] - The threads of the iterative solvers ("pcg" and "gmres" with the "jacobi"
+ *  preconditioner, and "jacobi"), which give the result of solve() bit for bit on any number of threads. "auto"
+ *  uses one thread below 20,000 unknowns and otherwise up to 4. One thread where SharedArrayBuffer is missing (a
+ *  page that is not cross-origin isolated) or the workers cannot start; result.info.threads gives the number used
+ * @property {object | null} [computeEngine] - For "jacobi-gpu": an initialized WebGPU compute engine to reuse
+ *  across solves; when omitted, a temporary one is created for the solve
+ * @property {number} [maxIterations] - Iteration limit of the iterative method in use
+ * @property {number} [tolerance] - Tolerance of the iterative method in use
+ */
+
+/**
  * The run report of a solve, `result.info`, with the same properties for every model and solver method
  * @typedef {object} RunReport
  * @property {SolverMethod} method - The linear solver method used
@@ -385,6 +398,8 @@
  *  for nonlinear models
  * @property {{ iterations: number, increment: number } | null} newton - The Newton-Raphson iterations and the
  *  norm of the last increment, for nonlinear models; null otherwise
+ * @property {number} threads - The threads of the linear solver: 1 for solve(), and the number used by
+ *  solveAsync({ threads })
  * @property {number} solveTime - The time of the whole solve, in milliseconds
  */
 

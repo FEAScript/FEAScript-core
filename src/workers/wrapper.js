@@ -168,14 +168,17 @@ class workerWrapper {
   }
 
   /**
-   * Function to solve the problem using the FEAScriptModel
-   * @param {object} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
-   * @returns {object} Returns the result of solve(), with the solver configuration and the mesh dimension
+   * Function to solve the problem using the FEAScriptModel: with solve(), or with solveAsync() when `threads` is
+   * given, so that the iterative solvers run on threads of their own (see FEAScriptModel.solveAsync)
+   * @param {object} [options] - Additional parameters for the solver, such as `maxIterations`, `tolerance` and
+   *  `threads`
+   * @returns {Promise<object>} Returns the result of the solve, with the solver configuration and the mesh dimension
    * @throws Will throw an error if the solve operation fails
    */
-  solve(options = {}) {
+  async solve(options = {}) {
     try {
-      const result = this.model.solve(options);
+      const result =
+        options?.threads !== undefined ? await this.model.solveAsync(options) : this.model.solve(options);
 
       return {
         ...result,

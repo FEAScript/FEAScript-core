@@ -8,9 +8,8 @@
  */
 
 // Internal imports
-import { newtonRaphson } from "./solvers/newtonRaphson.js";
-import { solveLinearSystem } from "./solvers/linearSystemSolver.js";
-import { solveLinearSystemAsync } from "./solvers/linearSystemSolver.js";
+import { newtonRaphsonSteps, runLinearSolves } from "./solvers/newtonRaphson.js";
+import { solveLinearSystem, solveLinearSystemAsync } from "./solvers/linearSystemSolver.js";
 import { gmresPreconditioners, pcgPreconditioners } from "./solvers/preconditioners.js";
 import { generateMesh, prepareMesh, readMesh, readMeshConfig } from "./mesh/meshUtils.js";
 import { readGeometry, translateOldMeshConfig } from "./mesh/geometry.js";
@@ -43,7 +42,7 @@ import { basicLog, debugLog, showLicenseNotice, warnLog, warnOnce } from "./util
 /**
  * @import { ModelName, ModelOptions, ModelConfig, ToConfigOptions, Geometry, MeshConfig, Mesh, MeshInput,
  *  SolverOptions, SolverMethod, BoundaryCondition, ArrayBoundaryCondition, SolveOptions, SolveResult, Units,
- *  Quantity, BatchRun, SolveBatchOptions } from "./types.js"
+ *  Quantity, BatchRun, SolveBatchOptions, SolveAsyncOptions } from "./types.js"
  */
 
 // Model names. The names of FEAScript 0.3, with the "Script" suffix, still work with a warning
@@ -148,6 +147,15 @@ const coefficientFunctionNames = {
 // Milliseconds. About the time workers take to start and load the library, from Node.js on a desktop. A batch on
 // "auto" threads stays in the calling thread when its runs would take less than this there
 const workerStartupTime = 2000;
+
+// solveAsync with threads: "auto" uses one thread below this number of unknowns, where starting the threads and
+// meeting at the barrier cost more than they save, and at most autoThreads above it: the matrix-vector product is
+// limited by memory bandwidth, and 8 threads were no faster than 4 (#139). To be tuned by the benchmarks
+const autoThreadsMinimumUnknowns = 20000;
+const autoThreads = 4;
+
+// The solver methods that run on several threads (with the "jacobi" preconditioner for "pcg" and "gmres")
+const threadedSolverMethods = ["pcg", "gmres", "jacobi"];
 
 // Text of a value in a message: strings in quotes, so that "5" and 5 can be told apart
 
@@ -1463,6 +1471,25 @@ export class FEAScriptModel {
    *  models (null otherwise), and `solveTime` is the time of the whole solve in milliseconds
    */
   solve(options = {}) {
+    if (options?.threads !== undefined) {
+      throw new FEAScriptError(
+        "INVALID_INPUT",
+        "solve() runs on one thread; for threads use await solveAsync({ threads }).",
+      );
+    }
+    return runLinearSolves(this.solveSteps(options));
+  }
+
+  /**
+   * Method to run a solve as steps that yield each linear system to solve, so that solve() can drive it on this
+   * thread and solveAsync() with the threaded solvers, with the same code and the same result
+   * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
+   * @yields {object} A linear system { solverMethod, jacobianMatrix, residualVector, options }, to be answered with
+   *  what solveLinearSystem returns for it
+   * @returns {SolveResult} The result of the solve (see solve)
+   * @private
+   */
+  *solveSteps(options = {}) {
     const startTime = performance.now();
     this.validateModel();
     this.validateSolverMethod();
@@ -1534,12 +1561,12 @@ export class FEAScriptModel {
           boundaryConditions,
           coefficientFunctions,
         ));
-        const linearSystemResult = solveLinearSystem(
-          this.solverMethod,
+        const linearSystemResult = yield {
+          solverMethod: this.solverMethod,
           jacobianMatrix,
           residualVector,
-          this.getLinearSolverOptions(options),
-        );
+          options: this.getLinearSolverOptions(options),
+        };
         solutionVector = linearSystemResult.solutionVector;
         recordLinearSolve(report, linearSystemResult);
       }
@@ -1590,7 +1617,7 @@ export class FEAScriptModel {
         }
 
         // Solve the assembled non-linear system
-        const newtonRaphsonResult = newtonRaphson(assembleFrontPropagationMat, context);
+        const newtonRaphsonResult = yield* newtonRaphsonSteps(assembleFrontPropagationMat, context);
 
         // Extract results
         jacobianMatrix = newtonRaphsonResult.jacobianMatrix;
@@ -1653,7 +1680,7 @@ export class FEAScriptModel {
           ),
         };
 
-        const newtonRaphsonResult = newtonRaphson(
+        const newtonRaphsonResult = yield* newtonRaphsonSteps(
           (meshDataArg, boundaryConditionsArg, solutionVectorArg) =>
             assembleGeneralFormPDENonlinearMat(
               meshDataArg,
@@ -1685,12 +1712,12 @@ export class FEAScriptModel {
           coefficientFunctions,
         ));
 
-        const linearSystemResult = solveLinearSystem(
-          this.solverMethod,
+        const linearSystemResult = yield {
+          solverMethod: this.solverMethod,
           jacobianMatrix,
           residualVector,
-          this.getLinearSolverOptions(options),
-        );
+          options: this.getLinearSolverOptions(options),
+        };
         solutionVector = linearSystemResult.solutionVector;
         recordLinearSolve(report, linearSystemResult);
       }
@@ -1706,11 +1733,12 @@ export class FEAScriptModel {
 
       // The pressure rows of the saddle-point matrix have zeros on the diagonal. The LU decomposition fills in
       // much less with a column ordering of AᵀA and a small pivoting threshold (3 to 4 times faster)
-      const linearSystemResult = solveLinearSystem(this.solverMethod, jacobianMatrix, residualVector, {
-        ...this.getLinearSolverOptions(options),
-        ordering: 3,
-        pivotThreshold: 0.001,
-      });
+      const linearSystemResult = yield {
+        solverMethod: this.solverMethod,
+        jacobianMatrix,
+        residualVector,
+        options: { ...this.getLinearSolverOptions(options), ordering: 3, pivotThreshold: 0.001 },
+      };
       solutionVector = linearSystemResult.solutionVector;
       recordLinearSolve(report, linearSystemResult);
 
@@ -1722,12 +1750,12 @@ export class FEAScriptModel {
       jacobianMatrix = beamResult.jacobianMatrix;
       residualVector = beamResult.residualVector;
 
-      const linearSystemResult = solveLinearSystem(
-        this.solverMethod,
+      const linearSystemResult = yield {
+        solverMethod: this.solverMethod,
         jacobianMatrix,
         residualVector,
-        this.getLinearSolverOptions(options),
-      );
+        options: this.getLinearSolverOptions(options),
+      };
       solutionVector = linearSystemResult.solutionVector;
       recordLinearSolve(report, linearSystemResult);
 
@@ -1744,6 +1772,7 @@ export class FEAScriptModel {
       method: this.solverMethod,
       converged: true,
       ...report,
+      threads: 1,
       solveTime,
     };
     return this.buildResult(solutionVector, nodesCoordinates, fields, info);
@@ -1887,14 +1916,79 @@ export class FEAScriptModel {
   }
 
   /**
-   * Method to solve the finite element problem asynchronously
-   * @param {object | null} [computeEngine] - An initialized WebGPU compute engine to reuse across solves; when omitted
-   *  or null, a temporary one is created for this solve and terminated afterwards. A provided engine is not
-   *  terminated, so the caller remains responsible for it
+   * Method to solve the finite element problem asynchronously: with the iterative solvers on several threads, or
+   * with "jacobi-gpu" on the GPU. It gives the result of solve() bit for bit, whatever the number of threads
+   * @param {SolveAsyncOptions | object | null} [options] - threads ("auto" or a number; see SolveAsyncOptions),
+   *  computeEngine (for "jacobi-gpu"), maxIterations and tolerance; in the deprecated form of 0.4,
+   *  solveAsync(computeEngine, options), the compute engine or null
+   * @param {SolveOptions} [deprecatedOptions] - The options of the deprecated form solveAsync(computeEngine, options)
+   * @returns {Promise<SolveResult>} A promise that resolves to the result, in the same shape as for solve();
+   *  `info.threads` gives the threads used
+   * @throws {FEAScriptError} INVALID_INPUT for unknown or wrong options, and what solve() throws
+   */
+  async solveAsync(options = {}, deprecatedOptions) {
+    // The form of 0.4, solveAsync(computeEngine, options): its first argument is an engine, or null
+    if (deprecatedOptions !== undefined || !isPlainObject(options)) {
+      warnOnce(
+        "solveAsync-engine",
+        "solveAsync(computeEngine, options) is deprecated and will be removed in a future version. Use " +
+          "solveAsync({ computeEngine, ...options }).",
+      );
+      return this.solveOnGpu(options ?? null, deprecatedOptions ?? {});
+    }
+
+    const optionKeys = ["threads", "computeEngine", "maxIterations", "tolerance"];
+    const problems = Object.keys(options)
+      .filter((key) => !optionKeys.includes(key))
+      .map((key) => `Unknown option ${key}. Options of solveAsync: ${optionKeys.join(", ")}.`);
+    const { threads = "auto", computeEngine, ...solveOptions } = options;
+    if (threads !== "auto" && !(Number.isInteger(threads) && threads > 0)) {
+      problems.push(`Option threads must be "auto" or a positive integer; got ${describeValue(threads)}.`);
+    }
+    if (computeEngine != null && this.solverMethod !== "jacobi-gpu") {
+      problems.push(`Option computeEngine is for the "jacobi-gpu" solver, not "${this.solverMethod}".`);
+    }
+    FEAScriptError.throwIfAny("INVALID_INPUT", problems);
+
+    if (this.solverMethod === "jacobi-gpu") return this.solveOnGpu(computeEngine ?? null, solveOptions);
+
+    // The steps of solve(), with each linear system of a threaded method solved on the threads
+    const steps = this.solveSteps(solveOptions);
+    let threadsUsed = 1;
+    let step = steps.next();
+    while (!step.done) {
+      const { solverMethod, jacobianMatrix, residualVector, options: linearOptions } = step.value;
+      const n = residualVector.length;
+      let count = threads;
+      if (threads === "auto")
+        count = n < autoThreadsMinimumUnknowns ? 1 : Math.min(autoThreads, await logicalCores());
+      let linearSystemResult;
+      if (count > 1 && threadedSolverMethods.includes(solverMethod)) {
+        linearSystemResult = await solveLinearSystemAsync(solverMethod, jacobianMatrix, residualVector, {
+          ...linearOptions,
+          threads: count,
+        });
+        threadsUsed = Math.max(threadsUsed, linearSystemResult.threads);
+      } else {
+        linearSystemResult = solveLinearSystem(solverMethod, jacobianMatrix, residualVector, linearOptions);
+      }
+      step = steps.next(linearSystemResult);
+    }
+    const result = step.value;
+    result.info.threads = threadsUsed;
+    return result;
+  }
+
+  /**
+   * Method to solve the finite element problem with "jacobi-gpu", on the GPU
+   * @param {object | null} computeEngine - An initialized WebGPU compute engine to reuse across solves; when null,
+   *  a temporary one is created for this solve and terminated afterwards. A provided engine is not terminated, so
+   *  the caller remains responsible for it
    * @param {SolveOptions} [options] - Additional parameters for the solver, such as `maxIterations` and `tolerance`
    * @returns {Promise<SolveResult>} A promise that resolves to the result, in the same shape as for solve()
+   * @private
    */
-  async solveAsync(computeEngine, options = {}) {
+  async solveOnGpu(computeEngine, options = {}) {
     const startTime = performance.now();
     this.validateModel();
     const refuse = () =>
@@ -1953,6 +2047,7 @@ export class FEAScriptModel {
       method: this.solverMethod,
       converged: true,
       ...report,
+      threads: 1,
       solveTime,
     };
     return this.buildResult(solutionVector, nodesCoordinates, null, info);
