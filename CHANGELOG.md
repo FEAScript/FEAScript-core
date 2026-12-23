@@ -108,6 +108,12 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   that of the other scalar models `u`, instead of `solution`
 - Node and element sets from Gmsh: each `Physical Point` group becomes a node set and each `Physical Surface` group
   an element set, keyed by name
+- Workers in bundled apps: `new FEAScriptWorker({ workerUrl })` and `solveBatch(runs, { workerUrl })` take the URL of
+  `feascript-worker.esm.js`, which the package exports as `feascript/worker`. A bundler such as Vite or webpack
+  moves the library and leaves the worker file behind, so give it the URL, e.g. with Vite
+  `import workerUrl from "feascript/worker?url"`. A worker that cannot be loaded now fails at once with the new error
+  code `WORKER_UNAVAILABLE`, which says what to do, instead of `"Timeout waiting for worker to be ready"` after 50 s.
+  The WebGPU worker of `"jacobi-gpu"` fails the same way
 
 ### Changed
 
@@ -128,6 +134,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   matrix, and the arithmetic is in double-double (about 48 bits of mantissa) instead of 32-bit floats, so the
   residual goes down to about 1e-14 instead of about 1e-7. Its default tolerance is now `1e-8` (was `1e-4`), as
   for `"jacobi"`
+- The libraries that the built files contain (math.js, delaunator, Constrainautor, robust-predicates and the
+  stdlib BLAS functions) are no longer dependencies of the npm package: installing it adds 1 package instead of 162
+  (48 MB)
 
 ### Fixed
 
