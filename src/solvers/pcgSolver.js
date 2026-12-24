@@ -84,7 +84,8 @@ function assertSymmetric(csr, n) {
  * @param {array} initialGuess - Initial guess for solution vector
  * @param {object} [options] - Optional parameters for the solver:
  *  - maxIterations: The most iterations to perform
- *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
+ *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂, and
+ *    on the same with each row divided by its diagonal entry (see pcgIterations)
  *  - preconditioner: "ic0" (default), "jacobi" or "ssor" (see preconditioners.js)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
@@ -93,9 +94,9 @@ function assertSymmetric(csr, n) {
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix is not symmetric or not positive definite
  */
 export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
-  const { csr, rowSigns, precondition } = preparePcg(systemMatrix, options.preconditioner);
+  const { csr, rowSigns, inverseDiagonal, precondition } = preparePcg(systemMatrix, options.preconditioner);
   const vectors = pcgVectors(rightHandSideVector, initialGuess, rowSigns);
-  const outcome = pcgIterations(createKernels(vectors, csr, { precondition }), options);
+  const outcome = pcgIterations(createKernels(vectors, csr, { precondition, inverseDiagonal }), options);
   return pcgResult(outcome, vectors[0]);
 }
 
@@ -116,12 +117,7 @@ export async function pcgSolverThreaded(systemMatrix, rightHandSideVector, initi
   if (!(threads > 1 && preconditioner === "jacobi" && sharedMemoryAvailable())) {
     return { ...pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
   }
-  const { csr, rowSigns } = preparePcg(systemMatrix, preconditioner);
-
-  // The inverse diagonal, as the Jacobi preconditioner of pcgSolver computes it, so the result is the same
-  const n = rowSigns.length;
-  const inverseDiagonal = new Float64Array(n);
-  for (let i = 0; i < n; i++) inverseDiagonal[i] = 1 / csrValue(csr, i, i);
+  const { csr, rowSigns, inverseDiagonal } = preparePcg(systemMatrix, preconditioner);
 
   let threadedRun;
   try {
@@ -147,7 +143,8 @@ export async function pcgSolverThreaded(systemMatrix, rightHandSideVector, initi
  * checked for symmetry, and its preconditioner
  * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
  * @param {string} [preconditioner] - "ic0" (default), "jacobi" or "ssor"
- * @returns {object} csr (S A), rowSigns (S) and precondition (apply(r, z), which sets z = M⁻¹ r)
+ * @returns {object} csr (S A), rowSigns (S), inverseDiagonal (of S A) and precondition (apply(r, z), which sets
+ *  z = M⁻¹ r)
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix has a zero diagonal entry or is not symmetric
  */
 function preparePcg(systemMatrix, preconditioner = "ic0") {
@@ -180,7 +177,11 @@ function preparePcg(systemMatrix, preconditioner = "ic0") {
 
   // z = M⁻¹ r, built from the scaled matrix, whose diagonal is now positive
   const precondition = createPreconditioner(preconditioner, csr, n);
-  return { csr, rowSigns, precondition };
+
+  // The inverse diagonal, as the Jacobi preconditioner computes it, for the stopping test and the threads
+  const inverseDiagonal = new Float64Array(n);
+  for (let i = 0; i < n; i++) inverseDiagonal[i] = 1 / csrValue(csr, i, i);
+  return { csr, rowSigns, inverseDiagonal, precondition };
 }
 
 /**

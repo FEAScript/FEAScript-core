@@ -9,7 +9,11 @@
 
 /**
  * Function to run the iterations of the preconditioned conjugate gradient method on a symmetric positive definite
- * system A x = b
+ * system A x = b. They stop when both the residual relative to the right-hand side, ‖r‖ / ‖b‖, and the same with each
+ * row divided by its diagonal entry, ‖D⁻¹ r‖ / ‖D⁻¹ b‖, are below the tolerance. The first alone is not enough: the
+ * row of a prescribed value has 1 on its diagonal and the value on its right-hand side, whatever the coefficients, so
+ * with small coefficients (e.g. a conductivity in W/(mm·K)) these rows make ‖b‖ large, and the residual of the others
+ * looks small far from the solution
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), r (1), z (2), p (3), q (4) and b (5, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
@@ -43,7 +47,7 @@ export function gmresIterations(kernels: object, parameters: object): object;
  * @param {Float64Array[]} vectors - The vectors of the iterations, in their order
  * @param {object} csr - The matrix A in CSR format: rowPointers, columnIndices, values
  * @param {object} [options] - precondition: apply(r, z) of the preconditioner, which sets z = M⁻¹ r; diagonal:
- *  the diagonal of A (for jacobiSweep)
+ *  the diagonal of A (for jacobiSweep); inverseDiagonal: its inverse (for scaledSquare and pcgStep)
  * @returns {object} The kernels
  */
-export function createKernels(vectors: Float64Array[], csr: object, { precondition, diagonal }?: object): object;
+export function createKernels(vectors: Float64Array[], csr: object, { precondition, diagonal, inverseDiagonal }?: object): object;

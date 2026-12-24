@@ -39,7 +39,8 @@ export class FEAScriptModel {
         maxIterations?: number | undefined;
         /**
          * - Tolerance of the iterative linear solvers, on the residual relative to the
-         * right-hand side
+         * right-hand side; "pcg" also needs it with each equation divided by its diagonal entry, so that small coefficients
+         * do not stop it early
          */
         tolerance?: number | undefined;
         /**

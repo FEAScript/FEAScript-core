@@ -71,6 +71,7 @@ function kernelWorker(port, routines) {
   const PCG_STEP = 12;
   const AXPY_DOT = 13;
   const SCALE_PRECONDITION = 14;
+  const SCALED_SQUARE = 15;
   // GENERATION, which the workers read, and ARRIVED, which they write, are 64 bytes apart, on separate cache lines
   const GENERATION = 0; // Raised by the leader to start each operation
   const ARRIVED = 16; // The workers other than the leader that have finished the operation
@@ -105,8 +106,8 @@ function kernelWorker(port, routines) {
     const high = Math.min(n, lastBlock * blockSize);
 
     // The same arithmetic, entry by entry, as createKernels (iterations.js) and blockedDot on one thread. An
-    // operation with dot products runs block by block, and leaves each block sum in partials (the second dot
-    // product of PCG_STEP after the first, from index blocks)
+    // operation with dot products runs block by block, and leaves each block sum in partials (the second and
+    // third sums of PCG_STEP after the first, from indices blocks and 2 blocks)
     const run = (operation, first, second, third, fourth, fifth, alpha) => {
       if (operation === MULTIPLY) {
         const from = vectors[first];
@@ -123,6 +124,17 @@ function kernelWorker(port, routines) {
           const end = Math.min(n, (block + 1) * blockSize);
           let sum = 0;
           for (let i = block * blockSize; i < end; i++) sum += a[i] * c[i];
+          partials[block] = sum;
+        }
+      } else if (operation === SCALED_SQUARE) {
+        const from = vectors[first];
+        for (let block = firstBlock; block < lastBlock; block++) {
+          const end = Math.min(n, (block + 1) * blockSize);
+          let sum = 0;
+          for (let i = block * blockSize; i < end; i++) {
+            const scaled = inverseDiagonal[i] * from[i];
+            sum += scaled * scaled;
+          }
           partials[block] = sum;
         }
       } else if (operation === AXPY) {
@@ -195,15 +207,18 @@ function kernelWorker(port, routines) {
           const end = Math.min(n, (block + 1) * blockSize);
           let residualSquared = 0;
           let residualDotPreconditioned = 0;
+          let scaledSquared = 0;
           for (let i = block * blockSize; i < end; i++) {
             x[i] += alpha * p[i];
             r[i] += -alpha * q[i];
             residualSquared += r[i] * r[i];
             z[i] = inverseDiagonal[i] * r[i];
             residualDotPreconditioned += r[i] * z[i];
+            scaledSquared += z[i] * z[i]; // z = D⁻¹ r, as the threads run only the Jacobi preconditioner
           }
           partials[block] = residualSquared;
           partials[blocks + block] = residualDotPreconditioned;
+          partials[2 * blocks + block] = scaledSquared;
         }
       } else if (operation === AXPY_DOT) {
         const from = vectors[first];
@@ -300,6 +315,10 @@ function kernelWorker(port, routines) {
         dispatch(DOT, first, second);
         return total();
       },
+      scaledSquare(source) {
+        dispatch(SCALED_SQUARE, source);
+        return total();
+      },
       axpy: (alpha, source, target) => dispatch(AXPY, source, target, 0, 0, 0, alpha),
       subtract: (first, second, target) => dispatch(SUBTRACT, first, second, target),
       divide: (target, divisor) => dispatch(DIVIDE, target, 0, 0, 0, 0, divisor),
@@ -317,7 +336,7 @@ function kernelWorker(port, routines) {
       },
       pcgStep(alpha, p, q, x, r, z) {
         dispatch(PCG_STEP, p, q, x, r, z, alpha);
-        return [total(), total(blocks)];
+        return [total(), total(blocks), total(2 * blocks)];
       },
       axpyDot(alpha, source, target, other) {
         dispatch(AXPY_DOT, source, target, other, 0, 0, alpha);
@@ -516,9 +535,9 @@ async function runJob({ routine, csr, diagonal = [], inverseDiagonal = [], vecto
     vectors: vectors.map((vector) => shared(Float64Array, vector)),
     control: new SharedArrayBuffer(40 * Int32Array.BYTES_PER_ELEMENT),
     scalars: new SharedArrayBuffer(Float64Array.BYTES_PER_ELEMENT),
-    // Two block sums per block, for the two dot products of PCG_STEP
+    // Three block sums per block, for the three sums of PCG_STEP
     partials: new SharedArrayBuffer(
-      2 * Float64Array.BYTES_PER_ELEMENT * Math.max(1, Math.ceil(n / reductionBlockSize)),
+      3 * Float64Array.BYTES_PER_ELEMENT * Math.max(1, Math.ceil(n / reductionBlockSize)),
     ),
   };
 

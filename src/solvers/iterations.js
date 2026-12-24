@@ -13,6 +13,7 @@
 // the workers as their source, so each uses nothing from outside its body. The kernels:
 //  - multiply(source, target): target = A source
 //  - dot(first, second): first · second, summed block by block (see reductions.js)
+//  - scaledSquare(source): (D⁻¹ source) · (D⁻¹ source), with D the diagonal of A
 //  - axpy(alpha, source, target): target += alpha source
 //  - subtract(first, second, target): target = first − second
 //  - divide(target, divisor): target = target / divisor
@@ -25,7 +26,7 @@
 // and the fused kernels, which do several of these in one pass over the rows, so that the threads meet once for them
 // instead of once each:
 //  - multiplyDot(source, target): target = A source; returns source · target
-//  - pcgStep(alpha, p, q, x, r, z): x += alpha p, r −= alpha q, z = M⁻¹ r; returns [r · r, r · z]
+//  - pcgStep(alpha, p, q, x, r, z): x += alpha p, r −= alpha q, z = M⁻¹ r; returns [r · r, r · z, (D⁻¹ r) · (D⁻¹ r)]
 //  - axpyDot(alpha, source, target, other): target += alpha source; returns target · other
 //  - scaleAndPrecondition(target, divisor, preconditioned): target = target / divisor, preconditioned = M⁻¹ target
 // Each kernel does the same arithmetic, entry by entry, in createKernels and in threadPool.js, so a solve gives the
@@ -36,7 +37,11 @@ import { blockedDot, reductionBlockSize } from "../linalg/reductions.js";
 
 /**
  * Function to run the iterations of the preconditioned conjugate gradient method on a symmetric positive definite
- * system A x = b
+ * system A x = b. They stop when both the residual relative to the right-hand side, ‖r‖ / ‖b‖, and the same with each
+ * row divided by its diagonal entry, ‖D⁻¹ r‖ / ‖D⁻¹ b‖, are below the tolerance. The first alone is not enough: the
+ * row of a prescribed value has 1 on its diagonal and the value on its right-hand side, whatever the coefficients, so
+ * with small coefficients (e.g. a conductivity in W/(mm·K)) these rows make ‖b‖ large, and the residual of the others
+ * looks small far from the solution
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), r (1), z (2), p (3), q (4) and b (5, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
@@ -53,12 +58,17 @@ export function pcgIterations(kernels, parameters) {
   const { maxIterations, tolerance } = parameters;
   const rightHandSideNorm = Math.sqrt(kernels.dot(b, b)) || 1; // An absolute residual for a zero right-hand side
 
+  const scaledRightHandSideNorm = Math.sqrt(kernels.scaledSquare(b)) || 1;
+  const isConverged = (residualSquared, scaledSquared) =>
+    Math.sqrt(residualSquared) / rightHandSideNorm < tolerance &&
+    Math.sqrt(scaledSquared) / scaledRightHandSideNorm < tolerance;
+
   // Initial residual r = b − A x, preconditioned residual z = M⁻¹ r and first search direction p = z
   kernels.multiply(x, q);
   kernels.subtract(b, q, r);
   kernels.precondition(r, z);
   kernels.copy(z, p);
-  if (Math.sqrt(kernels.dot(r, r)) / rightHandSideNorm < tolerance) return { iterations: 0, converged: true };
+  if (isConverged(kernels.dot(r, r), kernels.scaledSquare(r))) return { iterations: 0, converged: true };
   let residualDotPreconditioned = kernels.dot(r, z);
 
   // Three passes over the rows per iteration: q = A p with p · q; the updates of x and r with r · r, z = M⁻¹ r and
@@ -69,8 +79,8 @@ export function pcgIterations(kernels, parameters) {
 
     // x += α p, r −= α A p, z = M⁻¹ r (also on the last iteration, where it is not needed)
     const stepLength = residualDotPreconditioned / curvature;
-    const [residualSquared, updatedDot] = kernels.pcgStep(stepLength, p, q, x, r, z);
-    if (Math.sqrt(residualSquared) / rightHandSideNorm < tolerance) {
+    const [residualSquared, updatedDot, scaledSquared] = kernels.pcgStep(stepLength, p, q, x, r, z);
+    if (isConverged(residualSquared, scaledSquared)) {
       return { iterations: iteration + 1, converged: true };
     }
 
@@ -216,10 +226,10 @@ export function gmresIterations(kernels, parameters) {
  * @param {Float64Array[]} vectors - The vectors of the iterations, in their order
  * @param {object} csr - The matrix A in CSR format: rowPointers, columnIndices, values
  * @param {object} [options] - precondition: apply(r, z) of the preconditioner, which sets z = M⁻¹ r; diagonal:
- *  the diagonal of A (for jacobiSweep)
+ *  the diagonal of A (for jacobiSweep); inverseDiagonal: its inverse (for scaledSquare and pcgStep)
  * @returns {object} The kernels
  */
-export function createKernels(vectors, csr, { precondition, diagonal } = {}) {
+export function createKernels(vectors, csr, { precondition, diagonal, inverseDiagonal } = {}) {
   const { rowPointers, columnIndices, values } = csr;
   const n = vectors[0].length;
   return {
@@ -233,6 +243,20 @@ export function createKernels(vectors, csr, { precondition, diagonal } = {}) {
       }
     },
     dot: (first, second) => blockedDot(vectors[first], vectors[second]),
+    scaledSquare(source) {
+      const from = vectors[source];
+      let total = 0;
+      for (let start = 0; start < n; start += reductionBlockSize) {
+        const end = Math.min(n, start + reductionBlockSize);
+        let sum = 0;
+        for (let i = start; i < end; i++) {
+          const scaled = inverseDiagonal[i] * from[i];
+          sum += scaled * scaled;
+        }
+        total += sum;
+      }
+      return total;
+    },
     axpy(alpha, source, target) {
       const from = vectors[source];
       const to = vectors[target];
@@ -282,18 +306,23 @@ export function createKernels(vectors, csr, { precondition, diagonal } = {}) {
       const solution = vectors[x];
       const residual = vectors[r];
       let residualSquared = 0;
+      let scaledSquared = 0;
       for (let start = 0; start < n; start += reductionBlockSize) {
         const end = Math.min(n, start + reductionBlockSize);
         let sum = 0;
+        let scaledSum = 0;
         for (let i = start; i < end; i++) {
           solution[i] += alpha * direction[i];
           residual[i] += -alpha * product[i];
           sum += residual[i] * residual[i];
+          const scaled = inverseDiagonal[i] * residual[i];
+          scaledSum += scaled * scaled;
         }
         residualSquared += sum;
+        scaledSquared += scaledSum;
       }
       precondition(residual, vectors[z]);
-      return [residualSquared, blockedDot(residual, vectors[z])];
+      return [residualSquared, blockedDot(residual, vectors[z]), scaledSquared];
     },
     axpyDot(alpha, source, target, other) {
       const from = vectors[source];

@@ -208,6 +208,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- The `"pcg"` solver, the default of heat conduction, no longer stops too early with small coefficients. Its residual
+  was measured against the whole right-hand side, where the prescribed values count in full whatever the
+  coefficients: a plate between 600 K and 300 K with a conductivity of `2.6e-5` W/(mm·K) was up to 1.2 K off. The
+  tolerance must now also be met with each equation divided by its diagonal entry
 - `setMesh` with a mesh built by hand or loaded from JSON:
   - Elements that run clockwise (or towards smaller x in 1D) are turned, in a copy. A mesh with elements in both
     directions gave a wrong solution without an error

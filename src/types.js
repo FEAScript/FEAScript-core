@@ -50,7 +50,8 @@
  *  e.g. a PDE with advection), and "lusolve" for the other models
  * @property {number} [maxIterations] - Iteration limit of the iterative linear solvers
  * @property {number} [tolerance] - Tolerance of the iterative linear solvers, on the residual relative to the
- *  right-hand side
+ *  right-hand side; "pcg" also needs it with each equation divided by its diagonal entry, so that small coefficients
+ *  do not stop it early
  * @property {PcgPreconditioner | GmresPreconditioner} [preconditioner] - The preconditioner of "pcg" (default
  *  "ic0"; "jacobi" runs on several threads) or "gmres" (default "ilu0"); only with those methods
  */

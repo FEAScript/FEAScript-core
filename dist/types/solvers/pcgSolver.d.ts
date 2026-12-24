@@ -22,7 +22,8 @@
  * @param {array} initialGuess - Initial guess for solution vector
  * @param {object} [options] - Optional parameters for the solver:
  *  - maxIterations: The most iterations to perform
- *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
+ *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂, and
+ *    on the same with each row divided by its diagonal entry (see pcgIterations)
  *  - preconditioner: "ic0" (default), "jacobi" or "ssor" (see preconditioners.js)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
