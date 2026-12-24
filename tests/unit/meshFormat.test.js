@@ -16,7 +16,10 @@
  *  - A mesh in the common structure alone (built by hand, or saved as JSON and loaded back) solves, and gives the
  *    same result as the mesh it was saved from
  *  - A hand-built mesh object of FEAScript 0.4 gets the common structure
- *  - Errors: nodes out of range, a wrong node count, a side off the elements, a set out of range, a later format
+ *  - Elements that run the wrong way (clockwise, or towards smaller x), of every type, in both forms: turned, with
+ *    the same solution as before, and without a change to the mesh of the caller
+ *  - Errors: coordinates that are not finite numbers, nodes in no element, elements without area, a condition on a
+ *    boundary without sides, nodes out of range, a wrong node count, a side off the elements, a set out of range, a later format
  *    version
  *    (INVALID_INPUT); a 3D mesh and mixed element blocks (UNSUPPORTED_MESH)
  *
@@ -387,6 +390,107 @@ expectError(
   "UNSUPPORTED_MESH",
   changed((mesh) => mesh.elementBlocks.push({ ...mesh.elementBlocks[0] })),
   "mixed element types",
+);
+
+basicLog("");
+basicLog("[Elements that run the wrong way]");
+
+// How to turn an element of each type and order, and its sides
+const turnings = {
+  line: { linear: [1, 0], quadratic: [2, 1, 0], sides: [1, 0] },
+  triangle: { linear: [0, 2, 1], quadratic: [0, 3, 5, 1, 4, 2], sides: [1, 0, 2] },
+  quadrilateral: { linear: [0, 2, 1, 3], quadratic: [0, 3, 6, 1, 4, 7, 2, 5, 8], sides: [1, 0, 3, 2] },
+};
+const solveOn = (mesh) => {
+  const model = new FEAScriptModel();
+  model.setModelConfig("heatConduction", { solver: { method: "lusolve" } });
+  model.setMesh(mesh);
+  model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 0 });
+  model.addBoundaryCondition("right", { type: "convection", h: 1, ambientTemperature: 100 });
+  return model.solve().fields.temperature;
+};
+for (const order of ["linear", "quadratic"]) {
+  const generated = {
+    line: generateLineMesh(4, { elementOrder: order, divisions: 7 }),
+    triangle: generateTriangleMesh({ rectangle: [4, 2] }, { elementOrder: order, size: 0.6 }),
+    quadrilateral: generateQuadrilateralMesh(
+      { rectangle: [4, 2] },
+      { elementOrder: order, divisions: [5, 3] },
+    ),
+  };
+  for (const [type, right] of Object.entries(generated)) {
+    // Every third element the other way, with its sides
+    const isTurned = (element) => element % 3 === 1;
+    const connectivity = right.elementBlocks[0].connectivity.map((nodes, element) =>
+      isTurned(element) ? turnings[type][order].map((local) => nodes[local]) : nodes,
+    );
+    const sides = Object.entries(right.boundaries).map(([name, boundary]) => [
+      name,
+      boundary.sides.map(([element, side]) => [
+        element,
+        isTurned(element) ? turnings[type].sides[side] : side,
+      ]),
+    ]);
+    const common = {
+      dimension: right.dimension,
+      nodes: right.nodes,
+      elementBlocks: [{ ...right.elementBlocks[0], connectivity }],
+      boundaries: Object.fromEntries(sides.map(([name, pairs]) => [name, { sides: pairs }])),
+    };
+    const old = {
+      nodesXCoordinates: right.nodesXCoordinates,
+      nodesYCoordinates: right.nodesYCoordinates,
+      nodalNumbering: connectivity.map((nodes) => nodes.map((node) => node + 1)),
+      boundaryElements: Object.fromEntries(sides),
+      meshDimension: right.meshDimension,
+      elementOrder: order,
+      elementShape: right.elementShape,
+      totalNodesX: right.totalNodesX,
+      totalNodesY: right.totalNodesY,
+    };
+    for (const [form, mesh] of Object.entries({ common, old })) {
+      const before = JSON.stringify(mesh);
+      assert(
+        sameArray(solveOn(mesh), solveOn(right)) && JSON.stringify(mesh) === before,
+        `${order} ${type}, ${form} form: the same solution, and the mesh given stays as it is`,
+      );
+    }
+  }
+}
+
+basicLog("");
+basicLog("[Input that gave a wrong result without an error]");
+
+expectError(
+  "a coordinate that was NaN before JSON",
+  "INVALID_INPUT",
+  changed((mesh) => (mesh.nodes.x[1] = null)),
+  "node 1 has null",
+);
+expectError(
+  "a node in no element",
+  "INVALID_INPUT",
+  changed((mesh) => {
+    mesh.nodes.x.push(9);
+    mesh.nodes.y?.push(9);
+  }),
+  "in no element",
+);
+expectError(
+  "an element without area",
+  "INVALID_INPUT",
+  changed((mesh) => mesh.nodes.y.fill(0)),
+  "has no area",
+);
+expectError(
+  "a condition on a boundary without sides",
+  "INVALID_INPUT",
+  () => {
+    const mesh = generateQuadrilateralMesh({ rectangle: [4, 2] }, { divisions: [2, 1] });
+    const { dimension, nodes, elementBlocks, boundaries } = mesh;
+    solveOn({ dimension, nodes, elementBlocks, boundaries: { ...boundaries, left: { sides: [] } } });
+  },
+  "has no element sides",
 );
 
 basicLog("");

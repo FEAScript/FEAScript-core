@@ -11,7 +11,12 @@
 import { getBoundarySides } from "../elements/basisFunctions.js";
 import { toMeshObject } from "../io/gmshReader.js";
 import { readGeometry, shown, translateOldMeshConfig } from "./geometry.js";
-import { addCommonStructure, completeCommonStructure, hasCommonStructure } from "./meshFormat.js";
+import {
+  addCommonStructure,
+  completeCommonStructure,
+  hasCommonStructure,
+  turnOldMesh,
+} from "./meshFormat.js";
 import { generateLineMesh, generateQuadrilateralMesh } from "./structuredMesh.js";
 import { generateTriangleMesh } from "./triangleMesh.js";
 import { FEAScriptError } from "../utilities/errors.js";
@@ -138,7 +143,7 @@ export function readMesh(mesh) {
     );
   }
   // A mesh object in the form of FEAScript 0.4, built by hand: add the common structure to a copy
-  return hasCommonStructure(mesh) ? mesh : addCommonStructure({ ...mesh });
+  return hasCommonStructure(mesh) ? mesh : addCommonStructure(turnOldMesh({ ...mesh }));
 }
 
 /**
