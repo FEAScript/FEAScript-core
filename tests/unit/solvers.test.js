@@ -51,6 +51,10 @@
  *  - Assembly into a pattern from fromElementDofs, with entries outside the pattern
  *  - Sparse and dense input give the same solution in the LU and Jacobi solvers
  *
+ * LU solver:
+ *  - The error does not depend on the size of the coefficients or of the values, from 1e-40 to 1e20
+ *  - A singular matrix, sparse or dense, throws SINGULAR_MATRIX at any scale
+ *
  * WebGPU availability ("jacobi-gpu"):
  *  - No navigator.gpu, no adapter, and a failing adapter request each throw UNSUPPORTED_SOLVER with the reason
  *  - An available adapter passes the check
@@ -1039,6 +1043,70 @@ function assert(condition, message) {
       );
     } finally {
       await engine.destroy();
+    }
+  }
+}
+
+{
+  basicLog("");
+  basicLog("LU solver with small coefficients and small values");
+  // u'' = 2 with u = 0 at both ends has the solution x² − x, exact at the nodes; every equation but those of the ends
+  // is scaled by the coefficient. With no source and u = value at the right end, the solution is value · x
+  const solveLine = (coefficient, source, value) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("generalFormPDE", {
+      solver: { method: "lusolve" },
+      coefficientFunctions: { A: coefficient, B: 0, C: 0, D: source },
+    });
+    model.setGeometry({ line: 1 });
+    model.setMeshConfig({ elementOrder: "quadratic", divisions: 20 });
+    model.addBoundaryCondition("left", { type: "constantValue", value: 0 });
+    model.addBoundaryCondition("right", { type: "constantValue", value });
+    const { solutionVector, mesh } = model.solve();
+    return Array.from(mesh.nodes.x, (x, i) => [x, solutionVector[i]]);
+  };
+  for (const scale of [1, 1e-14, 1e-16, 1e-20, 1e-40, 1e20]) {
+    const coefficientError = Math.max(
+      ...solveLine(scale, 2 * scale, 0).map(([x, u]) => Math.abs(u - (x * x - x))),
+    );
+    const valueError = Math.max(...solveLine(1, 0, scale).map(([x, u]) => Math.abs(u / scale - x)));
+    assert(
+      coefficientError < 1e-12 && valueError < 1e-12,
+      `Scale ${scale}: largest error ${coefficientError.toExponential(
+        1,
+      )} (coefficients), ${valueError.toExponential(1)} (values)`,
+    );
+  }
+
+  // A singular matrix is found at any scale: rows that sum to zero, but for rounding
+  const singular = [
+    [0.3, -0.1, -0.2],
+    [-0.1, 0.8, -0.7],
+    [-0.2, -0.7, 0.9],
+  ];
+  for (const scale of [1, 1e-20, 1e20]) {
+    for (const matrixType of ["sparse", "dense"]) {
+      const matrix =
+        matrixType === "dense"
+          ? [
+              [scale, 2 * scale],
+              [2 * scale, 4 * scale],
+            ]
+          : singular.map((row) => row.map((value) => value * scale));
+      let failure = null;
+      try {
+        mathjsLUSolver(
+          matrix,
+          matrix.map(() => scale),
+          { matrixType },
+        );
+      } catch (error) {
+        failure = error;
+      }
+      assert(
+        failure?.code === "SINGULAR_MATRIX",
+        `Singular ${matrixType} matrix of scale ${scale} throws SINGULAR_MATRIX`,
+      );
     }
   }
 }

@@ -222,6 +222,11 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   values count in full whatever the coefficients: a plate between 600 K and 300 K with a conductivity of `2.6e-5`
   W/(mm·K) was up to 1.2 K off with `"pcg"`. The tolerance must now also be met with each equation divided by its
   diagonal entry
+- The `"lusolve"` solver gives the right solution whatever the size of the coefficients and of the values. math.js
+  takes numbers closer than `2.2e-16` as equal, so with coefficients below about `1e-15` it skipped the largest pivot
+  and took small pivots and right-hand side values as zero: the solution was wrong, or the solve stopped with an
+  `Error` about a singular matrix. A matrix is now taken as singular by comparing each pivot with the terms it was
+  computed from, and the error has the code `SINGULAR_MATRIX`
 - `setMesh` with a mesh built by hand or loaded from JSON:
   - Elements that run clockwise (or towards smaller x in 1D) are turned, in a copy. A mesh with elements in both
     directions gave a wrong solution without an error
