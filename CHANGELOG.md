@@ -198,6 +198,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- Gmsh meshes with clockwise elements. Gmsh writes the elements of a surface clockwise when its curve loop runs that
+  way, and they entered the system with the wrong sign: a mesh with surfaces in both directions gave a wrong solution
+  without an error. The reader now turns these elements and lists them in `mesh.importReport.changes`
 - `transformSolverOutputToMLBuffers` works for a 1D result, with y as 0, and reads the coordinates from `mesh.nodes`; a 1D result threw a `TypeError`.
 - A boundary condition value that is not a finite number is named in full: "The parameter temperature of boundary condition "constantTemperature" on boundary left must be a finite number", not "Value 1 (temperature)".
 - A formula written as `2x` or `x**2` gets a hint to write `2*x` or `x^2`.

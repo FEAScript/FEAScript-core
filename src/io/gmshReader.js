@@ -11,7 +11,14 @@
 import { getBoundarySides } from "../elements/basisFunctions.js";
 import { addCommonStructure } from "../mesh/meshFormat.js";
 import { readFileSource } from "./fileSource.js";
-import { countSkipped, createImportReport, logImportReport } from "./meshBuilder.js";
+import {
+  cornerArea,
+  countSkipped,
+  createImportReport,
+  logImportReport,
+  reportReversed,
+  reverseElement,
+} from "./meshBuilder.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { debugLog, warnLog } from "../utilities/logging.js";
 
@@ -812,8 +819,20 @@ export function toMeshObject(parsedMesh) {
   // A mesh converted before. The import itself is left unchanged, so that it can be drawn or used again
   if (parsedMesh.meshObject) return parsedMesh.meshObject;
 
-  const quadElements = parsedMesh.nodalNumbering.quadElements || [];
-  const triangleElements = parsedMesh.nodalNumbering.triangleElements || [];
+  // Gmsh writes the elements of a surface in the direction of its curve loop. A clockwise element would enter the
+  // system with the wrong sign, so it is turned, in a copy: the import itself stays as in the file
+  let reversed = 0;
+  const { nodesXCoordinates: x, nodesYCoordinates: y } = parsedMesh;
+  const counterClockwise = (elements, cornerCount) =>
+    (elements || []).map((nodes) => {
+      const corners = nodes.slice(0, cornerCount).map((node) => node - 1);
+      if (!(cornerArea(corners, x, y) < 0)) return nodes;
+      reversed++;
+      return reverseElement(nodes);
+    });
+  const quadElements = counterClockwise(parsedMesh.nodalNumbering.quadElements, 4);
+  const triangleElements = counterClockwise(parsedMesh.nodalNumbering.triangleElements, 3);
+  if (reversed > 0 && parsedMesh.importReport) reportReversed(parsedMesh.importReport, reversed);
   debugLog(
     "Initial parsed mesh nodal numbering from Gmsh format: " + JSON.stringify(parsedMesh.nodalNumbering),
   );

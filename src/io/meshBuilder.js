@@ -62,6 +62,47 @@ export function countSkipped(list, item, count = 1) {
 }
 
 /**
+ * Function to get twice the area of an element from its corners: positive when they run counter-clockwise
+ * @param {number[]} corners - The corner nodes, in turn (from 0)
+ * @param {ArrayLike<number>} x - The x coordinates of the nodes
+ * @param {ArrayLike<number>} y - The y coordinates of the nodes
+ * @returns {number} Twice the signed area
+ */
+export function cornerArea(corners, x, y) {
+  // From the first corner, so that a mesh far from the origin keeps its digits
+  const [x0, y0] = [x[corners[0]], y[corners[0]]];
+  return corners.reduce((area, a, k) => {
+    const b = corners[(k + 1) % corners.length];
+    return area + (x[a] - x0) * (y[b] - y0) - (x[b] - x0) * (y[a] - y0);
+  }, 0);
+}
+
+/**
+ * Function to run an element the other way round, from the same first corner
+ * @param {number[]} nodes - The nodes: the corners in turn, the middle nodes, the center
+ * @returns {number[]} The same nodes in the other direction
+ */
+export function reverseElement(nodes) {
+  // An 8-node quadrilateral is a 9-node one without its center, the last node
+  return reversedOrders[nodes.length === 8 ? 9 : nodes.length]
+    .slice(0, nodes.length)
+    .map((position) => nodes[position]);
+}
+
+/**
+ * Function to add the elements that were turned to the import report
+ * @param {MeshImportReport} report - The report
+ * @param {number} count - How many elements were turned
+ */
+export function reportReversed(report, count) {
+  report.changes.push({
+    type: "reversedElements",
+    count,
+    message: `${count} elements were listed clockwise and are now counter-clockwise.`,
+  });
+}
+
+/**
  * Function to say in the console, in one line, what an import left out
  * @param {MeshImportReport} report - The report
  */
@@ -113,12 +154,7 @@ export function buildMesh(input) {
   let reversed = 0;
   const flipped = [];
   const elements = input.elements.map(({ nodes }, index) => {
-    let area = 0;
-    for (let k = 0; k < corners; k++) {
-      const [a, b] = [nodes[k], nodes[(k + 1) % corners]];
-      // From the first corner, so that a mesh far from the origin keeps its digits
-      area += (x[a] - x[nodes[0]]) * (y[b] - y[nodes[0]]) - (x[b] - x[nodes[0]]) * (y[a] - y[nodes[0]]);
-    }
+    const area = cornerArea(nodes.slice(0, corners), x, y);
     if (!(Math.abs(area) > 0)) {
       throw new FEAScriptError(
         "INVALID_INPUT",
@@ -128,17 +164,10 @@ export function buildMesh(input) {
     flipped[index] = area < 0;
     if (area > 0) return nodes;
     reversed++;
-    // An 8-node quadrilateral has no center yet
-    return reversedOrders[nodes.length === 8 ? 9 : nodes.length]
-      .slice(0, nodes.length)
-      .map((position) => nodes[position]);
+    return reverseElement(nodes);
   });
   if (reversed > 0) {
-    report.changes.push({
-      type: "reversedElements",
-      count: reversed,
-      message: `${reversed} elements were listed clockwise and are now counter-clockwise.`,
-    });
+    reportReversed(report, reversed);
   }
 
   // The nodes that the elements use, in the order of the file
