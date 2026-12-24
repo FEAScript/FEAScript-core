@@ -9,11 +9,7 @@
 
 /**
  * Function to run the iterations of the preconditioned conjugate gradient method on a symmetric positive definite
- * system A x = b. They stop when both the residual relative to the right-hand side, ‖r‖ / ‖b‖, and the same with each
- * row divided by its diagonal entry, ‖D⁻¹ r‖ / ‖D⁻¹ b‖, are below the tolerance. The first alone is not enough: the
- * row of a prescribed value has 1 on its diagonal and the value on its right-hand side, whatever the coefficients, so
- * with small coefficients (e.g. a conductivity in W/(mm·K)) these rows make ‖b‖ large, and the residual of the others
- * looks small far from the solution
+ * system A x = b
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), r (1), z (2), p (3), q (4) and b (5, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
@@ -23,8 +19,9 @@
 export function pcgIterations(kernels: object, parameters: object): object;
 /**
  * Function to run the iterations of the Jacobi method on a system A x = b. Each step stops on the residual of its
- * starting iterate, r = b − A x = D (updated − x), relative to the right-hand side: the size of the update alone is
- * not a convergence measure, since Jacobi converges slowly and small updates can remain far from the solution
+ * starting iterate, r = b − A x = D (updated − x), relative to the right-hand side: the size of the update alone,
+ * not relative to D⁻¹ b, is not a convergence measure, since Jacobi converges slowly and small updates can remain far
+ * from the solution
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), updated (1, every other iterate), difference (2) and b (3, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
@@ -33,7 +30,8 @@ export function pcgIterations(kernels: object, parameters: object): object;
 export function jacobiIterations(kernels: object, parameters: object): object;
 /**
  * Function to run the iterations of the restarted generalized minimal residual method, GMRES(m), right
- * preconditioned, on a general system A x = b (see gmresSolver.js)
+ * preconditioned, on a general system A x = b whose rows were divided by their diagonal entries (see gmresSolver.js).
+ * The residual it minimizes is then the scaled one; that of the system before the scaling is computed at each restart
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), b (1, the right-hand side), preconditioned (2), work (3) and the m + 1 vectors of the Krylov basis
  *  (4 to m + 4)
@@ -47,7 +45,8 @@ export function gmresIterations(kernels: object, parameters: object): object;
  * @param {Float64Array[]} vectors - The vectors of the iterations, in their order
  * @param {object} csr - The matrix A in CSR format: rowPointers, columnIndices, values
  * @param {object} [options] - precondition: apply(r, z) of the preconditioner, which sets z = M⁻¹ r; diagonal:
- *  the diagonal of A (for jacobiSweep); inverseDiagonal: its inverse (for scaledSquare and pcgStep)
+ *  the diagonal of A (for jacobiSweep), or that its rows were divided by (for unscaledSquare); inverseDiagonal: the
+ *  inverse of the diagonal of A (for scaledSquare and pcgStep)
  * @returns {object} The kernels
  */
 export function createKernels(vectors: Float64Array[], csr: object, { precondition, diagonal, inverseDiagonal }?: object): object;

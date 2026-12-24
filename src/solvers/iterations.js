@@ -14,6 +14,7 @@
 //  - multiply(source, target): target = A source
 //  - dot(first, second): first · second, summed block by block (see reductions.js)
 //  - scaledSquare(source): (D⁻¹ source) · (D⁻¹ source), with D the diagonal of A
+//  - unscaledSquare(source): (D source) · (D source), for a system whose rows were divided by D
 //  - axpy(alpha, source, target): target += alpha source
 //  - subtract(first, second, target): target = first − second
 //  - divide(target, divisor): target = target / divisor
@@ -22,7 +23,7 @@
 //  - update(source, beta, target): target = source + beta target
 //  - precondition(source, target): target = M⁻¹ source
 //  - jacobiSweep(x, updated, difference, b): one Jacobi step, updated = D⁻¹ (b − (A − D) x), and
-//    difference = D (updated − x), the residual of x; returns difference · difference
+//    difference = D (updated − x), the residual of x; returns [difference · difference, the same of updated − x]
 // and the fused kernels, which do several of these in one pass over the rows, so that the threads meet once for them
 // instead of once each:
 //  - multiplyDot(source, target): target = A source; returns source · target
@@ -32,16 +33,17 @@
 // Each kernel does the same arithmetic, entry by entry, in createKernels and in threadPool.js, so a solve gives the
 // same result bit for bit on any number of threads. A fused kernel gives the same bits as the kernels it fuses
 
+// Every method stops when both ‖r‖ / ‖b‖ and ‖D⁻¹ r‖ / ‖D⁻¹ b‖, with each row divided by its diagonal entry, are
+// below the tolerance. The first alone is not enough: the row of a prescribed value has 1 on its diagonal and the
+// value on its right-hand side, whatever the coefficients, so with small coefficients (e.g. a conductivity in
+// W/(mm·K)) these rows make ‖b‖ large, and the residual of the others looks small far from the solution
+
 // Internal imports
 import { blockedDot, reductionBlockSize } from "../linalg/reductions.js";
 
 /**
  * Function to run the iterations of the preconditioned conjugate gradient method on a symmetric positive definite
- * system A x = b. They stop when both the residual relative to the right-hand side, ‖r‖ / ‖b‖, and the same with each
- * row divided by its diagonal entry, ‖D⁻¹ r‖ / ‖D⁻¹ b‖, are below the tolerance. The first alone is not enough: the
- * row of a prescribed value has 1 on its diagonal and the value on its right-hand side, whatever the coefficients, so
- * with small coefficients (e.g. a conductivity in W/(mm·K)) these rows make ‖b‖ large, and the residual of the others
- * looks small far from the solution
+ * system A x = b
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), r (1), z (2), p (3), q (4) and b (5, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
@@ -94,8 +96,9 @@ export function pcgIterations(kernels, parameters) {
 
 /**
  * Function to run the iterations of the Jacobi method on a system A x = b. Each step stops on the residual of its
- * starting iterate, r = b − A x = D (updated − x), relative to the right-hand side: the size of the update alone is
- * not a convergence measure, since Jacobi converges slowly and small updates can remain far from the solution
+ * starting iterate, r = b − A x = D (updated − x), relative to the right-hand side: the size of the update alone,
+ * not relative to D⁻¹ b, is not a convergence measure, since Jacobi converges slowly and small updates can remain far
+ * from the solution
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), updated (1, every other iterate), difference (2) and b (3, the right-hand side)
  * @param {object} parameters - maxIterations and tolerance, on the residual relative to the right-hand side
@@ -109,14 +112,19 @@ export function jacobiIterations(kernels, parameters) {
   const { maxIterations, tolerance } = parameters;
   const rightHandSideNorm = Math.sqrt(kernels.dot(b, b)) || 1; // An absolute residual for a zero right-hand side
 
+  const scaledRightHandSideNorm = Math.sqrt(kernels.scaledSquare(b)) || 1;
+
   // One pass over the rows per iteration: the sweep reads the iterate from one vector and writes the next into the
   // other, and the two swap; the last iterate is copied into x at the end
   let current = x;
   let next = updated;
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    const residual = Math.sqrt(kernels.jacobiSweep(current, next, difference, b)) / rightHandSideNorm;
+    const [residualSquared, scaledSquared] = kernels.jacobiSweep(current, next, difference, b);
     [current, next] = [next, current];
-    if (residual < tolerance) {
+    if (
+      Math.sqrt(residualSquared) / rightHandSideNorm < tolerance &&
+      Math.sqrt(scaledSquared) / scaledRightHandSideNorm < tolerance
+    ) {
       if (current !== x) kernels.copy(current, x);
       return { iterations: iteration + 1, converged: true };
     }
@@ -127,7 +135,8 @@ export function jacobiIterations(kernels, parameters) {
 
 /**
  * Function to run the iterations of the restarted generalized minimal residual method, GMRES(m), right
- * preconditioned, on a general system A x = b (see gmresSolver.js)
+ * preconditioned, on a general system A x = b whose rows were divided by their diagonal entries (see gmresSolver.js).
+ * The residual it minimizes is then the scaled one; that of the system before the scaling is computed at each restart
  * @param {object} kernels - The kernels (see above), on the vectors x (0, the initial guess on entry, the solution
  *  on return), b (1, the right-hand side), preconditioned (2), work (3) and the m + 1 vectors of the Krylov basis
  *  (4 to m + 4)
@@ -142,7 +151,8 @@ export function gmresIterations(kernels, parameters) {
   const work = 3;
   const basis = 4; // Basis vector i is the vector basis + i
   const { maxIterations, tolerance, restart: m } = parameters;
-  const rightHandSideNorm = Math.sqrt(kernels.dot(b, b)) || 1; // An absolute residual for a zero right-hand side
+  const scaledRightHandSideNorm = Math.sqrt(kernels.dot(b, b)) || 1; // An absolute residual for a zero right-hand side
+  const rightHandSideNorm = Math.sqrt(kernels.unscaledSquare(b)) || 1;
 
   // The Hessenberg matrix H stored by columns, the Givens rotations and the right-hand side g of the small
   // least-squares problem
@@ -153,13 +163,23 @@ export function gmresIterations(kernels, parameters) {
   const coefficients = new Float64Array(m);
 
   let iterations = 0;
+  let safety = 1;
   while (true) {
     // r = b − A x, computed from the matrix at the start of each cycle
     kernels.multiply(x, work);
     kernels.subtract(b, work, basis);
     const beta = Math.sqrt(kernels.dot(basis, basis));
-    if (beta / rightHandSideNorm < tolerance) return { iterations, converged: true };
+    const relativeResidual = Math.max(
+      beta / scaledRightHandSideNorm,
+      Math.sqrt(kernels.unscaledSquare(basis)) / rightHandSideNorm,
+    );
+    if (relativeResidual < tolerance) return { iterations, converged: true };
     if (iterations >= maxIterations) return { iterations, converged: false };
+
+    // The cycle ends at this norm of the scaled residual, where the larger of the two relative residuals is at the
+    // tolerance if both fall alike; if they did not in a cycle that ended there, the next one goes 10 times further
+    const target = (safety * beta * tolerance) / relativeResidual;
+    safety = 1;
 
     // The first basis vector r / β, and M⁻¹ of it for the first step
     kernels.scaleAndPrecondition(basis, beta, preconditioned);
@@ -199,7 +219,8 @@ export function gmresIterations(kernels, parameters) {
 
       // |g[j + 1]| is the residual norm of the current iterate; a zero wNorm means the Krylov space is exhausted
       // (a "lucky breakdown"): the iterate is then exact
-      if (Math.abs(g[j + 1]) / rightHandSideNorm < tolerance || wNorm === 0) {
+      if (Math.abs(g[j + 1]) < target || wNorm === 0) {
+        safety = 0.1;
         j++;
         break;
       }
@@ -226,7 +247,8 @@ export function gmresIterations(kernels, parameters) {
  * @param {Float64Array[]} vectors - The vectors of the iterations, in their order
  * @param {object} csr - The matrix A in CSR format: rowPointers, columnIndices, values
  * @param {object} [options] - precondition: apply(r, z) of the preconditioner, which sets z = M⁻¹ r; diagonal:
- *  the diagonal of A (for jacobiSweep); inverseDiagonal: its inverse (for scaledSquare and pcgStep)
+ *  the diagonal of A (for jacobiSweep), or that its rows were divided by (for unscaledSquare); inverseDiagonal: the
+ *  inverse of the diagonal of A (for scaledSquare and pcgStep)
  * @returns {object} The kernels
  */
 export function createKernels(vectors, csr, { precondition, diagonal, inverseDiagonal } = {}) {
@@ -252,6 +274,20 @@ export function createKernels(vectors, csr, { precondition, diagonal, inverseDia
         for (let i = start; i < end; i++) {
           const scaled = inverseDiagonal[i] * from[i];
           sum += scaled * scaled;
+        }
+        total += sum;
+      }
+      return total;
+    },
+    unscaledSquare(source) {
+      const from = vectors[source];
+      let total = 0;
+      for (let start = 0; start < n; start += reductionBlockSize) {
+        const end = Math.min(n, start + reductionBlockSize);
+        let sum = 0;
+        for (let i = start; i < end; i++) {
+          const unscaled = diagonal[i] * from[i];
+          sum += unscaled * unscaled;
         }
         total += sum;
       }
@@ -350,16 +386,28 @@ export function createKernels(vectors, csr, { precondition, diagonal, inverseDia
       const updated = vectors[next];
       const residual = vectors[difference];
       const b = vectors[rightHandSide];
-      for (let i = 0; i < n; i++) {
-        let offDiagonalSum = 0;
-        for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
-          const j = columnIndices[k];
-          if (j !== i) offDiagonalSum += values[k] * x[j];
+      let residualSquared = 0;
+      let scaledSquared = 0;
+      for (let start = 0; start < n; start += reductionBlockSize) {
+        const end = Math.min(n, start + reductionBlockSize);
+        let sum = 0;
+        let scaledSum = 0;
+        for (let i = start; i < end; i++) {
+          let offDiagonalSum = 0;
+          for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
+            const j = columnIndices[k];
+            if (j !== i) offDiagonalSum += values[k] * x[j];
+          }
+          updated[i] = (b[i] - offDiagonalSum) / diagonal[i];
+          const step = updated[i] - x[i];
+          residual[i] = diagonal[i] * step;
+          sum += residual[i] * residual[i];
+          scaledSum += step * step;
         }
-        updated[i] = (b[i] - offDiagonalSum) / diagonal[i];
-        residual[i] = diagonal[i] * (updated[i] - x[i]);
+        residualSquared += sum;
+        scaledSquared += scaledSum;
       }
-      return blockedDot(residual, residual);
+      return [residualSquared, scaledSquared];
     },
   };
 }

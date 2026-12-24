@@ -12,17 +12,18 @@
  * generalized minimal residual method, GMRES(m), right-preconditioned with the Jacobi (diagonal) or incomplete LU
  * (ILU(0)) preconditioner
  *
- * Right preconditioning, A M⁻¹ y = b with x = M⁻¹ y, keeps the residual that GMRES minimizes equal to the true
- * residual b − A x, so the method stops on ‖b − A x‖₂ / ‖b‖₂, the same measure as the other iterative solvers.
- * Within a cycle that norm comes from the Givens rotations at no cost; at each restart it is computed again from
- * the matrix, so rounding in the rotations cannot report convergence that the solution does not have
+ * Each row of the system is divided by its diagonal entry first. Right preconditioning, A M⁻¹ y = b with x = M⁻¹ y,
+ * keeps the residual that GMRES minimizes equal to that of this scaled system, D⁻¹ (b − A x), one of the two measures
+ * that the iterative solvers stop on (see iterations.js); the other, of b − A x, is computed at each restart. Within a
+ * cycle the norm of the scaled residual comes from the Givens rotations at no cost; at each restart it is computed
+ * again from the matrix, so rounding in the rotations cannot report convergence that the solution does not have
  * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
  * @param {array} rightHandSideVector - The right-hand side vector
  * @param {array} initialGuess - Initial guess for solution vector
  * @param {object} [options] - Optional parameters for the solver:
  *  - maxIterations: The most iterations (matrix-vector products) to perform, over all restart cycles (default 10000)
- *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
- *    (default 1e-8)
+ *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂, and
+ *    on the same with each row divided by its diagonal entry (default 1e-8)
  *  - preconditioner: "ilu0" (default) or "jacobi" (see preconditioners.js)
  *  - restart: The Krylov basis size before a restart (default 50)
  * @returns {object} An object containing:

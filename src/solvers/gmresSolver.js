@@ -22,17 +22,18 @@ export const defaultRestart = 50;
  * generalized minimal residual method, GMRES(m), right-preconditioned with the Jacobi (diagonal) or incomplete LU
  * (ILU(0)) preconditioner
  *
- * Right preconditioning, A M⁻¹ y = b with x = M⁻¹ y, keeps the residual that GMRES minimizes equal to the true
- * residual b − A x, so the method stops on ‖b − A x‖₂ / ‖b‖₂, the same measure as the other iterative solvers.
- * Within a cycle that norm comes from the Givens rotations at no cost; at each restart it is computed again from
- * the matrix, so rounding in the rotations cannot report convergence that the solution does not have
+ * Each row of the system is divided by its diagonal entry first. Right preconditioning, A M⁻¹ y = b with x = M⁻¹ y,
+ * keeps the residual that GMRES minimizes equal to that of this scaled system, D⁻¹ (b − A x), one of the two measures
+ * that the iterative solvers stop on (see iterations.js); the other, of b − A x, is computed at each restart. Within a
+ * cycle the norm of the scaled residual comes from the Givens rotations at no cost; at each restart it is computed
+ * again from the matrix, so rounding in the rotations cannot report convergence that the solution does not have
  * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
  * @param {array} rightHandSideVector - The right-hand side vector
  * @param {array} initialGuess - Initial guess for solution vector
  * @param {object} [options] - Optional parameters for the solver:
  *  - maxIterations: The most iterations (matrix-vector products) to perform, over all restart cycles (default 10000)
- *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂
- *    (default 1e-8)
+ *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂, and
+ *    on the same with each row divided by its diagonal entry (default 1e-8)
  *  - preconditioner: "ilu0" (default) or "jacobi" (see preconditioners.js)
  *  - restart: The Krylov basis size before a restart (default 50)
  * @returns {object} An object containing:
@@ -42,9 +43,9 @@ export const defaultRestart = 50;
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the preconditioner cannot be built (a zero pivot)
  */
 export function gmresSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
-  const { csr, precondition, parameters } = prepareGmres(systemMatrix, options);
-  const vectors = gmresVectors(rightHandSideVector, initialGuess, parameters.restart);
-  const outcome = gmresIterations(createKernels(vectors, csr, { precondition }), parameters);
+  const { csr, diagonal, precondition, parameters } = prepareGmres(systemMatrix, options);
+  const vectors = gmresVectors(rightHandSideVector, initialGuess, parameters.restart, diagonal);
+  const outcome = gmresIterations(createKernels(vectors, csr, { precondition, diagonal }), parameters);
   return { solutionVector: vectors[0], iterations: outcome.iterations, converged: outcome.converged };
 }
 
@@ -65,7 +66,7 @@ export async function gmresSolverThreaded(systemMatrix, rightHandSideVector, ini
   if (!(threads > 1 && preconditioner === "jacobi" && sharedMemoryAvailable())) {
     return { ...gmresSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
   }
-  const { csr, parameters } = prepareGmres(systemMatrix, options);
+  const { csr, diagonal, parameters } = prepareGmres(systemMatrix, options);
 
   // The inverse diagonal, as the Jacobi preconditioner of gmresSolver computes it, so the result is the same
   const { rowPointers, columnIndices, values } = csr;
@@ -82,8 +83,9 @@ export async function gmresSolverThreaded(systemMatrix, rightHandSideVector, ini
     threadedRun = await runOnThreads({
       routine: "gmres",
       csr,
+      diagonal,
       inverseDiagonal,
-      vectors: gmresVectors(rightHandSideVector, initialGuess, parameters.restart),
+      vectors: gmresVectors(rightHandSideVector, initialGuess, parameters.restart, diagonal),
       parameters,
       threads,
     });
@@ -97,12 +99,12 @@ export async function gmresSolverThreaded(systemMatrix, rightHandSideVector, ini
 }
 
 /**
- * Function to prepare a GMRES solve: the matrix in CSR format, its preconditioner and the parameters of the
- * iterations, with their defaults
+ * Function to prepare a GMRES solve: the matrix in CSR format with each row divided by its diagonal entry, its
+ * preconditioner and the parameters of the iterations, with their defaults
  * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
  * @param {object} options - The options of gmresSolver
- * @returns {object} csr, precondition (apply(r, z), which sets z = M⁻¹ r) and parameters (maxIterations,
- *  tolerance, restart)
+ * @returns {object} csr, diagonal (what each row was divided by), precondition (apply(r, z), which sets z = M⁻¹ r)
+ *  and parameters (maxIterations, tolerance, restart)
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the preconditioner cannot be built (a zero pivot)
  */
 function prepareGmres(systemMatrix, options) {
@@ -120,23 +122,37 @@ function prepareGmres(systemMatrix, options) {
   const csr = sparseMatrix.toCSR();
   const n = sparseMatrix.size;
 
-  // z = M⁻¹ r
+  // Divide each row by its diagonal entry. A row without one is left as it is, for the preconditioner to refuse
+  const { rowPointers, columnIndices, values } = csr;
+  const diagonal = new Float64Array(n).fill(1);
+  for (let i = 0; i < n; i++) {
+    for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
+      if (columnIndices[k] === i && values[k] !== 0 && Number.isFinite(values[k])) diagonal[i] = values[k];
+    }
+    for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) values[k] /= diagonal[i];
+  }
+
+  // z = M⁻¹ r, for the scaled matrix
   const precondition = createGmresPreconditioner(preconditioner, csr, n);
   const m = Math.max(1, Math.min(restart, n));
-  return { csr, precondition, parameters: { maxIterations, tolerance, restart: m } };
+  return { csr, diagonal, precondition, parameters: { maxIterations, tolerance, restart: m } };
 }
 
 /**
- * Function to create the vectors of gmresIterations: x (the initial guess), b, preconditioned, work and the m + 1
- * vectors of the Krylov basis
+ * Function to create the vectors of gmresIterations: x (the initial guess), b (scaled as the matrix), preconditioned,
+ * work and the m + 1 vectors of the Krylov basis
  * @param {array} rightHandSideVector - The right-hand side vector
  * @param {array} initialGuess - Initial guess for solution vector
  * @param {number} m - The size of the Krylov basis before a restart
+ * @param {Float64Array} diagonal - What each row of the matrix was divided by
  * @returns {Float64Array[]} The vectors, in the order of gmresIterations
  */
-function gmresVectors(rightHandSideVector, initialGuess, m) {
+function gmresVectors(rightHandSideVector, initialGuess, m, diagonal) {
   const n = rightHandSideVector.length;
-  const vectors = [Float64Array.from(initialGuess), Float64Array.from(rightHandSideVector)];
+  const vectors = [
+    Float64Array.from(initialGuess),
+    Float64Array.from(rightHandSideVector, (value, i) => value / diagonal[i]),
+  ];
   for (let k = 0; k < m + 3; k++) vectors.push(new Float64Array(n));
   return vectors;
 }

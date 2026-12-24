@@ -24,9 +24,9 @@ import { runOnThreads, sharedMemoryAvailable } from "../workers/threadPool.js";
  *  - converged: Boolean indicating whether the method converged
  */
 export function jacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
-  const { csr, diagonal } = prepareJacobi(systemMatrix);
+  const { csr, diagonal, inverseDiagonal } = prepareJacobi(systemMatrix);
   const vectors = jacobiVectors(rightHandSideVector, initialGuess, diagonal.length);
-  const outcome = jacobiIterations(createKernels(vectors, csr, { diagonal }), options);
+  const outcome = jacobiIterations(createKernels(vectors, csr, { diagonal, inverseDiagonal }), options);
   return { solutionVector: vectors[0], iterations: outcome.iterations, converged: outcome.converged };
 }
 
@@ -46,13 +46,14 @@ export async function jacobiSolverThreaded(systemMatrix, rightHandSideVector, in
   if (!(threads > 1 && sharedMemoryAvailable())) {
     return { ...jacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options), threads: 1 };
   }
-  const { csr, diagonal } = prepareJacobi(systemMatrix);
+  const { csr, diagonal, inverseDiagonal } = prepareJacobi(systemMatrix);
   let threadedRun;
   try {
     threadedRun = await runOnThreads({
       routine: "jacobi",
       csr,
       diagonal,
+      inverseDiagonal,
       vectors: jacobiVectors(rightHandSideVector, initialGuess, diagonal.length),
       parameters: { maxIterations, tolerance },
       threads,
@@ -67,9 +68,9 @@ export async function jacobiSolverThreaded(systemMatrix, rightHandSideVector, in
 }
 
 /**
- * Function to prepare a Jacobi solve: the matrix in CSR format and its diagonal
+ * Function to prepare a Jacobi solve: the matrix in CSR format, its diagonal and the inverse of the diagonal
  * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
- * @returns {object} csr and diagonal (Float64Array, zero where a row has no diagonal entry)
+ * @returns {object} csr, diagonal (Float64Array, zero where a row has no diagonal entry) and inverseDiagonal
  */
 function prepareJacobi(systemMatrix) {
   // Convert the system matrix to compressed sparse row (CSR) format
@@ -86,7 +87,8 @@ function prepareJacobi(systemMatrix) {
       if (columnIndices[k] === i) diagonal[i] = values[k];
     }
   }
-  return { csr, diagonal };
+  const inverseDiagonal = diagonal.map((value) => 1 / value); // For the stopping test
+  return { csr, diagonal, inverseDiagonal };
 }
 
 /**

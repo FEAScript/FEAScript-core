@@ -20,7 +20,8 @@
  *  - A zero right-hand side returns zeros without iterating
  *  - Non-convergence when maxIterations is too small; solveLinearSystem then throws NOT_CONVERGED
  *  - Heat conduction with small conductivities reaches the exact solution (the prescribed temperatures do not make
- *    the residual look small), with every preconditioner and as the default method; on threads, bit for bit
+ *    the residual look small), with "pcg" and "gmres" and each of their preconditioners, "jacobi" and the default
+ *    method; on threads, bit for bit
  *  - A non-symmetric matrix, a zero diagonal entry and a symmetric indefinite matrix throw UNSUPPORTED_SOLVER
  *
  * PCG preconditioners ("jacobi", "ssor", "ic0"):
@@ -1020,18 +1021,29 @@ function assert(condition, message) {
 
 {
   basicLog("");
-  basicLog("PCG with small coefficients");
+  basicLog("Iterative solvers with small coefficients");
   // A plate with T = 600 − 0.3 x, in mm. The error must not depend on the conductivity
   const length = 1000;
   for (const thermalConductivity of [50, 0.026, 2.6e-5, 1e-9]) {
-    for (const solver of [undefined, "ic0", "ssor", "jacobi"]) {
+    for (const [method, preconditioner] of [
+      [],
+      ["pcg", "ic0"],
+      ["pcg", "ssor"],
+      ["pcg", "jacobi"],
+      ["gmres", "ilu0"],
+      ["gmres", "jacobi"],
+      ["jacobi"],
+    ]) {
       const model = new FEAScriptModel();
       model.setModelConfig("heatConduction", {
         coefficientFunctions: { thermalConductivity },
-        ...(solver && { solver: { method: "pcg", preconditioner: solver } }),
+        ...(method && { solver: { method, ...(preconditioner && { preconditioner }) } }),
       });
       model.setGeometry({ rectangle: [length, length] });
-      model.setMeshConfig({ elementOrder: "quadratic", divisions: [12, 12] });
+      model.setMeshConfig({
+        elementOrder: method === "jacobi" ? "linear" : "quadratic",
+        divisions: [12, 12],
+      });
       model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 600 });
       model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 300 });
       const result = model.solve();
@@ -1039,16 +1051,16 @@ function assert(condition, message) {
         ...result.mesh.nodes.x.map((x, i) => Math.abs(result.solutionVector[i] - (600 - (300 * x) / length))),
       );
       assert(
-        result.info.method === "pcg" && result.info.residual < 1e-8 && largestError < 1e-3,
-        `k = ${thermalConductivity}, ${solver ?? "default"}: largest error ${largestError.toExponential(
-          1,
-        )} K`,
+        result.info.method === (method ?? "pcg") && result.info.residual < 1e-8 && largestError < 1e-3,
+        `k = ${thermalConductivity}, ${[method ?? "default", preconditioner].join(
+          " ",
+        )}: largest error ${largestError.toExponential(1)} K`,
       );
-      if (solver === "jacobi") {
+      if (method === "jacobi" || preconditioner === "jacobi") {
         const threaded = (await model.solveAsync({ threads: 2 })).solutionVector;
         assert(
           threaded.every((value, i) => value === result.solutionVector[i]),
-          `k = ${thermalConductivity}: two threads give the same solution bit for bit`,
+          `k = ${thermalConductivity}, ${method}: two threads give the same solution bit for bit`,
         );
       }
     }

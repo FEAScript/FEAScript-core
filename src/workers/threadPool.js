@@ -72,6 +72,7 @@ function kernelWorker(port, routines) {
   const AXPY_DOT = 13;
   const SCALE_PRECONDITION = 14;
   const SCALED_SQUARE = 15;
+  const UNSCALED_SQUARE = 16;
   // GENERATION, which the workers read, and ARRIVED, which they write, are 64 bytes apart, on separate cache lines
   const GENERATION = 0; // Raised by the leader to start each operation
   const ARRIVED = 16; // The workers other than the leader that have finished the operation
@@ -107,7 +108,7 @@ function kernelWorker(port, routines) {
 
     // The same arithmetic, entry by entry, as createKernels (iterations.js) and blockedDot on one thread. An
     // operation with dot products runs block by block, and leaves each block sum in partials (the second and
-    // third sums of PCG_STEP after the first, from indices blocks and 2 blocks)
+    // third sums of PCG_STEP and JACOBI_SWEEP after the first, from indices blocks and 2 blocks)
     const run = (operation, first, second, third, fourth, fifth, alpha) => {
       if (operation === MULTIPLY) {
         const from = vectors[first];
@@ -134,6 +135,17 @@ function kernelWorker(port, routines) {
           for (let i = block * blockSize; i < end; i++) {
             const scaled = inverseDiagonal[i] * from[i];
             sum += scaled * scaled;
+          }
+          partials[block] = sum;
+        }
+      } else if (operation === UNSCALED_SQUARE) {
+        const from = vectors[first];
+        for (let block = firstBlock; block < lastBlock; block++) {
+          const end = Math.min(n, (block + 1) * blockSize);
+          let sum = 0;
+          for (let i = block * blockSize; i < end; i++) {
+            const unscaled = diagonal[i] * from[i];
+            sum += unscaled * unscaled;
           }
           partials[block] = sum;
         }
@@ -171,6 +183,7 @@ function kernelWorker(port, routines) {
         for (let block = firstBlock; block < lastBlock; block++) {
           const end = Math.min(n, (block + 1) * blockSize);
           let sum = 0;
+          let scaledSum = 0;
           for (let i = block * blockSize; i < end; i++) {
             let offDiagonalSum = 0;
             for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
@@ -178,10 +191,13 @@ function kernelWorker(port, routines) {
               if (j !== i) offDiagonalSum += values[k] * x[j];
             }
             updated[i] = (b[i] - offDiagonalSum) / diagonal[i];
-            residual[i] = diagonal[i] * (updated[i] - x[i]);
+            const step = updated[i] - x[i];
+            residual[i] = diagonal[i] * step;
             sum += residual[i] * residual[i];
+            scaledSum += step * step;
           }
           partials[block] = sum;
+          partials[blocks + block] = scaledSum;
         }
       } else if (operation === MULTIPLY_DOT) {
         const from = vectors[first];
@@ -319,6 +335,10 @@ function kernelWorker(port, routines) {
         dispatch(SCALED_SQUARE, source);
         return total();
       },
+      unscaledSquare(source) {
+        dispatch(UNSCALED_SQUARE, source);
+        return total();
+      },
       axpy: (alpha, source, target) => dispatch(AXPY, source, target, 0, 0, 0, alpha),
       subtract: (first, second, target) => dispatch(SUBTRACT, first, second, target),
       divide: (target, divisor) => dispatch(DIVIDE, target, 0, 0, 0, 0, divisor),
@@ -328,7 +348,7 @@ function kernelWorker(port, routines) {
       precondition: (source, target) => dispatch(PRECONDITION, source, target),
       jacobiSweep(x, updated, difference, b) {
         dispatch(JACOBI_SWEEP, x, updated, difference, b);
-        return total();
+        return [total(), total(blocks)];
       },
       multiplyDot(source, target) {
         dispatch(MULTIPLY_DOT, source, target);
