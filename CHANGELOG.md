@@ -229,6 +229,14 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   computed from, and the error has the code `SINGULAR_MATRIX`
 - The `"frontal"` solver, the default of the lite build, no longer stops with `SINGULAR_MATRIX` when the coefficients
   are very small. It refused every pivot below `1e-10`; the limit is now relative to the entries of the row
+- `"frontal"` also solves systems with zeros on the diagonal, e.g. where advection or reaction cancels the diffusion.
+  It stopped with `SINGULAR_MATRIX`; it now assembles another element first, to choose among more pivots
+- Creeping flow with an outlet that has no condition gives the same result as with `"stressFree"`, as documented. The
+  pressure was also fixed at the first node, which changed the flow without an error
+- `"pcg"` with `"ic0"`, the default of the Euler-Bernoulli beam, converges in a few iterations on evenly spaced beams.
+  The factorization left out the zeros between the deflection and the rotation of a node: 200 elements took 1,305
+  iterations instead of 2, and 1,000 elements fell back to `"lusolve"`. `"ilu0"` of `"gmres"` keeps these zeros too
+- With units set, a conductivity or viscosity that is not given is 1 in the unit set for it. It was 1 in SI
 - `setMesh` with a mesh built by hand or loaded from JSON:
   - Elements that run clockwise (or towards smaller x in 1D) are turned, in a copy. A mesh with elements in both
     directions gave a wrong solution without an error

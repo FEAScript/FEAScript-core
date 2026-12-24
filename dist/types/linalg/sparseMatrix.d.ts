@@ -105,22 +105,25 @@ export class SparseMatrix {
      * @param {number} rowIndex - Row index
      * @param {function} visit - Function called with (column index, value) for each nonzero entry
      */
-    forEachInRow(rowIndex: number, visit: Function): void;
+    forEachInRow(rowIndex: number, visit: Function, keepZeros?: boolean): void;
     /**
      * Function to count the nonzero entries of a row
      * @param {number} rowIndex - Row index
      * @returns {number} The number of nonzero entries
      */
-    rowNonZeros(rowIndex: number): number;
+    rowNonZeros(rowIndex: number, keepZeros?: boolean): number;
     /**
      * Function to convert the matrix to compressed sparse row (CSR) format
      * Exact zeros are dropped and the column indices of each row are sorted
+     * @param {boolean} [keepZeros=false] - Whether to keep the zeros of the pattern. An incomplete factorization fills
+     *  them: on evenly spaced beams the deflection and rotation of a node have a zero between them, and without it
+     *  the factorization is a poor preconditioner
      * @returns {object} An object containing:
      *  - rowPointers: Start of each row in columnIndices and values (Int32Array, length size + 1)
      *  - columnIndices: Column index of each stored entry (Int32Array)
      *  - values: Value of each stored entry (Float64Array)
      */
-    toCSR(): object;
+    toCSR(keepZeros?: boolean): object;
     /**
      * Function to convert the matrix to compressed sparse column (CSC) format, as used by mathjs
      * Exact zeros are dropped and the row indices of each column are sorted

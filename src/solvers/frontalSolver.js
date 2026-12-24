@@ -49,7 +49,9 @@ export function runFrontalSolver(assembleFront, meshData, boundaryConditionsHand
 
   // Order the elements to keep the front narrow, and size the front from its actual maximum width
   const { elementOrder, maxFrontWidth } = computeElementOrder(meshData, numElements, totalNodes);
-  initializeFrontalArrays(nodesPerElement, numElements, totalNodes, maxFrontWidth);
+  // The room of a few more elements is for the nodes whose elimination is put off (see runFrontalAlgorithm)
+  const frontWidth = Math.min(totalNodes, maxFrontWidth + 4 * nodesPerElement);
+  initializeFrontalArrays(nodesPerElement, numElements, totalNodes, frontWidth);
   frontalState.elementOrder = elementOrder;
   debugLog(`Frontal solver: maximum front width ${maxFrontWidth} of ${totalNodes} nodes`);
 
@@ -358,6 +360,9 @@ function assembleElementContribution(meshData, FEAData, boundaryConditionsHandle
 // singular systems rounding leaves pivots up to about 1e-13; weak convection on a small body gives pivots of 1e-8
 const pivotLimit = 1e-12;
 
+// The size, relative to the same entry, below which a better pivot is looked for
+const smallPivot = 1e-4;
+
 /**
  * Function to implement the frontal solver algorithm
  * @param {object} meshData - Object containing mesh data
@@ -419,6 +424,7 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
   frontalState.transformationFlag = 0;
   let columnCount = 0;
   let rowCount = 0;
+  let putOff = false; // Whether to assemble an element before the next elimination, for a better pivot
 
   while (true) {
     // Eliminate every fully summed node before assembling the next element, which keeps the front narrow
@@ -435,8 +441,9 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
     let numElementNodes = 0;
     let numElementColumns = 0;
 
-    if (!hasFullySummedColumn && elementData.currentElementIndex < totalElements) {
+    if ((putOff || !hasFullySummedColumn) && elementData.currentElementIndex < totalElements) {
       elementData.currentElementIndex++;
+      putOff = false;
       assembled = assembleElementContribution(meshData, FEAData, boundaryConditionsHandler, assembleFront);
     }
 
@@ -563,7 +570,9 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
       let pivotColumnIndex = pivotColumnIndices[0];
       let pivotValue = frontMatrix[pivotRowIndex - 1][pivotColumnIndex - 1];
 
-      if (Math.abs(pivotValue) < 1e-4 * rowScales[Math.abs(rowHeaders[pivotRowIndex - 1]) - 1]) {
+      const isSmall = () =>
+        Math.abs(pivotValue) < smallPivot * rowScales[Math.abs(rowHeaders[pivotRowIndex - 1]) - 1];
+      if (isSmall()) {
         pivotValue = 0;
         for (let columnIndex = 0; columnIndex < availableColumnCount; columnIndex++) {
           let testColumnIndex = pivotColumnIndices[columnIndex];
@@ -576,6 +585,17 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
               pivotRowIndex = testRowIndex;
             }
           }
+        }
+
+        // No node that can be eliminated has a good pivot, e.g. where advection cancels the diagonal: assemble the
+        // next element first, if the front has room for it, to choose among more nodes
+        if (
+          isSmall() &&
+          elementData.currentElementIndex < totalElements &&
+          columnCount + FEAData.nodesPerElement <= frontWidth
+        ) {
+          putOff = true;
+          continue;
         }
       }
 

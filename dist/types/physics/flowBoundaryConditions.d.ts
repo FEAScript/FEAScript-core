@@ -53,4 +53,12 @@ export class FlowBoundaryConditions {
      *    Format: ["stressFree"]
      */
     imposeDirichletBoundaryConditions(residualVector: array, jacobianMatrix: SparseMatrix): void;
+    /**
+     * Function to tell whether the velocity is left free on a part of the boundary. It looks at the edges of the mesh,
+     * not at the named boundaries, so it also finds an edge without a name: an edge is on the boundary if its
+     * mid-side node belongs to one element only
+     * @param {Map} prescribedValues - The prescribed values by degree of freedom
+     * @returns {boolean} Whether there is an open boundary edge
+     */
+    hasOpenBoundary(prescribedValues: Map<any, any>): boolean;
 }

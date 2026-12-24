@@ -69,6 +69,14 @@
  *  - Front propagation converges in domains of 20 and 1000 units
  *  - A problem without a solution (Bratu, above its critical value) still throws NOT_CONVERGED
  *
+ * Pressure level of creeping flow:
+ *  - An outlet without a condition gives the same flow as "stressFree", on quadrilaterals and triangles
+ *  - Velocities on the whole boundary still solve
+ *
+ * Special matrices:
+ *  - An evenly spaced beam converges in a few iterations with "pcg" and "ic0"
+ *  - The frontal solver matches LU when the diagonal has zeros
+ *
  * Worker model options, sent through the same steps as in the worker (serializeFunctions, structured clone,
  * deserializeFunctions):
  *  - Arrow functions, function expressions and methods are rebuilt and can be called
@@ -2205,6 +2213,109 @@ function assert(condition, message) {
     bratuError?.code === "NOT_CONVERGED",
     `a problem without a solution throws NOT_CONVERGED (got ${bratuError?.code}: ${bratuError?.message})`,
   );
+}
+
+{
+  basicLog("");
+  basicLog("Pressure level of creeping flow");
+  const velocity = (u, v) => ({ type: "constantVelocity", u, v });
+  // Flow driven in at the left; "right" is the outlet
+  const solveFlow = (elements, outlet) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+    model.setGeometry({
+      shape: {
+        start: [0, 0],
+        boundaries: [
+          { name: "bottom", to: [2, 0] },
+          { name: "right", to: [2, 1] },
+          { name: "top", to: [0, 1] },
+          { name: "left" },
+        ],
+      },
+    });
+    model.setMeshConfig({
+      elements,
+      elementOrder: "quadratic",
+      ...(elements === "triangles" ? { size: 0.4 } : { divisions: [6, 4] }),
+    });
+    model.addBoundaryCondition("left", velocity(1, 0));
+    model.addBoundaryCondition("top", velocity(0, 0));
+    model.addBoundaryCondition("bottom", velocity(0, 0));
+    if (outlet) model.addBoundaryCondition("right", outlet);
+    return model.solve().solutionVector;
+  };
+  for (const elements of ["quadrilaterals", "triangles"]) {
+    const stressFree = solveFlow(elements, { type: "stressFree" });
+    const noCondition = solveFlow(elements, null);
+    assert(
+      noCondition.every((value, i) => value === stressFree[i]),
+      `${elements}: an outlet without a condition gives the same flow as "stressFree"`,
+    );
+    const closed = solveFlow(elements, velocity(1, 0));
+    // The pressure unknowns follow the velocities; the one of the first corner node is fixed at 0
+    assert(
+      closed.every(Number.isFinite) && closed.includes(0, closed.length / 2) && Math.max(...closed) < 1e4,
+      `${elements}: velocities on the whole boundary still solve, with the pressure fixed at a node`,
+    );
+  }
+}
+
+{
+  basicLog("");
+  basicLog("Evenly spaced beams");
+  // The deflection and rotation of each node have an exact zero between them, which the preconditioners must keep
+  for (const divisions of [200, 1000]) {
+    const model = new FEAScriptModel();
+    model.setModelConfig("eulerBernoulliBeam", { coefficientFunctions: { EI: 1e6, q: -100 } });
+    model.setGeometry({ line: 5 });
+    model.setMeshConfig({ divisions });
+    model.addBoundaryCondition("1", { type: "fixed" });
+    const { fields, info } = model.solve();
+    const tip = fields.w[fields.w.length - 1];
+    const exact = (-100 * 5 ** 4) / (8 * 1e6);
+    assert(
+      info.method === "pcg" && info.iterations <= 5 && Math.abs(tip / exact - 1) < 1e-3,
+      `${divisions} elements: "pcg" with "ic0" converges in ${info.iterations} iterations (tip ${tip}, exact ${exact})`,
+    );
+  }
+}
+
+{
+  basicLog("");
+  basicLog("Frontal solver with zeros on the diagonal");
+  // With linear elements and C = 3 / h², the reaction cancels the diffusion on the diagonal of the inner nodes
+  for (const [divisions, B] of [
+    [5, 0],
+    [9, 20],
+    [41, 100],
+  ]) {
+    const solveWith = (method) => {
+      const model = new FEAScriptModel();
+      model.setModelConfig("generalFormPDE", {
+        solver: { method },
+        coefficientFunctions: { A: 1, B, C: 3 * divisions ** 2, D: 1 },
+      });
+      model.setGeometry({ line: 1 });
+      model.setMeshConfig({ elementOrder: "linear", divisions });
+      model.addBoundaryCondition("left", { type: "constantValue", value: 1 });
+      model.addBoundaryCondition("right", { type: "constantValue", value: 3 });
+      return model.solve().solutionVector;
+    };
+    const reference = solveWith("lusolve");
+    let largestDifference = NaN;
+    try {
+      const frontal = solveWith("frontal");
+      const largest = (values) => Math.max(...values.map(Math.abs));
+      largestDifference = largest(reference.map((value, i) => value - frontal[i])) / largest(reference);
+    } catch (error) {
+      errorLog(error.message);
+    }
+    assert(
+      largestDifference < 1e-9,
+      `${divisions} elements, B = ${B}: matches LU (largest relative difference ${largestDifference})`,
+    );
+  }
 }
 
 basicLog("");

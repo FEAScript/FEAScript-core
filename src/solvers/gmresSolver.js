@@ -119,7 +119,7 @@ function prepareGmres(systemMatrix, options) {
   // Convert the system matrix to compressed sparse row (CSR) format
   const sparseMatrix =
     systemMatrix instanceof SparseMatrix ? systemMatrix : SparseMatrix.fromDense(systemMatrix);
-  const csr = sparseMatrix.toCSR();
+  const csr = sparseMatrix.toCSR(preconditioner === "ilu0");
   const n = sparseMatrix.size;
 
   // Divide each row by its diagonal entry. A row without one is left as it is, for the preconditioner to refuse

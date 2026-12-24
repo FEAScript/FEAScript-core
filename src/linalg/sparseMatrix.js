@@ -47,7 +47,8 @@ export class SparseMatrix {
     const elementDofsList = new Array(elementCount);
     for (let elementIndex = 0; elementIndex < elementCount; elementIndex++) {
       elementDofsList[elementIndex] = Int32Array.from(getElementDofs(elementIndex));
-      elementPointers[elementIndex + 1] = elementPointers[elementIndex] + elementDofsList[elementIndex].length;
+      elementPointers[elementIndex + 1] =
+        elementPointers[elementIndex] + elementDofsList[elementIndex].length;
     }
     const dofElementPointers = new Int32Array(size + 1);
     for (const elementDofs of elementDofsList) {
@@ -252,12 +253,13 @@ export class SparseMatrix {
    * @param {number} rowIndex - Row index
    * @param {function} visit - Function called with (column index, value) for each nonzero entry
    */
-  forEachInRow(rowIndex, visit) {
+  forEachInRow(rowIndex, visit, keepZeros = false) {
     const start = this.rowPointers[rowIndex];
     const end = this.rowPointers[rowIndex + 1];
     const overflow = this.overflowRows.get(rowIndex);
     if (!overflow) {
-      for (let k = start; k < end; k++) if (this.values[k] !== 0) visit(this.columnIndices[k], this.values[k]);
+      for (let k = start; k < end; k++)
+        if (keepZeros || this.values[k] !== 0) visit(this.columnIndices[k], this.values[k]);
       return;
     }
     // Merge the pattern entries with the (sorted) overflow entries
@@ -265,11 +267,11 @@ export class SparseMatrix {
     let k = start;
     for (const [colIndex, value] of extra) {
       for (; k < end && this.columnIndices[k] < colIndex; k++) {
-        if (this.values[k] !== 0) visit(this.columnIndices[k], this.values[k]);
+        if (keepZeros || this.values[k] !== 0) visit(this.columnIndices[k], this.values[k]);
       }
-      if (value !== 0) visit(colIndex, value);
+      if (keepZeros || value !== 0) visit(colIndex, value);
     }
-    for (; k < end; k++) if (this.values[k] !== 0) visit(this.columnIndices[k], this.values[k]);
+    for (; k < end; k++) if (keepZeros || this.values[k] !== 0) visit(this.columnIndices[k], this.values[k]);
   }
 
   /**
@@ -277,34 +279,41 @@ export class SparseMatrix {
    * @param {number} rowIndex - Row index
    * @returns {number} The number of nonzero entries
    */
-  rowNonZeros(rowIndex) {
+  rowNonZeros(rowIndex, keepZeros = false) {
     let count = 0;
-    this.forEachInRow(rowIndex, () => count++);
+    this.forEachInRow(rowIndex, () => count++, keepZeros);
     return count;
   }
 
   /**
    * Function to convert the matrix to compressed sparse row (CSR) format
    * Exact zeros are dropped and the column indices of each row are sorted
+   * @param {boolean} [keepZeros=false] - Whether to keep the zeros of the pattern. An incomplete factorization fills
+   *  them: on evenly spaced beams the deflection and rotation of a node have a zero between them, and without it
+   *  the factorization is a poor preconditioner
    * @returns {object} An object containing:
    *  - rowPointers: Start of each row in columnIndices and values (Int32Array, length size + 1)
    *  - columnIndices: Column index of each stored entry (Int32Array)
    *  - values: Value of each stored entry (Float64Array)
    */
-  toCSR() {
+  toCSR(keepZeros = false) {
     const rowPointers = new Int32Array(this.size + 1);
     for (let rowIndex = 0; rowIndex < this.size; rowIndex++) {
-      rowPointers[rowIndex + 1] = rowPointers[rowIndex] + this.rowNonZeros(rowIndex);
+      rowPointers[rowIndex + 1] = rowPointers[rowIndex] + this.rowNonZeros(rowIndex, keepZeros);
     }
     const columnIndices = new Int32Array(rowPointers[this.size]);
     const values = new Float64Array(rowPointers[this.size]);
     let entryIndex = 0;
     for (let rowIndex = 0; rowIndex < this.size; rowIndex++) {
-      this.forEachInRow(rowIndex, (colIndex, value) => {
-        columnIndices[entryIndex] = colIndex;
-        values[entryIndex] = value;
-        entryIndex++;
-      });
+      this.forEachInRow(
+        rowIndex,
+        (colIndex, value) => {
+          columnIndices[entryIndex] = colIndex;
+          values[entryIndex] = value;
+          entryIndex++;
+        },
+        keepZeros,
+      );
     }
     return { rowPointers, columnIndices, values };
   }

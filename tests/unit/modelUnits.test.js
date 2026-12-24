@@ -17,6 +17,7 @@
  *  - The mesh, the fields and the CSV headers are in the user's units; fieldInfo and result.units give them
  *  - A model without units gives the same numbers as before, with no unit reported
  *  - Units the model cannot take (a quantity it does not have, the models without units) throw INVALID_INPUT
+ *  - A conductivity or viscosity that is not given is 1 in the unit set for it
  *  - setUnits(null) removes the units; toConfig gives them back; the worker path keeps them
  *
  * Run: node tests/unit/modelUnits.test.js (or npm test)
@@ -313,6 +314,44 @@ const kelvin = heat({ width: 1, conductivity: (x) => 1 + 0.1 * x, temperatures: 
     copy.solve().fields.temperature.every((t, i) => t === original[i]) &&
       copy.solve().units.temperature === "C",
     "a config with units gives the same result after JSON and a structured clone",
+  );
+}
+
+// A coefficient that is not given is 1 in the user's unit, as written out
+{
+  const heat = (coefficients) =>
+    new FEAScriptModel({
+      model: "heatConduction",
+      geometry: { line: 10 },
+      meshConfig: { divisions: 4 },
+      ...(coefficients && { coefficients }),
+      boundaryConditions: {
+        left: { type: "constantTemperature", temperature: 20 },
+        right: { type: "convection", h: 0.1, ambientTemperature: 80 },
+      },
+      units: { length: "mm", thermalConductivity: "W/(mm*K)", heatTransferCoefficient: "W/(mm^2*K)" },
+    }).solve().fields.temperature;
+  const given = heat({ thermalConductivity: 1 });
+  assert(
+    heat(null).every((t, i) => t === given[i]) && heat({ heatSource: 0 }).every((t, i) => t === given[i]),
+    "a conductivity that is not given is 1 in its unit",
+  );
+  const flow = (coefficients) =>
+    new FEAScriptModel({
+      model: "creepingFlow",
+      geometry: { rectangle: [1, 1] },
+      meshConfig: { elementOrder: "quadratic", divisions: [2, 2] },
+      ...(coefficients && { coefficients }),
+      boundaryConditions: {
+        top: { type: "constantVelocity", u: 1, v: 0 },
+        bottom: { type: "constantVelocity", u: 0, v: 0 },
+      },
+      units: { viscosity: "cP" },
+    }).solve().fields.p;
+  const pressure = flow({ viscosity: 1 });
+  assert(
+    flow(null).every((p, i) => p === pressure[i]),
+    "a viscosity that is not given is 1 in its unit",
   );
 }
 

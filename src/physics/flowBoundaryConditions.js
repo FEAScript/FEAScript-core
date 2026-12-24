@@ -69,7 +69,6 @@ export class FlowBoundaryConditions {
    *    Format: ["stressFree"]
    */
   imposeDirichletBoundaryConditions(residualVector, jacobianMatrix) {
-    let hasStressFree = false;
     const prescribedValues = new Map(); // Later values replace earlier ones
 
     if (this.meshDimension === "2D") {
@@ -90,7 +89,6 @@ export class FlowBoundaryConditions {
         const boundaryConditionType = this.boundaryConditions[boundaryKey][0];
 
         if (boundaryConditionType === "stressFree") {
-          hasStressFree = true;
           // Natural boundary condition - no explicit assembly needed
           debugLog(`Boundary ${boundaryKey}: Applying stress-free condition (natural BC)`);
         } else if (boundaryConditionType === "constantVelocity") {
@@ -156,9 +154,10 @@ export class FlowBoundaryConditions {
         }
       });
 
-      // If no stress-free boundary exists, pin pressure at one node to remove null space
-      // (pressure is determined only up to a constant for all-Dirichlet velocity problems)
-      if (!hasStressFree) {
+      // If the velocity is prescribed on the whole boundary, pin pressure at one node to remove null space
+      // (pressure is determined only up to a constant for all-Dirichlet velocity problems). On an open boundary,
+      // "stressFree" or without a condition, the zero traction sets the pressure level
+      if (!this.hasOpenBoundary(prescribedValues)) {
         const pressureDegreeOfFreedom = 2 * this.totalNodesVelocity; // First pressure DOF
         prescribedValues.set(pressureDegreeOfFreedom, 0);
         debugLog("Pinned pressure at first pressure node (p = 0) to remove null space");
@@ -166,5 +165,20 @@ export class FlowBoundaryConditions {
     }
 
     jacobianMatrix.imposeDirichletValues(prescribedValues, residualVector);
+  }
+  /**
+   * Function to tell whether the velocity is left free on a part of the boundary. It looks at the edges of the mesh,
+   * not at the named boundaries, so it also finds an edge without a name: an edge is on the boundary if its
+   * mid-side node belongs to one element only
+   * @param {Map} prescribedValues - The prescribed values by degree of freedom
+   * @returns {boolean} Whether there is an open boundary edge
+   */
+  hasOpenBoundary(prescribedValues) {
+    const midSideNodes = this.elementShape === "triangle" ? [1, 3, 4] : [1, 3, 5, 7];
+    const elementCounts = new Uint8Array(this.totalNodesVelocity);
+    for (const elementNodes of this.nop) {
+      for (const localNodeIndex of midSideNodes) elementCounts[elementNodes[localNodeIndex] - 1]++;
+    }
+    return elementCounts.some((count, nodeIndex) => count === 1 && !prescribedValues.has(nodeIndex));
   }
 }

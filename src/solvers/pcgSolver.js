@@ -151,7 +151,7 @@ function preparePcg(systemMatrix, preconditioner = "ic0") {
   // Convert the system matrix to compressed sparse row (CSR) format
   const sparseMatrix =
     systemMatrix instanceof SparseMatrix ? systemMatrix : SparseMatrix.fromDense(systemMatrix);
-  const csr = sparseMatrix.toCSR(); // A new copy, so its values can be scaled in place
+  const csr = sparseMatrix.toCSR(preconditioner === "ic0"); // A new copy, so its values can be scaled in place
   const { rowPointers, values } = csr;
   const n = sparseMatrix.size;
 

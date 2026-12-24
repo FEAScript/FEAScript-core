@@ -580,27 +580,27 @@ export class FEAScriptModel {
       ]),
     );
 
-    const coefficientsInSI = userCoefficients
-      ? Object.fromEntries(
-          Object.entries(userCoefficients).map(([name, value]) => {
-            const quantity = coefficientQuantities[name];
-            if (!quantity) return [name, value];
-            const { factor } = this.unitOf(quantity);
-            if (typeof value === "number") return [name, factor * value];
-            if (typeof value !== "function" || (factor === 1 && lengthFactor === 1)) return [name, value];
-            // The position, the first one or two arguments, back in the user's length unit
-            return [
-              name,
-              (...position) => {
-                for (let index = 0; index < position.length && index < 2; index++) {
-                  position[index] /= lengthFactor;
-                }
-                return factor * value(...position);
-              },
-            ];
-          }),
-        )
-      : null;
+    // A conductivity or viscosity that is not given is 1 in the user's unit, as the default of the model without units
+    const defaults = Object.fromEntries(positive.map((name) => [name, 1]));
+    const coefficientsInSI = Object.fromEntries(
+      Object.entries({ ...defaults, ...userCoefficients }).map(([name, value]) => {
+        const quantity = coefficientQuantities[name];
+        if (!quantity) return [name, value];
+        const { factor } = this.unitOf(quantity);
+        if (typeof value === "number") return [name, factor * value];
+        if (typeof value !== "function" || (factor === 1 && lengthFactor === 1)) return [name, value];
+        // The position, the first one or two arguments, back in the user's length unit
+        return [
+          name,
+          (...position) => {
+            for (let index = 0; index < position.length && index < 2; index++) {
+              position[index] /= lengthFactor;
+            }
+            return factor * value(...position);
+          },
+        ];
+      }),
+    );
 
     return {
       meshData: meshInSI,
