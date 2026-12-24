@@ -191,8 +191,9 @@ export class FEAScriptModel {
      *  convex four-sided shape, mapped from a grid) or "triangles" (any shape with holes, by Delaunay refinement);
      *  elementOrder, "linear" (default) or "quadratic"; size, the length of an element side (for triangles also a
      *  function (x, y) of position, for a mesh size that varies); divisions, instead of size, the number of
-     *  elements of a line or [nx, ny] along the bottom and the left side of a quadrilateral; minAngle (default 20)
-     *  and maxNodes (default 100000) for triangles
+     *  elements of a line or [nx, ny] along the bottom and the left side of a quadrilateral, each also as
+     *  { count, ratio, symmetric } for elements that get longer or shorter along the side; minAngle (default 20) and
+     *  maxNodes (default 100000) for triangles
      */
     setMeshConfig(meshConfig: MeshConfig): void;
     /**

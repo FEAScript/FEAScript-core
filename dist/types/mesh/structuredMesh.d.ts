@@ -14,14 +14,15 @@
  * @param {"linear" | "quadratic"} [options.elementOrder="linear"] - "linear" (2-node) or "quadratic" (3-node)
  *  elements
  * @param {number} [options.size] - The length of the elements (rounded to a whole number of elements)
- * @param {number} [options.divisions] - The number of elements, instead of `size`
+ * @param {Division} [options.divisions] - The number of elements, instead of `size`, or
+ *  `{ count, ratio, symmetric }` for graded elements, from the left to the right
  * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
  * @throws {FEAScriptError} "INVALID_INPUT" for a setting out of range
  */
 export function generateLineMesh(length: number, { elementOrder, size, divisions }?: {
     elementOrder?: "linear" | "quadratic" | undefined;
     size?: number | undefined;
-    divisions?: number | undefined;
+    divisions?: Division | undefined;
 }): Mesh;
 /**
  * Function to generate a mesh of quadrilateral elements in a four-sided shape: a grid of nx by ny elements
@@ -35,15 +36,17 @@ export function generateLineMesh(length: number, { elementOrder, size, divisions
  *  elements
  * @param {number} [options.size] - The length of an element side; each side of the shape is divided into
  *  round(length / size) elements, the longer of two opposite sides deciding
- * @param {[number, number]} [options.divisions] - [nx, ny], the number of elements along the bottom and the left
- *  side, instead of `size`
+ * @param {[Division, Division]} [options.divisions] - [nx, ny], the number of elements along the bottom and the
+ *  left side, instead of `size`, each also as `{ count, ratio, symmetric }` for graded elements, from the first
+ *  corner of the shape
  * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
  * @throws {FEAScriptError} "INVALID_INPUT" for a shape that is not a quadrilateral or a setting out of range
  */
 export function generateQuadrilateralMesh(geometry: Geometry, options?: {
     elementOrder?: "linear" | "quadratic" | undefined;
     size?: number | undefined;
-    divisions?: [number, number] | undefined;
+    divisions?: [Division, Division] | undefined;
 }): Mesh;
+import type { Division } from "../types.js";
 import type { Mesh } from "../types.js";
 import type { Geometry } from "../types.js";
