@@ -8,7 +8,7 @@
  */
 
 // Internal imports
-import { completeCommonStructure } from "../mesh/meshFormat.js";
+import { completeCommonStructure, cornerArea } from "../mesh/meshFormat.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { warnLog } from "../utilities/logging.js";
 
@@ -59,22 +59,6 @@ export function countSkipped(list, item, count = 1) {
   );
   if (known) known.count += count;
   else list.push({ line: null, ...item, count });
-}
-
-/**
- * Function to get twice the area of an element from its corners: positive when they run counter-clockwise
- * @param {number[]} corners - The corner nodes, in turn (from 0)
- * @param {ArrayLike<number>} x - The x coordinates of the nodes
- * @param {ArrayLike<number>} y - The y coordinates of the nodes
- * @returns {number} Twice the signed area
- */
-export function cornerArea(corners, x, y) {
-  // From the first corner, so that a mesh far from the origin keeps its digits
-  const [x0, y0] = [x[corners[0]], y[corners[0]]];
-  return corners.reduce((area, a, k) => {
-    const b = corners[(k + 1) % corners.length];
-    return area + (x[a] - x0) * (y[b] - y0) - (x[b] - x0) * (y[a] - y0);
-  }, 0);
 }
 
 /**

@@ -574,6 +574,31 @@ ${array("Int32", "offsets", "4 8 10 12")}${array("UInt8", "types", types)}</Cell
   );
 }
 
+{
+  basicLog("");
+  basicLog("[.inp: the outer boundary, and names in other letters]");
+  const plate = "*NODE\n1,0,0\n2,1,0\n3,2,0\n4,0,1\n5,1,1\n6,2,1\n*ELEMENT,TYPE=CPS4\n1,1,2,5,4\n2,2,3,6,5\n";
+  const outer = await importMesh(`${plate}*SURFACE,NAME=outer\n,\n*SURFACE,NAME=nothing\n`, {
+    format: "inp",
+  });
+  assert(
+    outer.boundaries.outer?.sides.length === 6,
+    "a surface with an empty entry is the whole outer boundary",
+  );
+  assert(
+    outer.importReport.skippedSets.some(
+      ({ name, reason }) => name === "nothing" && /no members/.test(reason),
+    ),
+    "a surface without members is in the report",
+  );
+  const assembly = await importMesh(
+    `*PART,NAME=P\n${plate}*END PART\n*ASSEMBLY,NAME=A\n*INSTANCE,NAME=Plate-1,PART=P\n*END INSTANCE\n` +
+      "*SURFACE,NAME=base\nPLATE-1.1,S1\n*END ASSEMBLY\n",
+    { format: "inp" },
+  );
+  assert(assembly.boundaries.base?.sides.length === 1, "an instance is found in capitals and small letters");
+}
+
 basicLog("");
 basicLog(`Tests complete: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

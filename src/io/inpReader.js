@@ -292,7 +292,8 @@ export async function readInpMesh(source) {
     surfaces.set(name.toUpperCase(), surface);
     readData = (line) => {
       const [first, face = ""] = splitData(line);
-      if (first || face) surface.entries.push({ target: unquote(first), face: face.toUpperCase() });
+      // An empty entry, a line with only a comma, is the whole outer boundary of the mesh
+      surface.entries.push({ target: unquote(first), face: face.toUpperCase() });
     };
   };
 
@@ -581,7 +582,10 @@ export async function readInpMesh(source) {
         countSkipped(report.skippedSets, { name, kind: "surface", reason, line }, count);
       const kind = type === "NODE" ? "node" : "element";
       const membersOf = (target) => {
-        const own = /^\d+$/.test(target) || instances.some((placed) => target.startsWith(`${placed.name}.`));
+        if (target === "" && type === "ELEMENT") return [...elementOf.keys()];
+        const own =
+          /^\d+$/.test(target) ||
+          instances.some((placed) => target.toUpperCase().startsWith(`${placed.name.toUpperCase()}.`));
         const number = own ? Number(target.split(".").at(-1)) : NaN;
         if (Number.isInteger(number)) return [number];
         const set = findSet(kind, target, atLevel);
@@ -608,8 +612,9 @@ export async function readInpMesh(source) {
           const element = elementOf.get(number);
           if (!element) return skip("elements that are not in the file");
           if (element.group === "skipped") return skip("elements that were left out");
+          if (element.group === "lines" && target === "") return undefined;
           if (element.group === "lines") return lineSides.push(element.index);
-          if (face === "" && element.family !== "shell") {
+          if (face === "" && (target === "" || element.family !== "shell")) {
             return outerSides(element).forEach((side) => sides.push([element.index, side]));
           }
           const [, letter, digits] = /^([SE])(\d)$/.exec(face) ?? [];
@@ -621,6 +626,7 @@ export async function readInpMesh(source) {
           return skip(`the face ${face || "(none given)"} is not a side of the elements in the plane`);
         }),
       );
+      if (entries.length === 0) skip("it has no members");
       // One name holds one kind of members; a surface of both is rare, and its lines are then their own boundary
       if (sides.length > 0) result.sideSets.set(name, sides);
       if (lineSides.length > 0) {

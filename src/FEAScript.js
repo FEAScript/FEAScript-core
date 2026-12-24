@@ -1377,6 +1377,8 @@ export class FEAScriptModel {
               ", ",
             )}.`,
           );
+        } else if (boundaryElements[boundaryKey].length === 0 && !incomplete) {
+          problems.push(`Boundary "${boundaryKey}" has no element sides, so its condition would do nothing.`);
         }
       });
     }

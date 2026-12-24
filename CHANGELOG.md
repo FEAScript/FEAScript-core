@@ -198,6 +198,14 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- `setMesh` with a mesh built by hand or loaded from JSON:
+  - Elements that run clockwise (or towards smaller x in 1D) are turned, in a copy. A mesh with elements in both
+    directions gave a wrong solution without an error
+  - A coordinate that is not a finite number, a node in no element and an element without area are named. A `null`,
+    which is how JSON writes `NaN`, was taken as 0
+- A boundary condition on a boundary without element sides is an error; it did nothing
+- `.inp` files: a `*SURFACE` with an empty entry is the whole outer boundary, a surface without members is in the
+  import report, and the name of an instance is found in capitals and small letters
 - Gmsh meshes with clockwise elements. Gmsh writes the elements of a surface clockwise when its curve loop runs that
   way, and they entered the system with the wrong sign: a mesh with surfaces in both directions gave a wrong solution
   without an error. The reader now turns these elements and lists them in `mesh.importReport.changes`

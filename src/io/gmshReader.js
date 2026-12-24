@@ -9,10 +9,9 @@
 
 // Internal imports
 import { getBoundarySides } from "../elements/basisFunctions.js";
-import { addCommonStructure } from "../mesh/meshFormat.js";
+import { addCommonStructure, cornerArea } from "../mesh/meshFormat.js";
 import { readFileSource } from "./fileSource.js";
 import {
-  cornerArea,
   countSkipped,
   createImportReport,
   logImportReport,
