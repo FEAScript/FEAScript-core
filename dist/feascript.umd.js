@@ -3,7 +3,7 @@
  *  FEAScript Core Library
  *  Finite Element Simulation in JavaScript
  *  Version: 0.5.0 | https://feascript.com
- *  MIT License © 2023–2026 FEAScript
+ *  MIT License © 2023–2027 FEAScript
  * ════════════════════════════════════════════════════════════════
  */
 function _loadWasmModule(e,t,n){for(var r=t.length,o="="==t[r-2]?2:"="==t[r-1]?1:0,i=new Uint8Array(3*r/4-o),s="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",a=new Uint8Array(130),u=0;u<64;u++)a[s.charCodeAt(u)]=u;for(var l=0,c=0;l<r;l+=4){var f=a[t.charCodeAt(l+1)],h=a[t.charCodeAt(l+2)];i[c++]=a[t.charCodeAt(l)]<<2|f>>4,i[c++]=(15&f)<<4|h>>2,i[c++]=(3&h)<<6|63&a[t.charCodeAt(l+3)]}if(n&&!e)return WebAssembly.instantiate(i,n);if(n||e){var d=new WebAssembly.Module(i);return n?new WebAssembly.Instance(d,n):d}return WebAssembly.compile(i)}!function(e,t){"object"==typeof exports&&"undefined"!=typeof module?t(exports):"function"==typeof define&&define.amd?define(["exports"],t):t((e="undefined"!=typeof globalThis?globalThis:e||self).FEAScript={})}(this,(function(e){"use strict";var t,n,r,o,i,s,a,u,l,c,f,h,d,p,m,g,y,D,v,w,b,E,A,C,F,x,M,N,S,$,_,I,B,T,O,k,P,j,U,z,R,V,L,q,X,W,G,Y,H,K,J,Z,Q,ee,te,ne,re,oe,ie,se,ae,ue,le,ce,fe="undefined"!=typeof document&&document.currentScript&&document.currentScript.src?document.currentScript.src:"undefined"!=typeof location?location.href:"undefined"!=typeof __filename?"file://"+__filename:"";function he(e){return e&&e.__esModule&&Object.prototype.hasOwnProperty.call(e,"default")?e.default:e}
