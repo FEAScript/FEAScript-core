@@ -17,6 +17,7 @@
 - [Muhammad Haris](https://github.com/headlessNode)
 - [Omar Elshamy](https://github.com/omarelshamy25x)
 - [Ozgun](https://github.com/zgnpy)
+- [pranjalbhatia710](https://github.com/pranjalbhatia710)
 - [Priyank Bansal](https://github.com/Stu-ops)
 - [sahith](https://github.com/chandrasahith)
 - [sridhar](https://github.com/sridhar-mani)

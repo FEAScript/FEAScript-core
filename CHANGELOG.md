@@ -77,8 +77,8 @@ offset`) and its `dimension`; `parseUnit(text, { quantity })` also refuses a uni
   part of an edge, are not joined, are not convex, or divisions that do not match along a shared edge throw
   `INVALID_INPUT` naming the edges. Blocks take no holes or points, and are not meshed with triangles
 - Preconditioners for the PCG solver ([#116](https://github.com/FEAScript/FEAScript-core/issues/116)):
-  `solver: { method: "pcg", preconditioner }` with `"jacobi"` (the diagonal, the default), `"ssor"` (symmetric
-  Gauss-Seidel, no setup) or `"ic0"` (incomplete Cholesky with no fill-in). On heat conduction meshes of 1,000 to
+  `solver: { method: "pcg", preconditioner }` with `"ic0"` (incomplete Cholesky with no fill-in, the
+  default), `"ssor"` (symmetric Gauss-Seidel, no setup) or `"jacobi"` (the diagonal). On heat conduction meshes of 1,000 to
   15,000 nodes, `"ic0"` needs 3 to 4.5 times fewer iterations than `"jacobi"`, and `"ssor"` about 2.4 times fewer.
   Where the incomplete Cholesky factorization breaks down (a pivot that is not positive, possible with quadratic
   elements), it is repeated with a small diagonal shift. A preconditioner with another method, or an unknown one,
@@ -94,7 +94,7 @@ offset`) and its `dimension`; `parseUnit(text, { quantity })` also refuses a uni
   returns the CSV text (write it to a file in Node.js with `fs.writeFileSync(path, resultToCsv(result))`) and
   `downloadResultCsv(result, fileName)` downloads it in the browser. One row per node, with its coordinates (`x`,
   plus `y` on 2D meshes) and every named result field, or `solution` for a result without named fields, under a
-  header row. Column units are not included yet
+  header row. With units set, the header of each column gives its unit, e.g. `x [mm]` and `temperature [C]`
 - Gmsh MSH 2.2 meshes ([#176](https://github.com/FEAScript/FEAScript-core/issues/176)): `importGmshMesh` reads
   the 2.2 text format as well as 4.1, and gives the same mesh as the 4.1 file of the same model. An element that
   Gmsh writes once for each of its physical groups is added once and put in every group. Any other version, and
