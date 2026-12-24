@@ -21,6 +21,26 @@ export function createImportReport(format: string): MeshImportReport;
  */
 export function countSkipped(list: object[], item: object, count?: number): void;
 /**
+ * Function to get twice the area of an element from its corners: positive when they run counter-clockwise
+ * @param {number[]} corners - The corner nodes, in turn (from 0)
+ * @param {ArrayLike<number>} x - The x coordinates of the nodes
+ * @param {ArrayLike<number>} y - The y coordinates of the nodes
+ * @returns {number} Twice the signed area
+ */
+export function cornerArea(corners: number[], x: ArrayLike<number>, y: ArrayLike<number>): number;
+/**
+ * Function to run an element the other way round, from the same first corner
+ * @param {number[]} nodes - The nodes: the corners in turn, the middle nodes, the center
+ * @returns {number[]} The same nodes in the other direction
+ */
+export function reverseElement(nodes: number[]): number[];
+/**
+ * Function to add the elements that were turned to the import report
+ * @param {MeshImportReport} report - The report
+ * @param {number} count - How many elements were turned
+ */
+export function reportReversed(report: MeshImportReport, count: number): void;
+/**
  * Function to say in the console, in one line, what an import left out
  * @param {MeshImportReport} report - The report
  */
