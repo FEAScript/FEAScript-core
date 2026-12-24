@@ -40,7 +40,7 @@ export class FEAScriptModel {
         /**
          * - Tolerance of the iterative linear solvers, on the residual relative to the
          * right-hand side, and on the same with each equation divided by its diagonal entry, so that small coefficients do
-         * not stop them early ("jacobi-gpu" checks the first only)
+         * not stop them early
          */
         tolerance?: number | undefined;
         /**

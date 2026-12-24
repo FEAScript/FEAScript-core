@@ -62,6 +62,7 @@
  *  - One engine solves systems of different sizes in turn
  *  - Dense input gives the same solution as the CPU Jacobi solver
  *  - Too few iterations throw NOT_CONVERGED
+ *  - The error of a plate does not depend on its conductivity, down to 1e-9 W/(mm·K)
  *  - A heat conduction model solved with solveAsync matches solve() with "lusolve"
  *
  * Run: node tests/unit/solvers.test.js (or npm test)
@@ -981,6 +982,29 @@ function assert(condition, message) {
         maxDifference(dense.solutionVector, cpu.solutionVector) < 1e-8,
         `GPU Jacobi with dense input matches the CPU Jacobi solver (got ${dense.solutionVector})`,
       );
+
+      // A plate with T = 600 − 0.3 x, in mm: small coefficients make the plain residual look small
+      for (const thermalConductivity of [50, 2.6e-5, 1e-9]) {
+        const model = new FEAScriptModel();
+        model.setModelConfig("heatConduction", {
+          coefficientFunctions: { thermalConductivity },
+          solver: { method: "jacobi-gpu" },
+        });
+        model.setGeometry({ rectangle: [1000, 1000] });
+        model.setMeshConfig({ elementOrder: "linear", divisions: [8, 8] });
+        model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 600 });
+        model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 300 });
+        const plate = await model.solveAsync({ computeEngine: engine });
+        const largestError = Math.max(
+          ...plate.mesh.nodes.x.map((x, i) => Math.abs(plate.solutionVector[i] - (600 - 0.3 * x))),
+        );
+        assert(
+          plate.info.method === "jacobi-gpu" && largestError < 1e-3,
+          `GPU Jacobi with k = ${thermalConductivity}: largest error ${largestError.toExponential(1)} K in ${
+            plate.info.iterations
+          } iterations`,
+        );
+      }
 
       const tooFewIterations = await failureOf(
         solveLinearSystemAsync("jacobi-gpu", tridiagonal(50), new Array(50).fill(1), {

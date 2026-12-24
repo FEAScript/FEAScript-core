@@ -217,10 +217,11 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   100, whatever the size of the problem: `u = 50` at both ends of a line, or a front in a domain of 20 m, failed at
   the first iterations. The limit is now 100 times the first increment, or the size of the initial solution if that
   is larger. The error message also counts the iteration that diverged
-- The `"pcg"` solver, the default of heat conduction, `"jacobi"` and `"gmres"` no longer stop too early with small
-  coefficients. The residual was measured against the whole right-hand side, where the prescribed values count in
-  full whatever the coefficients: a plate between 600 K and 300 K with a conductivity of `2.6e-5` W/(mm·K) was up to
-  1.2 K off with `"pcg"`. The tolerance must now also be met with each equation divided by its diagonal entry
+- The `"pcg"` solver, the default of heat conduction, `"jacobi"`, `"jacobi-gpu"` and `"gmres"` no longer stop too
+  early with small coefficients. The residual was measured against the whole right-hand side, where the prescribed
+  values count in full whatever the coefficients: a plate between 600 K and 300 K with a conductivity of `2.6e-5`
+  W/(mm·K) was up to 1.2 K off with `"pcg"`. The tolerance must now also be met with each equation divided by its
+  diagonal entry
 - `setMesh` with a mesh built by hand or loaded from JSON:
   - Elements that run clockwise (or towards smaller x in 1D) are turned, in a copy. A mesh with elements in both
     directions gave a wrong solution without an error

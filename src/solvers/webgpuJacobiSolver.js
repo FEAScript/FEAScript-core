@@ -52,7 +52,7 @@ export class WebGPUComputeEngine {
    * Function to solve a system of linear equations using the Jacobi iterative method (GPU asynchronous version)
    * Each iteration computes r = R − J u and u ← u + D⁻¹ r with sparse matrix-vector products, D⁻¹ being stored as a
    * diagonal CSR matrix, so the whole iteration stays on the GPU. Only the residual norm is read back, every few
-   * iterations
+   * iterations, and once it is below the tolerance also the norm of D⁻¹ r (see iterations.js for why both are needed)
    * @param {object} systemMatrix - The system matrix in CSR format, as SparseMatrix.toCSR() returns it:
    *  - rowPointers: Start of each row in columnIndices and values (Int32Array, length n + 1)
    *  - columnIndices: Column index of each stored entry, sorted within each row (Int32Array)
@@ -60,7 +60,8 @@ export class WebGPUComputeEngine {
    * @param {array} rightHandSideVector - The right-hand side vector
    * @param {array} initialGuess - Initial guess for solution vector
    * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (on the
-   *  residual relative to the right-hand side, ‖R − J u‖₂ / ‖R‖₂, as for the CPU Jacobi solver)
+   *  residual relative to the right-hand side, ‖R − J u‖₂ / ‖R‖₂, and on the same with each row divided by its
+   *  diagonal entry, as for the CPU Jacobi solver)
    * @returns {Promise<object>} Result object containing the solution, iteration count, and convergence flag
    */
   async webgpuJacobiSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
@@ -81,10 +82,15 @@ export class WebGPUComputeEngine {
     const diagonalPointers = Int32Array.from({ length: n + 1 }, (_, i) => i);
     const diagonalColumns = diagonalPointers.subarray(0, n);
 
-    // The right-hand side norm, in 64-bit floats on the CPU
+    // The norms of the right-hand side R and of D⁻¹ R, in 64-bit floats on the CPU
     let rightHandSideNorm = 0;
-    for (let i = 0; i < n; i++) rightHandSideNorm += rightHandSideVector[i] * rightHandSideVector[i];
+    let scaledRightHandSideNorm = 0;
+    for (let i = 0; i < n; i++) {
+      rightHandSideNorm += rightHandSideVector[i] ** 2;
+      scaledRightHandSideNorm += (inverseDiagonal[i] * rightHandSideVector[i]) ** 2;
+    }
     rightHandSideNorm = Math.sqrt(rightHandSideNorm) || 1; // An absolute residual for a zero right-hand side
+    scaledRightHandSideNorm = Math.sqrt(scaledRightHandSideNorm) || 1;
 
     const gpuObjects = [];
     const upload = (object) => (gpuObjects.push(object), object);
@@ -98,6 +104,7 @@ export class WebGPUComputeEngine {
       const rightHandSide = upload(GpuVector.from(device, Float64Array.from(rightHandSideVector)));
       const solution = upload(GpuVector.from(device, Float64Array.from(initialGuess)));
       const residualVector = upload(GpuVector.from(device, new Float64Array(n)));
+      const scaledResidualVector = upload(GpuVector.from(device, new Float64Array(n)));
 
       // Reading the residual norm back waits for the GPU, so it is checked only every few iterations
       const residualCheckInterval = Math.max(1, Math.min(10, Math.floor(maxIterations / 4) || 1));
@@ -118,7 +125,22 @@ export class WebGPUComputeEngine {
         const residual = nrm2 / rightHandSideNorm;
         iterations = iter + 1;
         debugLog(`Jacobi: Iteration ${iterations}, relative residual: ${residual}`);
-        if (residual < tolerance) {
+        if (!(residual < tolerance)) continue;
+
+        // The same with each row divided by its diagonal entry
+        await dcsrmv(
+          device,
+          "no-transpose",
+          1,
+          inverseDiagonalMatrix,
+          residualVector,
+          1,
+          0,
+          scaledResidualVector,
+          1,
+        );
+        const scaled = await dnrm2(device, n, scaledResidualVector, 1);
+        if (scaled.nrm2 / scaledRightHandSideNorm < tolerance) {
           converged = true;
           break;
         }
