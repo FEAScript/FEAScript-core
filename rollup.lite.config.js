@@ -154,7 +154,7 @@ const liteSources = {
 
 const banner =
   `/*! FEAScript ${version} lite (frontal, Jacobi, PCG and GMRES solvers, no dependencies) | feascript.com | MIT License` +
-  ` (c) 2023-2026 FEAScript. Includes @stdlib code under the Apache-2.0 License. */`;
+  ` (c) 2023-2027 FEAScript. Includes @stdlib code under the Apache-2.0 License. */`;
 
 // Minifies each file, keeps each license header once (the @stdlib Apache-2.0 header is repeated in every module,
 // about 20 KB in all), and writes every link without its scheme

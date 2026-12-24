@@ -1,7 +1,7 @@
 # NOTICE
 
 FEAScript
-Copyright (c) 2023-2026 FEAScript
+Copyright (c) 2023-2027 FEAScript
 
 FEAScript makes use of the following third-party software:
 
