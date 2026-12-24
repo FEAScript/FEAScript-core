@@ -19,6 +19,8 @@
  *  - Elements that this version cannot use (tetrahedra, 8-node quadrilaterals) are left out and listed in the
  *    import report; the flat faces of a 3D mesh solve, faces that are not flat and nothing left throw
  *    UNSUPPORTED_MESH
+ *  - Clockwise elements: a surface with a clockwise curve loop next to a counter-clockwise one gives the exact
+ *    linear temperature, also from the raw import, and the turned elements are in the import report
  *  - Mesh settings detection: the mesh dimension and element order are read from the Gmsh element
  *    types, so a mesh configuration without meshDimension and elementOrder gives the same solution
  *    as one that sets them
@@ -642,6 +644,43 @@ for (const { meshFile, solverMethods } of meshCases) {
       JSON.stringify(copy.elementSets) === JSON.stringify(mesh.elementSets),
     "the sets are kept in a JSON copy of the mesh",
   );
+}
+
+// ─── Clockwise elements ─────────────────────────────────────────
+
+{
+  basicLog("");
+  basicLog("[Clockwise elements]");
+
+  for (const name of ["triang_linear", "triang_quadratic", "quad_linear", "quad_quadratic"]) {
+    const file = readMeshFile(`rect_clockwise_${name}.msh`);
+    const raw = await parseGmshMesh(file);
+    const rawElements = JSON.stringify(raw.nodalNumbering);
+    const mesh = await importMesh(file);
+    for (const [form, input] of [
+      ["the mesh", mesh],
+      ["the raw import", raw],
+    ]) {
+      const model = new FEAScriptModel();
+      model.setModelConfig("heatConduction", { solver: { method: "lusolve" } });
+      model.setMesh(input);
+      model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 0 });
+      model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 100 });
+      const { temperature } = model.solve().fields;
+      const error = temperature.reduce(
+        (max, value, node) => Math.max(max, Math.abs(value - 25 * mesh.nodes.x[node])),
+        0,
+      );
+      assert(error < 1e-8, `${name}, ${form}: T = 25 x (error ${error.toExponential(1)})`);
+    }
+    const [change] = mesh.importReport.changes.filter(({ type }) => type === "reversedElements");
+    const count = mesh.elementBlocks[0].connectivity.length;
+    assert(
+      change?.count > 0 && change.count < count,
+      `${name}: the report has the turned elements (${change?.count} of ${count})`,
+    );
+    assert(JSON.stringify(raw.nodalNumbering) === rawElements, `${name}: the raw import is left as it is`);
+  }
 }
 
 // ─── Elements that this version cannot use ──────────────────────

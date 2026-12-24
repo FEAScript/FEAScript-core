@@ -1,0 +1,25 @@
+// The rectangle x in [0, 4], y in [0, 2] in two surfaces split at x = 2. The curve loop of the right one runs
+// clockwise, so Gmsh writes its elements clockwise. See README.md
+lc = 0.7;
+Point(1) = {0, 0, 0, lc};
+Point(2) = {2, 0, 0, lc};
+Point(3) = {4, 0, 0, lc};
+Point(4) = {4, 2, 0, lc};
+Point(5) = {2, 2, 0, lc};
+Point(6) = {0, 2, 0, lc};
+Line(1) = {1, 2};
+Line(2) = {2, 3};
+Line(3) = {3, 4};
+Line(4) = {4, 5};
+Line(5) = {5, 6};
+Line(6) = {6, 1};
+Line(7) = {2, 5};
+Curve Loop(1) = {1, 7, 5, 6};
+Curve Loop(2) = {7, -4, -3, -2};
+Plane Surface(1) = {1};
+Plane Surface(2) = {2};
+Physical Curve("bottom") = {1, 2};
+Physical Curve("right") = {3};
+Physical Curve("top") = {4, 5};
+Physical Curve("left") = {6};
+Physical Surface("domain") = {1, 2};

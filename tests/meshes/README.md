@@ -180,6 +180,19 @@ gmsh two_materials.geo -2 -format msh41 -o two_materials_triang_linear.msh
 
 Used by [`unit/gmshReader.test.js`](../unit/gmshReader.test.js).
 
+## Rectangle with a clockwise surface
+
+[`rect_clockwise.geo`](rect_clockwise.geo) is the rectangle x ∈ [0, 4], y ∈ [0, 2] in two surfaces split at x = 2.
+The curve loop of the right one runs clockwise, so Gmsh writes its elements clockwise. The meshes test that the Gmsh
+reader turns them. Run (Gmsh 4.12.1 was used), and for the `quad` meshes add `Recombine Surface{1, 2};` first:
+
+```bash
+gmsh rect_clockwise.geo -2 -order 1 -format msh41 -o rect_clockwise_triang_linear.msh
+gmsh rect_clockwise.geo -2 -order 2 -format msh41 -o rect_clockwise_triang_quadratic.msh
+```
+
+Used by [`unit/gmshReader.test.js`](../unit/gmshReader.test.js).
+
 ## Meshes with elements the reader leaves out
 
 These test that the Gmsh reader leaves out the elements it cannot use, lists them in the import report, and fails
