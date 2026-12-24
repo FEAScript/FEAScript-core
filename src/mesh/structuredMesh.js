@@ -13,7 +13,7 @@ import { addCommonStructure } from "./meshFormat.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { basicLog, debugLog } from "../utilities/logging.js";
 
-/** @import { Geometry, Mesh } from "../types.js" */
+/** @import { Division, Geometry, Mesh } from "../types.js" */
 
 /**
  * Structured meshes: a line of 1D elements, and a quadrilateral (a rectangle, a trapezoid or any convex
@@ -22,23 +22,100 @@ import { basicLog, debugLog } from "../utilities/logging.js";
  * boundaries (the numeric keys of FEAScript 0.3), with a warning
  */
 
+// The largest ratio between the elements of a graded edge, and its inverse the smallest
+const MAX_RATIO = 1e6;
+
 /**
- * Function to read the number of divisions of an edge from the mesh configuration: `divisions`, or the edge
- * length over `size`
+ * Function to read one entry of `divisions`: a number of elements, or `{ count, ratio, symmetric }` for elements
+ * whose length changes along the edge
+ * @param {Division} division - The entry
+ * @param {string} label - Its name in the problems, e.g. "divisions[0]"
+ * @param {string[]} problems - The list that the problems found are added to
+ * @returns {{ count: number, ratio: number, symmetric: boolean }} The number of elements, and the ratio of the
+ *  last element to the first one (symmetric: of the middle to the ends). The ratio is 1 where the edge has too few
+ *  elements for one
  */
-function divisionCount(length, size, divisions, label, problems) {
-  if (divisions !== undefined) {
-    if (!(Number.isInteger(divisions) && divisions > 0)) {
-      problems.push(`${label} must be a positive integer; got ${shown(divisions)}.`);
-      return 1;
-    }
-    return divisions;
+function readDivision(division, label, problems) {
+  const even = (count) => ({ count, ratio: 1, symmetric: false });
+  const isCount = (value) => Number.isInteger(value) && value > 0;
+  if (!division || typeof division !== "object" || Array.isArray(division)) {
+    if (isCount(division)) return even(division);
+    problems.push(
+      `${label} must be a positive integer; got ${shown(
+        division,
+      )}. For graded elements, give { count, ratio }.`,
+    );
+    return even(1);
   }
+  const { count, ratio = 1, symmetric = false, ...others } = division;
+  const before = problems.length;
+  Object.keys(others).forEach((key) =>
+    problems.push(`Unknown setting ${key} of ${label}. Settings: count, ratio, symmetric.`),
+  );
+  if (!isCount(count)) problems.push(`${label}.count must be a positive integer; got ${shown(count)}.`);
+  if (!(Number.isFinite(ratio) && ratio >= 1 / MAX_RATIO && ratio <= MAX_RATIO)) {
+    problems.push(
+      `${label}.ratio must be a number from ${
+        1 / MAX_RATIO
+      } to ${MAX_RATIO}, the length of the last element over that of the first; got ${shown(ratio)}.`,
+    );
+  }
+  if (typeof symmetric !== "boolean") {
+    problems.push(`${label}.symmetric must be true or false; got ${shown(symmetric)}.`);
+  }
+  if (problems.length > before) return even(1);
+  // One element, or two that mirror each other, have nothing to grade
+  return ratio === 1 || count <= (symmetric ? 2 : 1) ? even(count) : { count, ratio, symmetric };
+}
+
+/**
+ * Function to read the number of elements from the mesh `size`: the edge length over it
+ */
+function sizeCount(length, size, problems) {
   if (!(Number.isFinite(size) && size > 0)) {
     problems.push(`size must be a positive number, the length of an element side; got ${shown(size)}.`);
     return 1;
   }
   return Math.max(1, Math.round(length / size));
+}
+
+/**
+ * Function to read the division of an edge from the mesh configuration: `divisions`, or the edge length over
+ * `size`
+ */
+function edgeDivision(length, size, division, label, problems) {
+  if (division !== undefined) return readDivision(division, label, problems);
+  return { count: sizeCount(length, size, problems), ratio: 1, symmetric: false };
+}
+
+/**
+ * Function to place the nodes of an edge, from 0 to 1. The lengths of graded elements form a geometric series, each
+ * a constant factor longer than the one before it. The middle node of a quadratic element is always in its middle:
+ * away from it the mapping of the element would not be constant along the side
+ * @param {{ count: number, ratio: number, symmetric: boolean }} division - The division, from readDivision
+ * @param {boolean} quadratic - Quadratic elements, with a middle node
+ * @returns {number[]} The positions of the nodes
+ */
+function nodePositions({ count, ratio, symmetric }, quadratic) {
+  const intervals = quadratic ? 2 * count : count;
+  if (ratio === 1) return Array.from({ length: intervals + 1 }, (_, i) => i / intervals);
+  // The steps of the series between its first element and its last, or the middle one
+  const steps = symmetric ? Math.ceil(count / 2) - 1 : count - 1;
+  const lengths = Array.from(
+    { length: count },
+    (_, i) => ratio ** ((symmetric ? Math.min(i, count - 1 - i) : i) / steps),
+  );
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  const positions = [0];
+  let sum = 0;
+  lengths.forEach((length, i) => {
+    const start = positions[positions.length - 1];
+    sum += length;
+    const end = i === count - 1 ? 1 : sum / total;
+    if (quadratic) positions.push((start + end) / 2);
+    positions.push(end);
+  });
+  return positions;
 }
 
 function checkElementOrder(elementOrder, problems) {
@@ -54,7 +131,8 @@ function checkElementOrder(elementOrder, problems) {
  * @param {"linear" | "quadratic"} [options.elementOrder="linear"] - "linear" (2-node) or "quadratic" (3-node)
  *  elements
  * @param {number} [options.size] - The length of the elements (rounded to a whole number of elements)
- * @param {number} [options.divisions] - The number of elements, instead of `size`
+ * @param {Division} [options.divisions] - The number of elements, instead of `size`, or
+ *  `{ count, ratio, symmetric }` for graded elements, from the left to the right
  * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
  * @throws {FEAScriptError} "INVALID_INPUT" for a setting out of range
  */
@@ -64,16 +142,17 @@ export function generateLineMesh(length, { elementOrder = "linear", size, divisi
     problems.push(`line must be a positive number, the length of the domain; got ${shown(length)}.`);
   }
   checkElementOrder(elementOrder, problems);
-  const numElements = divisionCount(length, size, divisions, "divisions", problems);
+  const division = edgeDivision(length, size, divisions, "divisions", problems);
+  const numElements = division.count;
   FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
   const quadratic = elementOrder === "quadratic";
   const totalNodes = quadratic ? 2 * numElements + 1 : numElements + 1;
-  const nodesXCoordinates = [];
   const step = length / numElements / (quadratic ? 2 : 1);
-  for (let nodeIndex = 0; nodeIndex < totalNodes; nodeIndex++) {
-    nodesXCoordinates.push(nodeIndex * step);
-  }
+  const nodesXCoordinates =
+    division.ratio === 1
+      ? Array.from({ length: totalNodes }, (_, nodeIndex) => nodeIndex * step)
+      : nodePositions(division, quadratic).map((position) => position * length);
   nodesXCoordinates[totalNodes - 1] = length;
 
   /**
@@ -104,26 +183,30 @@ export function generateLineMesh(length, { elementOrder = "linear", size, divisi
 }
 
 /**
- * Function to map a grid of nx by ny quadrilateral elements onto a convex four-sided shape by its corners (a
+ * Function to map a grid of quadrilateral elements onto a convex four-sided shape by its corners (a
  * bilinear map of the unit square), so that the rows of nodes run from the edge P0-P1 to the edge P3-P2 and the
  * columns from the edge P3-P0 to the edge P1-P2. The nodes are numbered column by column, along y first: the node
  * (ix, iy) is ix * totalNodesY + iy. The elements are numbered the same way: the element (ex, ey) is ex * ny + ey
  * @param {number[][]} corners - The corners P0, P1, P2, P3, counter-clockwise
- * @param {number} numElementsX - The number of elements along P0-P1
- * @param {number} numElementsY - The number of elements along P0-P3
+ * @param {object} divisionX - The division along P0-P1, from readDivision
+ * @param {object} divisionY - The division along P0-P3
  * @param {boolean} quadratic - 9-node elements instead of 4-node ones
  * @returns {object} `{ nodesXCoordinates, nodesYCoordinates, nodalNumbering, totalNodesX, totalNodesY }`, with
  *  the node numbers in nodalNumbering starting at 1
  */
-function mapGrid([P0, P1, P2, P3], numElementsX, numElementsY, quadratic) {
-  const totalNodesX = quadratic ? 2 * numElementsX + 1 : numElementsX + 1;
-  const totalNodesY = quadratic ? 2 * numElementsY + 1 : numElementsY + 1;
+function mapGrid([P0, P1, P2, P3], divisionX, divisionY, quadratic) {
+  const numElementsX = divisionX.count;
+  const numElementsY = divisionY.count;
+  const positionsX = nodePositions(divisionX, quadratic);
+  const positionsY = nodePositions(divisionY, quadratic);
+  const totalNodesX = positionsX.length;
+  const totalNodesY = positionsY.length;
   const nodesXCoordinates = new Array(totalNodesX * totalNodesY);
   const nodesYCoordinates = new Array(totalNodesX * totalNodesY);
   for (let nodeIndexX = 0; nodeIndexX < totalNodesX; nodeIndexX++) {
-    const s = nodeIndexX / (totalNodesX - 1);
+    const s = positionsX[nodeIndexX];
     for (let nodeIndexY = 0; nodeIndexY < totalNodesY; nodeIndexY++) {
-      const t = nodeIndexY / (totalNodesY - 1);
+      const t = positionsY[nodeIndexY];
       const node = nodeIndexX * totalNodesY + nodeIndexY;
       // Bilinear map of the unit square onto the shape
       nodesXCoordinates[node] =
@@ -188,8 +271,9 @@ function mapGrid([P0, P1, P2, P3], numElementsX, numElementsY, quadratic) {
  *  elements
  * @param {number} [options.size] - The length of an element side; each side of the shape is divided into
  *  round(length / size) elements, the longer of two opposite sides deciding
- * @param {[number, number]} [options.divisions] - [nx, ny], the number of elements along the bottom and the left
- *  side, instead of `size`
+ * @param {[Division, Division]} [options.divisions] - [nx, ny], the number of elements along the bottom and the
+ *  left side, instead of `size`, each also as `{ count, ratio, symmetric }` for graded elements, from the first
+ *  corner of the shape
  * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
  * @throws {FEAScriptError} "INVALID_INPUT" for a shape that is not a quadrilateral or a setting out of range
  */
@@ -259,14 +343,14 @@ export function generateQuadrilateralMesh(geometry, options) {
   }
   const [P0, P1, P2, P3] = corners;
   const length = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const numElementsX = divisionCount(
+  const divisionX = edgeDivision(
     Math.max(length(P0, P1), length(P3, P2)),
     size,
     divisions?.[0],
     "divisions[0]",
     problems,
   );
-  const numElementsY = divisionCount(
+  const divisionY = edgeDivision(
     Math.max(length(P1, P2), length(P0, P3)),
     size,
     divisions?.[1],
@@ -278,10 +362,12 @@ export function generateQuadrilateralMesh(geometry, options) {
   const quadratic = elementOrder === "quadratic";
   const { nodesXCoordinates, nodesYCoordinates, nodalNumbering, totalNodesX, totalNodesY } = mapGrid(
     [P0, P1, P2, P3],
-    numElementsX,
-    numElementsY,
+    divisionX,
+    divisionY,
     quadratic,
   );
+  const numElementsX = divisionX.count;
+  const numElementsY = divisionY.count;
 
   // The sides of the reference element: 0 bottom, 1 left, 2 top, 3 right. The side names are the edge names of
   // the shape: edge 0 (P0 to P1) is the bottom, edge 1 the right, edge 2 the top and edge 3 the left
@@ -323,15 +409,16 @@ export function generateQuadrilateralMesh(geometry, options) {
  * Function to generate a mesh of quadrilateral elements in a domain made of blocks (see readBlocks in
  * geometry.js): each block is meshed as a four-sided shape (see generateQuadrilateralMesh), and the nodes of the
  * edges the blocks share are merged, so that the mesh is conforming. Two blocks that share an edge have the same
- * number of elements along it, and so do the opposite edges of a block: these edges form chains through the
- * domain, each with one number of elements
+ * number of elements along it, with the same grading, and so do the opposite edges of a block: these edges form
+ * chains through the domain, each with one division
  * @param {object} geometry - The normalized geometry, of kind "blocks"
  * @param {object} options - The mesh settings
  * @param {"linear" | "quadratic"} options.elementOrder - The element order
  * @param {number} [options.size] - The length of an element side; each chain of edges takes the largest
  *  round(length / size) of its edges
  * @param {Array} [options.divisions] - [nx, ny] for every block, or a list of one [nx, ny] per block: the number
- *  of elements along the edges P0-P1 and P0-P3 of the block (its first edge and its last, counter-clockwise)
+ *  of elements along the edges P0-P1 and P0-P3 of the block (its first edge and its last, counter-clockwise), each
+ *  also as `{ count, ratio, symmetric }` for graded elements, from the first corner of the block
  * @returns {Mesh} The mesh, for `model.setMesh(mesh)`
  * @throws {FEAScriptError} "INVALID_INPUT" for divisions that do not match along shared edges, or a setting out
  *  of range
@@ -363,19 +450,32 @@ function generateBlockMesh(geometry, { elementOrder, size, divisions }) {
   FEAScriptError.throwIfAny("INVALID_INPUT", problems);
 
   // The edges of block b: 4 b + i, edge i from corner i to corner i + 1. Edges 0 and 2 of a block take nx
-  // elements, edges 1 and 3 take ny. Join, in chains, the opposite edges of each block and the shared edges
+  // elements, edges 1 and 3 take ny. Join, in chains, the opposite edges of each block and the shared edges. An
+  // edge runs counter-clockwise around its block, so both kinds of pairs run in opposite directions; flipped tells
+  // whether an edge runs against its parent, for the ratio of graded elements
   const edgeCount = 4 * blocks.length;
   const parent = Array.from({ length: edgeCount }, (_, i) => i);
+  const flipped = new Array(edgeCount).fill(false);
+  // The root of an edge, and whether the edge runs against it
   const find = (i) => {
+    let against = false;
     while (parent[i] !== i) {
+      flipped[i] = flipped[i] !== flipped[parent[i]];
       parent[i] = parent[parent[i]];
+      against = against !== flipped[i];
       i = parent[i];
     }
-    return i;
+    return { root: i, against };
   };
   const join = (i, j) => {
-    parent[find(i)] = find(j);
+    const a = find(i);
+    const b = find(j);
+    if (a.root === b.root) return;
+    parent[a.root] = b.root;
+    flipped[a.root] = a.against === b.against;
   };
+  // A division in the other direction
+  const turn = (division) => (division.symmetric ? division : { ...division, ratio: 1 / division.ratio });
   blocks.forEach((block, b) => {
     join(4 * b, 4 * b + 2);
     join(4 * b + 1, 4 * b + 3);
@@ -391,47 +491,56 @@ function generateBlockMesh(geometry, { elementOrder, size, divisions }) {
     return `the edge of ${block.label} from (${ax}, ${ay}) to (${bx}, ${by})`;
   };
 
-  // The number of elements of each chain
-  const chainCount = new Map();
+  // The division of each chain, in the direction of its root
+  const chainDivision = new Map();
   const chainEdge = new Map();
-  for (let e = 0; e < edgeCount; e++) {
-    const b = Math.floor(e / 4);
-    const i = e % 4;
-    const root = find(e);
-    let count;
-    if (blockDivisions) {
-      count = blockDivisions[b][i % 2];
-      if (!(Number.isInteger(count) && count > 0)) {
-        if (i < 2) {
-          problems.push(
-            `divisions${
-              divisions === blockDivisions ? `[${b}]` : ""
-            }[${i}] must be a positive integer; got ${shown(count)}.`,
-          );
-        }
+  const isSameGrading = (a, b) => a.symmetric === b.symmetric && Math.abs(Math.log(a.ratio / b.ratio)) < 1e-9;
+  const gradingText = ({ ratio, symmetric }) =>
+    ratio === 1
+      ? "even elements"
+      : `${symmetric ? "symmetric elements of " : ""}ratio ${Number(ratio.toPrecision(6))}`;
+  const matchText = "(they are opposite edges of a block or a shared edge, or joined through them)";
+  for (let b = 0; b < blocks.length; b++) {
+    // Read once for the two edges of each direction, so that a problem is reported once
+    const divisionsOfBlock = blockDivisions?.[b].map((division, k) =>
+      readDivision(division, `divisions${divisions === blockDivisions ? `[${b}]` : ""}[${k}]`, problems),
+    );
+    for (let i = 0; i < 4; i++) {
+      const e = 4 * b + i;
+      const { root, against } = find(e);
+      const known = chainDivision.get(root);
+      if (!divisionsOfBlock) {
+        const [ax, ay] = blocks[b].corners[i];
+        const [bx, by] = blocks[b].corners[(i + 1) % 4];
+        const count = sizeCount(Math.hypot(bx - ax, by - ay), size, problems);
+        chainDivision.set(root, { count: Math.max(known?.count ?? 0, count), ratio: 1, symmetric: false });
         continue;
       }
-      if (chainCount.has(root) && chainCount.get(root) !== count) {
-        if (i < 2) {
-          problems.push(
-            `${edgeText(e)} has ${count} elements, but ${edgeText(
-              chainEdge.get(root),
-            )}, which must have as many (they are opposite edges of a block or a shared edge, or joined through them), has ${chainCount.get(
-              root,
-            )}.`,
-          );
-        }
-        continue;
-      }
-      if (!chainCount.has(root)) {
-        chainCount.set(root, count);
+      // Along the edge: edges 2 and 3 run back to the first corner, and in a block given clockwise edge 0 runs
+      // against the first edge of the input
+      let division = divisionsOfBlock[i % 2];
+      if (i >= 2 !== (blocks[b].clockwise && i % 2 === 0)) division = turn(division);
+      if (!known) {
+        chainDivision.set(root, against ? turn(division) : division);
         chainEdge.set(root, e);
+        continue;
       }
-    } else {
-      const [ax, ay] = blocks[b].corners[i];
-      const [bx, by] = blocks[b].corners[(i + 1) % 4];
-      count = divisionCount(Math.hypot(bx - ax, by - ay), size, undefined, "", problems);
-      chainCount.set(root, Math.max(chainCount.get(root) ?? 0, count));
+      if (i >= 2) continue; // The opposite edge has been compared
+      const first = chainEdge.get(root);
+      const expected = against ? turn(known) : known;
+      if (expected.count !== division.count) {
+        problems.push(
+          `${edgeText(e)} has ${division.count} elements, but ${edgeText(
+            first,
+          )}, which must have as many ${matchText}, has ${known.count}.`,
+        );
+      } else if (!isSameGrading(expected, division)) {
+        problems.push(
+          `${edgeText(e)} has ${gradingText(division)}, but it needs ${gradingText(
+            expected,
+          )} in this direction to match ${edgeText(first)} ${matchText}.`,
+        );
+      }
     }
   }
   FEAScriptError.throwIfAny("INVALID_INPUT", [...new Set(problems)]);
@@ -442,9 +551,13 @@ function generateBlockMesh(geometry, { elementOrder, size, divisions }) {
   const Y = [];
   const elements = [];
   const grids = blocks.map((block, b) => {
-    const nx = chainCount.get(find(4 * b));
-    const ny = chainCount.get(find(4 * b + 1));
-    const grid = mapGrid(block.corners, nx, ny, quadratic);
+    // Edge 0 runs along x in the grid of the block, and edge 1 along y
+    const [divisionX, divisionY] = [4 * b, 4 * b + 1].map((e) => {
+      const { root, against } = find(e);
+      return against ? turn(chainDivision.get(root)) : chainDivision.get(root);
+    });
+    const [nx, ny] = [divisionX.count, divisionY.count];
+    const grid = mapGrid(block.corners, divisionX, divisionY, quadratic);
     const offset = X.length;
     X.push(...grid.nodesXCoordinates);
     Y.push(...grid.nodesYCoordinates);

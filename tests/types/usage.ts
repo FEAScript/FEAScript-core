@@ -340,6 +340,16 @@ model.addBoundaryCondition("top", { type: "constantTemp", temperature: 20 });
 model.setMeshConfig({ elements: "hexahedra" });
 // @ts-expect-error: a rectangle has two sides
 model.setGeometry({ rectangle: [1, 2, 3] });
+model.setMeshConfig({ divisions: { count: 20, ratio: 10 } });
+model.setMeshConfig({ divisions: [{ count: 20, ratio: 0.1, symmetric: true }, 8] });
+model.setMeshConfig({
+  divisions: [
+    [{ count: 4, ratio: 2 }, 8],
+    [4, 8],
+  ],
+});
+// @ts-expect-error: graded divisions need a count
+model.setMeshConfig({ divisions: { ratio: 10 } });
 // @ts-expect-error: the divisions of a block are a pair [nx, ny]
 model.setMeshConfig({ elements: "quadrilaterals", divisions: [[4, 4, 4]] });
 // @ts-expect-error: the result has no "solution" property

@@ -484,7 +484,8 @@ function readBlocks(blocks, problems) {
         return;
       }
     }
-    read.push({ label, corners, names, explicit, neighbours: [null, null, null, null] });
+    const clockwise = signedArea < 0;
+    read.push({ label, corners, names, explicit, clockwise, neighbours: [null, null, null, null] });
   });
   if (problems.length > 0) return null;
 
