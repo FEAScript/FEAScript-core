@@ -322,16 +322,18 @@ export type Mesh = {
      */
     elementSets: Record<string, number[]>;
     /**
-     * - Imported meshes: the elements of types that this version cannot use, left out
+     * - Imported meshes: what of the file was left out, and what was
+     * changed
      */
-    importReport?: {
-        skippedElements: Array<{
-            gmshType: number;
-            name: string;
-            dimension: number;
-            count: number;
-        }>;
-    } | undefined;
+    importReport?: MeshImportReport | undefined;
+    /**
+     * - Meshes of a VTU file: its point arrays, one entry per node
+     */
+    pointFields?: Record<string, MeshField> | undefined;
+    /**
+     * - Meshes of a VTU file: its cell arrays, one entry per element
+     */
+    cellFields?: Record<string, MeshField> | undefined;
     /**
      * - Deprecated: use nodes.x
      */
@@ -354,8 +356,89 @@ export type Mesh = {
     elementShape?: string | undefined;
 };
 /**
+ * A field read with a mesh
+ */
+export type MeshField = {
+    /**
+     * - The number of values per node or element: 1 for a scalar, 3 for a vector of VTK
+     */
+    components: number;
+    /**
+     * - The values, those of one node or element after another
+     */
+    values: number[];
+};
+/**
+ * What importMesh left out of a file, and what it changed. Plain data, kept with the mesh
+ */
+export type MeshImportReport = {
+    /**
+     * - The format of the file
+     */
+    format: "msh" | "inp" | "vtu";
+    /**
+     * - The keywords, sections
+     * or arrays of the file that are not read, how many times each comes, and the line of the first (null when it is
+     * not known)
+     */
+    skippedKeywords: Array<{
+        name: string;
+        count: number;
+        line: number | null;
+    }>;
+    /**
+     * - The elements of types that this version cannot use
+     */
+    skippedElements: Array<{
+        name: string;
+        dimension: number | null;
+        count: number;
+        line: number | null;
+        gmshType?: number;
+    }>;
+    /**
+     * - The sets, surfaces and groups left out, whole or in part: why, and how many members (0 when the
+     * number is not known)
+     */
+    skippedSets: Array<{
+        name: string;
+        kind: string;
+        reason: string;
+        count: number;
+        line: number | null;
+    }>;
+    /**
+     * - What was changed: "renumberedNodes",
+     * "removedNodes", "movedNodes", "reversedElements", "addedCenterNodes" or "linesAsBoundaries"
+     */
+    changes: Array<{
+        type: string;
+        count: number;
+        message: string;
+    }>;
+    /**
+     * - What to check before a solve:
+     * "incompleteBoundary", "coincidentNodes" or "axisymmetricElements"
+     */
+    warnings: Array<{
+        type: string;
+        count: number;
+        message: string;
+    }>;
+};
+/**
+ * Options of importMesh
+ */
+export type ImportMeshOptions = {
+    /**
+     * - The format of the file. Without it, the extension of the file name
+     * tells it
+     */
+    format?: "msh" | "inp" | "vtu" | undefined;
+};
+/**
  * A mesh to give setMesh: a mesh in the common structure (built by hand, or loaded from JSON), a mesh of a
- * mesher or importGmshMesh, or a mesh object of FEAScript 0.4
+ * mesher or importMesh, or a mesh object of FEAScript 0.4
  */
 export type MeshInput = Mesh | (Pick<Mesh, "dimension" | "nodes" | "elementBlocks"> & {
     version?: number;
