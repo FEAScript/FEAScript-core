@@ -13,6 +13,10 @@ import { solveLinearStep } from "./linearSystemSolver.js";
 import { basicLog, warnLog } from "../utilities/logging.js";
 import { runFrontalSolver } from "./frontalSolver.js";
 
+// The iterations diverge when an increment is this many times larger than the size of the problem (see
+// newtonRaphsonSteps)
+const divergenceFactor = 100;
+
 /**
  * Function to solve a system of non-linear equations using the Newton-Raphson method
  * @param {function} assembleMat - Matrix assembler based on the physical model
@@ -64,6 +68,7 @@ export function* newtonRaphsonSteps(assembleMat, context = {}) {
   let jacobianMatrix = [];
   let residualVector = [];
   let linearIterations = null;
+  let divergenceLimit = null; // Set at the first increment
 
   // Extract context
   const { maxIterations = 100, tolerance = 1e-4 } = context;
@@ -121,14 +126,18 @@ export function* newtonRaphsonSteps(assembleMat, context = {}) {
     // Norm for each iteration
     basicLog(`Newton-Raphson iteration ${iterations + 1}: Error norm = ${errorNorm.toExponential(4)}`);
 
+    iterations++;
+
+    // The norm of an increment grows with the values of the solution and with the number of nodes, so an increment
+    // is large only next to the first one, which goes from the initial solution to about the size of the solution
+    divergenceLimit ??= divergenceFactor * Math.max(1, errorNorm, euclideanNorm(solutionVector));
+
     if (errorNorm <= tolerance) {
       converged = true;
-    } else if (errorNorm > 1e2) {
+    } else if (!(errorNorm <= divergenceLimit)) {
       warnLog(`Newton-Raphson iterations diverge (error norm ${errorNorm.toExponential(4)}); stopping.`);
       break;
     }
-
-    iterations++;
   }
 
   return {

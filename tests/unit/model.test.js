@@ -62,6 +62,11 @@
  *  - Preconditioner: the one set, or the default ("ic0" for "pcg", "ilu0" for "gmres"), for "pcg" and "gmres",
  *    null for the other methods
  *
+ * Newton-Raphson divergence limit:
+ *  - The nonlinear general form PDE converges for large values and on fine meshes, with "lusolve" and "frontal"
+ *  - Front propagation converges in domains of 20 and 1000 units
+ *  - A problem without a solution (Bratu, above its critical value) still throws NOT_CONVERGED
+ *
  * Worker model options, sent through the same steps as in the worker (serializeFunctions, structured clone,
  * deserializeFunctions):
  *  - Arrow functions, function expressions and methods are rebuilt and can be called
@@ -2080,6 +2085,91 @@ function assert(condition, message) {
   assert(
     !nodeWarnings.some((message) => message.includes("already exists")),
     `solves that throw leave no timer running (got ${nodeWarnings.join(" | ")})`,
+  );
+}
+
+{
+  basicLog("");
+  basicLog("Newton-Raphson divergence limit");
+  // u'' = 0 with the same value at both ends, so the solution is that value
+  const constantSolution = (value, divisions, method) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("generalFormPDE", {
+      nonlinear: true,
+      coefficientFunctions: { A: 1, B: 0, C: 0, D: 0, dDdu: 0 },
+      solver: { method },
+    });
+    model.setGeometry({ line: 1 });
+    model.setMeshConfig({ divisions });
+    model.addBoundaryCondition("left", { type: "constantValue", value });
+    model.addBoundaryCondition("right", { type: "constantValue", value });
+    return model.solve().solutionVector;
+  };
+  for (const method of ["lusolve", "frontal"]) {
+    for (const [value, divisions] of [
+      [50, 10],
+      [300, 1000],
+      [1, 20000],
+    ]) {
+      let largestError = Infinity;
+      try {
+        largestError = constantSolution(value, divisions, method).reduce(
+          (largest, u) => Math.max(largest, Math.abs(u - value)),
+          0,
+        );
+      } catch (error) {
+        errorLog(error.message);
+      }
+      assert(
+        largestError < 1e-8 * value,
+        `nonlinear PDE, u = ${value}, ${divisions} elements, "${method}": largest error ${largestError}`,
+      );
+    }
+  }
+
+  for (const length of [20, 1000]) {
+    const model = new FEAScriptModel();
+    model.setModelConfig("frontPropagation");
+    model.setGeometry({ line: length });
+    model.setMeshConfig({ divisions: 400 });
+    model.addBoundaryCondition("left", { type: "constantValue", value: 0 });
+    let end = NaN;
+    try {
+      end = model.solve().solutionVector.at(-1);
+    } catch (error) {
+      errorLog(error.message);
+    }
+    assert(
+      Math.abs(end - length) < 0.01 * length,
+      `front propagation over ${length} units: distance ${end} at the end`,
+    );
+  }
+
+  // Bratu: u'' + λ exp(u) = 0 has no solution for λ above 3.51
+  const bratu = new FEAScriptModel();
+  bratu.setModelConfig("generalFormPDE", {
+    nonlinear: true,
+    coefficientFunctions: {
+      A: 1,
+      B: 0,
+      C: 0,
+      D: (x, u) => -10 * Math.exp(u),
+      dDdu: (x, u) => -10 * Math.exp(u),
+    },
+  });
+  bratu.setGeometry({ line: 1 });
+  bratu.setMeshConfig({ divisions: 20 });
+  bratu.addBoundaryCondition("left", { type: "constantValue", value: 0 });
+  bratu.addBoundaryCondition("right", { type: "constantValue", value: 0 });
+  let bratuError = null;
+  try {
+    bratu.solve();
+  } catch (error) {
+    bratuError = error;
+  }
+  assert(
+    bratuError?.code === "NOT_CONVERGED",
+    `a problem without a solution throws NOT_CONVERGED (got ${bratuError?.code}: ${bratuError?.message})`,
   );
 }
 

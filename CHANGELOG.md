@@ -208,6 +208,11 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- The nonlinear general-form PDE and front propagation no longer stop with `NOT_CONVERGED` when the values of the
+  solution are large or the mesh is fine. The Newton-Raphson iterations were taken to diverge at an increment above
+  100, whatever the size of the problem: `u = 50` at both ends of a line, or a front in a domain of 20 m, failed at
+  the first iterations. The limit is now 100 times the first increment, or the size of the initial solution if that
+  is larger. The error message also counts the iteration that diverged
 - The `"pcg"` solver, the default of heat conduction, no longer stops too early with small coefficients. Its residual
   was measured against the whole right-hand side, where the prescribed values count in full whatever the
   coefficients: a plate between 600 K and 300 K with a conductivity of `2.6e-5` W/(mm·K) was up to 1.2 K off. The
