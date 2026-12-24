@@ -94,8 +94,40 @@
 
         // 3. Solve in the worker: checks that feascript-worker.esm.js is found next to the bundle
         try {
-          const worker = new FEAScriptWorker();
-          await worker.ping();
+          const createdBlobUrls = new Set();
+          const revokedBlobUrls = new Set();
+          const originalCreateObjectURL = URL.createObjectURL;
+          const originalRevokeObjectURL = URL.revokeObjectURL;
+
+          URL.createObjectURL = function (blob) {
+            const url = originalCreateObjectURL.call(URL, blob);
+            createdBlobUrls.add(url);
+            return url;
+          };
+
+          URL.revokeObjectURL = function (url) {
+            revokedBlobUrls.add(url);
+            return originalRevokeObjectURL.call(URL, url);
+          };
+
+          let worker;
+          try {
+            worker = new FEAScriptWorker();
+            await worker.ping();
+          } finally {
+            URL.createObjectURL = originalCreateObjectURL;
+            URL.revokeObjectURL = originalRevokeObjectURL;
+          }
+
+          const blobUrlRevoked =
+            createdBlobUrls.size > 0 &&
+            [...createdBlobUrls].every((url) => revokedBlobUrls.has(url));
+
+          report(
+            "Worker Blob URL is revoked after startup",
+            blobUrlRevoked,
+            `${revokedBlobUrls.size}/${createdBlobUrls.size} URLs revoked`,
+          );
           await worker.setModelConfig("heatConduction", { solver: { method: "lusolve" } });
           await worker.setGeometry(geometry);
           await worker.setMeshConfig(mesh);
@@ -117,7 +149,6 @@
         } catch (error) {
           report("Worker solve", false, error.message);
         }
-
         // 3b. Triangles with a size function in the worker: the function is sent as its source, and the
         // model information sent back plots the generated mesh
         try {
