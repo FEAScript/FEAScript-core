@@ -17,6 +17,9 @@ import { runFrontalSolver } from "./frontalSolver.js";
 // newtonRaphsonSteps)
 const divergenceFactor = 100;
 
+// An increment this small is rounding, whatever the size of the solution (e.g. of a solution that is zero)
+const smallestIncrement = 1e-12;
+
 /**
  * Function to solve a system of non-linear equations using the Newton-Raphson method
  * @param {function} assembleMat - Matrix assembler based on the physical model
@@ -69,6 +72,7 @@ export function* newtonRaphsonSteps(assembleMat, context = {}) {
   let residualVector = [];
   let linearIterations = null;
   let divergenceLimit = null; // Set at the first increment
+  let solutionSize = 0; // The largest norm of the iterates and increments so far
 
   // Extract context
   const { maxIterations = 100, tolerance = 1e-4 } = context;
@@ -130,10 +134,14 @@ export function* newtonRaphsonSteps(assembleMat, context = {}) {
 
     // The norm of an increment grows with the values of the solution and with the number of nodes, so an increment
     // is large only next to the first one, which goes from the initial solution to about the size of the solution
-    divergenceLimit ??= divergenceFactor * Math.max(1, errorNorm, euclideanNorm(solutionVector));
+    solutionSize = Math.max(solutionSize, errorNorm, euclideanNorm(solutionVector));
+    divergenceLimit ??= divergenceFactor * Math.max(1, solutionSize);
 
-    if (errorNorm <= tolerance) {
+    // The tolerance is on the increment, and relative to the solution when that is smaller than 1: a solution of
+    // about the size of the tolerance would otherwise converge before it is computed
+    if (errorNorm <= Math.max(tolerance * Math.min(1, solutionSize), smallestIncrement)) {
       converged = true;
+      axpy(1.0, deltaX, solutionVector); // The last increment, already computed, belongs to the solution
     } else if (!(errorNorm <= divergenceLimit)) {
       warnLog(`Newton-Raphson iterations diverge (error norm ${errorNorm.toExponential(4)}); stopping.`);
       break;

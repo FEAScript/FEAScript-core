@@ -208,6 +208,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- A nonlinear model with a very small solution no longer gives zeros. The Newton-Raphson tolerance (`1e-4`) was
+  compared with the increment whatever the size of the solution, and the last increment was not added, so
+  `u = 1e-5` at both ends of a line gave 0. The tolerance is now relative to the solution when its norm is below 1,
+  and the last increment is added
 - The nonlinear general-form PDE and front propagation no longer stop with `NOT_CONVERGED` when the values of the
   solution are large or the mesh is fine. The Newton-Raphson iterations were taken to diverge at an increment above
   100, whatever the size of the problem: `u = 50` at both ends of a line, or a front in a domain of 20 m, failed at

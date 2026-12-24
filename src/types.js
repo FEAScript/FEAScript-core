@@ -348,7 +348,8 @@
  * The settings of the Newton-Raphson method, for the nonlinear models
  * @typedef {object} NewtonOptions
  * @property {number} [maxIterations] - Iteration limit
- * @property {number} [tolerance] - Tolerance on the norm of the increment
+ * @property {number} [tolerance] - Tolerance on the norm of the increment, relative to that of the solution when the
+ *  solution is smaller than 1
  */
 
 /**

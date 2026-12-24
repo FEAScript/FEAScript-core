@@ -62,7 +62,9 @@
  *  - Preconditioner: the one set, or the default ("ic0" for "pcg", "ilu0" for "gmres"), for "pcg" and "gmres",
  *    null for the other methods
  *
- * Newton-Raphson divergence limit:
+ * Newton-Raphson convergence:
+ *  - A small solution is computed, not taken as converged at zero, also of a strongly nonlinear problem; a
+ *    solution of zero converges
  *  - The nonlinear general form PDE converges for large values and on fine meshes, with "lusolve" and "frontal"
  *  - Front propagation converges in domains of 20 and 1000 units
  *  - A problem without a solution (Bratu, above its critical value) still throws NOT_CONVERGED
@@ -2090,7 +2092,7 @@ function assert(condition, message) {
 
 {
   basicLog("");
-  basicLog("Newton-Raphson divergence limit");
+  basicLog("Newton-Raphson convergence");
   // u'' = 0 with the same value at both ends, so the solution is that value
   const constantSolution = (value, divisions, method) => {
     const model = new FEAScriptModel();
@@ -2110,6 +2112,8 @@ function assert(condition, message) {
       [50, 10],
       [300, 1000],
       [1, 20000],
+      [1e-5, 10],
+      [1e-9, 10],
     ]) {
       let largestError = Infinity;
       try {
@@ -2126,6 +2130,36 @@ function assert(condition, message) {
       );
     }
   }
+
+  // u = s v(x), with v'' = 20 v³ + d(x) and v = 1 + sin(πx): the relative error must not depend on the scale s
+  for (const scale of [1, 1e-5, 1e-8]) {
+    const exact = (x) => 1 + Math.sin(Math.PI * x);
+    const model = new FEAScriptModel();
+    model.setModelConfig("generalFormPDE", {
+      nonlinear: true,
+      coefficientFunctions: {
+        A: 1,
+        B: 0,
+        C: 0,
+        D: (x, u) =>
+          scale * (20 * (u / scale) ** 3 - Math.PI ** 2 * Math.sin(Math.PI * x) - 20 * exact(x) ** 3),
+        dDdu: (x, u) => 60 * (u / scale) ** 2,
+      },
+    });
+    model.setGeometry({ line: 1 });
+    model.setMeshConfig({ elementOrder: "quadratic", divisions: 40 });
+    model.addBoundaryCondition("left", { type: "constantValue", value: scale });
+    model.addBoundaryCondition("right", { type: "constantValue", value: scale });
+    const result = model.solve();
+    const relativeError = Math.max(
+      ...result.mesh.nodes.x.map((x, i) => Math.abs(result.solutionVector[i] / scale - exact(x))),
+    );
+    assert(relativeError < 1e-5, `nonlinear PDE of size ${scale}: largest relative error ${relativeError}`);
+  }
+  assert(
+    constantSolution(0, 10, "lusolve").every((u) => u === 0),
+    "nonlinear PDE with the solution 0 converges",
+  );
 
   for (const length of [20, 1000]) {
     const model = new FEAScriptModel();

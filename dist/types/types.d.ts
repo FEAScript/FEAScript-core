@@ -618,7 +618,8 @@ export type NewtonOptions = {
      */
     maxIterations?: number | undefined;
     /**
-     * - Tolerance on the norm of the increment
+     * - Tolerance on the norm of the increment, relative to that of the solution when the
+     * solution is smaller than 1
      */
     tolerance?: number | undefined;
 };
