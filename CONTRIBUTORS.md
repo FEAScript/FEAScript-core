@@ -4,6 +4,7 @@
 
 - [Akhilesh Tiwari](https://github.com/silky-x0)
 - [AtharvVhanalkar](https://github.com/AtharvVhanalkar)
+- [Deepak](https://github.com/Deepak-01-tech)
 - [Edoardo R](https://github.com/Ed6003)
 - [Enea Cortese](https://github.com/breachato)
 - [Felipe Ferrari](https://github.com/ferrari212)
