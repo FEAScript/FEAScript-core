@@ -19,6 +19,7 @@ import {
   FEAScriptWorker,
   FEAScriptError,
   importGmshMesh,
+  importMesh,
   resultToCsv,
   downloadResultCsv,
   generateTriangleMesh,
@@ -163,6 +164,17 @@ model.setMeshConfig({
   ],
 });
 const dimension: "1D" | "2D" | null = model.getMeshDimension();
+
+// A mesh of another tool, with its import report and fields
+async function readAnyMesh(file: File, bytes: Uint8Array) {
+  model.setMesh(await importMesh(file));
+  const mesh = await importMesh(bytes, { format: "vtu" });
+  const skipped: number = mesh.importReport?.skippedElements[0].count ?? 0;
+  const values: number[] | undefined = mesh.pointFields?.temperature.values;
+  // @ts-expect-error The format is not known
+  await importMesh(file, { format: "bdf" });
+  return { skipped, values };
+}
 
 // A Gmsh mesh, read from a file
 async function readGmsh(file: File) {

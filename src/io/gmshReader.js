@@ -10,6 +10,8 @@
 // Internal imports
 import { getBoundarySides } from "../elements/basisFunctions.js";
 import { addCommonStructure } from "../mesh/meshFormat.js";
+import { readFileSource } from "./fileSource.js";
+import { countSkipped, createImportReport, logImportReport } from "./meshBuilder.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { debugLog, warnLog } from "../utilities/logging.js";
 
@@ -65,50 +67,16 @@ const gmshTypeNames = {
 };
 
 /**
- * Function to read the text of the .msh file that importGmshMesh is given
- * @param {*} file - The text itself, a File or Blob, or any object with a text() method
- * @returns {Promise<string>} The text of the file
- * @throws {FEAScriptError} "INVALID_INPUT" for anything else, and for a path given in place of the text
- */
-async function readFileText(file) {
-  if (typeof file === "string") {
-    // A path, e.g. "mesh.msh", given in place of the text: one line, with no Gmsh section in it
-    if (!file.includes("$") && !file.includes("\n") && /\.msh$/i.test(file.trim())) {
-      throw new FEAScriptError(
-        "INVALID_INPUT",
-        `importGmshMesh takes the text of a .msh file, not its path ("${file}"). In Node.js, read the file ` +
-          `first: importGmshMesh(fs.readFileSync("${file}", "utf8")).`,
-      );
-    }
-    return file;
-  }
-  if (typeof file?.text !== "function") {
-    throw new FEAScriptError(
-      "INVALID_INPUT",
-      `importGmshMesh takes the .msh file as a File or Blob, as its text, or as an object with a text() method; ` +
-        `got ${file === null ? "null" : Array.isArray(file) ? "an array" : typeof file}.`,
-    );
-  }
-  const text = await file.text();
-  if (typeof text !== "string") {
-    throw new FEAScriptError(
-      "INVALID_INPUT",
-      `The text() method of the file given to importGmshMesh must return the text of the file; got ${typeof text}.`,
-    );
-  }
-  return text;
-}
-
-/**
  * Function to import a Gmsh mesh (.msh v2.2 or v4.1 ASCII) of quadrilateral or triangular elements, in the common
- * mesh format (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups.
+ * mesh format (see mesh/meshFormat.js): the boundaries are keyed by the names of the 1D physical groups. It is
+ * `importMesh(file, { format: "msh" })`.
  *
  * The fields of the raw import of FEAScript 0.4 (nodalNumbering.quadElements and .triangleElements in the Gmsh
  * node order, boundaryNodePairs, physicalPropMap, boundaryConditions, elementTypes, gmshV, ascii, fltBytes) can
  * still be read, with a warning, until 0.7.0 at the earliest. They are not copied with the mesh (JSON, workers).
  *
  * Elements of other types, e.g. the tetrahedra of a 3D mesh or 8-node quadrilaterals, are left out with a warning
- * and listed in `mesh.importReport.skippedElements`
+ * and listed in `mesh.importReport`, with the groups and sections left out
  * @param {string | Blob | { text(): Promise<string> }} file - The .msh file: its text, a File or Blob, or any object with a text()
  *  method that resolves to the file contents
  * @returns {Promise<Mesh>} The mesh, for `model.setMesh(mesh)`
@@ -152,7 +120,7 @@ const parseGmshMesh = async (file) => {
   result.physicalNodes = {};
   result.physicalElements = {};
 
-  let content = await readFileText(file);
+  const content = await readFileSource(file, { name: "importGmshMesh", extensions: ["msh"] }).text();
   let lines = content
     .split("\n")
     .map((l) => l.trim())
@@ -228,6 +196,7 @@ const parseGmshMesh = async (file) => {
   const openSections = new Set();
   const seenSections = new Set();
   const sectionMarkers = ["MeshFormat", "PhysicalNames", "Entities", "Nodes", "Elements"];
+  result.importReport = createImportReport("msh");
   // A count that sizes the node arrays: a line cut off in the middle can leave it missing
   const readNodeCount = (text) => {
     const count = Number(text);
@@ -251,6 +220,9 @@ const parseGmshMesh = async (file) => {
         openSections.add(marker);
         seenSections.add(marker);
       }
+    } else if (section === "" && /^\$(?!End)[A-Za-z]/.test(line)) {
+      // A section the reader does not use, e.g. $Periodic or $NodeData
+      countSkipped(result.importReport.skippedKeywords, { name: line });
     }
 
     // Section switches
@@ -605,23 +577,34 @@ const parseGmshMesh = async (file) => {
 
   debugLog(`Parsed boundary node pairs by physical tag: ${JSON.stringify(result.boundaryNodePairs)}`);
 
+  if (nodeTagToIndex && [...nodeTagToIndex].some(([tag, index]) => tag !== index)) {
+    result.importReport.changes.push({
+      type: "renumberedNodes",
+      count: nodeTagToIndex.size,
+      message:
+        "The node tags of the file have gaps or another order. The nodes are numbered from 0, as they come in the file.",
+    });
+  }
+
   // Keep only the nodes of the 2D elements, e.g. not those of left-out tetrahedra, which would leave rows of the
   // system matrix empty
   compactNodes(result);
 
-  // The elements left out, for the import report
-  result.importReport = {
-    skippedElements: Object.entries(skippedElements).map(([gmshType, { dimension, count }]) => ({
+  // What was left out, for the import report
+  result.importReport.skippedElements = Object.entries(skippedElements).map(
+    ([gmshType, { dimension, count }]) => ({
       gmshType: Number(gmshType),
       name: gmshTypeNames[gmshType] ?? `Gmsh type ${gmshType}`,
       dimension,
       count,
-    })),
-  };
+      line: null,
+    }),
+  );
   const skippedText = result.importReport.skippedElements
     .map(({ name, count }) => `${count} ${name}`)
     .join(", ");
-  if (skippedText) warnLog(`Left out the elements that this version cannot use: ${skippedText}.`);
+  reportSkippedGroups(result);
+  logImportReport(result.importReport);
 
   // Detect the mesh dimension from the highest-dimensional elements used (lower-dimensional ones are boundaries)
   result.meshDimension = `${maxElementDimension}D`;
@@ -678,7 +661,10 @@ const parseGmshMesh = async (file) => {
   return result;
 };
 
-export { importGmshMesh, parseGmshMesh };
+/** The Gmsh reader of importMesh */
+const readGmshMesh = importGmshMesh;
+
+export { importGmshMesh, parseGmshMesh, readGmshMesh };
 
 /**
  * Function to read the physical tags of an entity from its line in the $Entities section. Gmsh writes a negative
@@ -708,7 +694,11 @@ function compactNodes(result) {
   for (let node = 1; node <= totalNodes; node++) if (newNumber[node]) newNumber[node] = ++count;
   if (count === totalNodes || count === 0) return;
 
-  debugLog(`Removed ${totalNodes - count} nodes that no 2D element uses`);
+  result.importReport.changes.push({
+    type: "removedNodes",
+    count: totalNodes - count,
+    message: `${totalNodes - count} nodes that no 2D element uses were removed.`,
+  });
   ["nodesXCoordinates", "nodesYCoordinates", "nodesZCoordinates"].forEach((key) => {
     result[key] = result[key].filter((_, index) => newNumber[index + 1]);
   });
@@ -730,6 +720,36 @@ function compactNodes(result) {
   });
   result.totalNodesX = count;
   result.totalNodesY = count;
+}
+
+/**
+ * Function to add to the import report the groups that are not in the mesh: physical groups of volumes, groups
+ * whose elements were left out, and boundary lines without a named group
+ * @param {object} result - The raw import, whose report is changed in place
+ */
+function reportSkippedGroups(result) {
+  const { skippedSets } = result.importReport;
+  const members = [result.physicalNodes, result.boundaryNodePairs, result.physicalElements];
+  const kinds = ["node set", "boundary", "element set"];
+  result.physicalPropMap.forEach(({ tag, dimension, name }) => {
+    if (!Number.isInteger(tag)) return; // The number of names, the first line of the section
+    if (dimension === 3) {
+      countSkipped(skippedSets, { name, kind: "volume group", reason: "3D elements are left out" }, 0);
+    } else if (!members[dimension]?.[tag]?.length) {
+      countSkipped(skippedSets, { name, kind: kinds[dimension], reason: "no elements that are used" }, 0);
+    }
+  });
+  const named = new Set(
+    result.physicalPropMap.filter(({ dimension }) => dimension === 1).map(({ tag }) => String(tag)),
+  );
+  Object.entries(result.boundaryNodePairs).forEach(([tag, pairs]) => {
+    if (named.has(tag) || pairs.length === 0) return;
+    countSkipped(
+      skippedSets,
+      { name: tag, kind: "boundary", reason: "lines without a named physical group" },
+      pairs.length,
+    );
+  });
 }
 
 /** The raw import fields read so far, so that each one warns once */
@@ -929,6 +949,13 @@ export function toMeshObject(parsedMesh) {
         }
       });
     });
+  Object.entries(incompleteBoundaries).forEach(([name, { missingPairs }]) => {
+    parsedMesh.importReport?.warnings.push({
+      type: "incompleteBoundary",
+      count: missingPairs,
+      message: `Boundary "${name}" is incomplete: ${missingPairs} of its lines are not on an element side.`,
+    });
+  });
   debugLog(`Boundary elements by name: ${JSON.stringify(boundaryElements)}`);
 
   // The node sets: the 0D physical groups; the element sets: the 2D physical groups. A group without a name is

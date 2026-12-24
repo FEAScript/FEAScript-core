@@ -190,8 +190,10 @@
  *  conditions
  * @property {Record<string, number[]>} nodeSets - Named sets of nodes (from 0)
  * @property {Record<string, number[]>} elementSets - Named sets of elements (from 0)
- * @property {{ skippedElements: Array<{ gmshType: number, name: string, dimension: number, count: number }> }}
- *  [importReport] - Imported meshes: the elements of types that this version cannot use, left out
+ * @property {MeshImportReport} [importReport] - Imported meshes: what of the file was left out, and what was
+ *  changed
+ * @property {Record<string, MeshField>} [pointFields] - Meshes of a VTU file: its point arrays, one entry per node
+ * @property {Record<string, MeshField>} [cellFields] - Meshes of a VTU file: its cell arrays, one entry per element
  * @property {ArrayLike<number>} nodesXCoordinates - Deprecated: use nodes.x
  * @property {ArrayLike<number>} [nodesYCoordinates] - Deprecated: use nodes.y
  * @property {"1D" | "2D"} [meshDimension] - Deprecated: use dimension
@@ -200,8 +202,40 @@
  */
 
 /**
+ * A field read with a mesh
+ * @typedef {object} MeshField
+ * @property {number} components - The number of values per node or element: 1 for a scalar, 3 for a vector of VTK
+ * @property {number[]} values - The values, those of one node or element after another
+ */
+
+/**
+ * What importMesh left out of a file, and what it changed. Plain data, kept with the mesh
+ * @typedef {object} MeshImportReport
+ * @property {"msh" | "inp" | "vtu"} format - The format of the file
+ * @property {Array<{ name: string, count: number, line: number | null }>} skippedKeywords - The keywords, sections
+ *  or arrays of the file that are not read, how many times each comes, and the line of the first (null when it is
+ *  not known)
+ * @property {Array<{ name: string, dimension: number | null, count: number, line: number | null,
+ *  gmshType?: number }>} skippedElements - The elements of types that this version cannot use
+ * @property {Array<{ name: string, kind: string, reason: string, count: number, line: number | null }>}
+ *  skippedSets - The sets, surfaces and groups left out, whole or in part: why, and how many members (0 when the
+ *  number is not known)
+ * @property {Array<{ type: string, count: number, message: string }>} changes - What was changed: "renumberedNodes",
+ *  "removedNodes", "movedNodes", "reversedElements", "addedCenterNodes" or "linesAsBoundaries"
+ * @property {Array<{ type: string, count: number, message: string }>} warnings - What to check before a solve:
+ *  "incompleteBoundary", "coincidentNodes" or "axisymmetricElements"
+ */
+
+/**
+ * Options of importMesh
+ * @typedef {object} ImportMeshOptions
+ * @property {"msh" | "inp" | "vtu"} [format] - The format of the file. Without it, the extension of the file name
+ *  tells it
+ */
+
+/**
  * A mesh to give setMesh: a mesh in the common structure (built by hand, or loaded from JSON), a mesh of a
- * mesher or importGmshMesh, or a mesh object of FEAScript 0.4
+ * mesher or importMesh, or a mesh object of FEAScript 0.4
  * @typedef {Mesh | Pick<Mesh, "dimension" | "nodes" | "elementBlocks"> & {
  *  version?: number,
  *  boundaries?: Record<string, Partial<MeshBoundary> & Pick<MeshBoundary, "sides">>,

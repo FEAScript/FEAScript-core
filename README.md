@@ -25,7 +25,7 @@
 ## Features
 
 - **Physics models:** creeping (Stokes) flow, Euler–Bernoulli beam bending, front propagation, heat conduction, general-form PDE (linear and nonlinear)
-- **Geometry and meshing:** a geometry (line, rectangle, polygon with holes, or quadrilateral blocks that meet edge to edge) with named boundaries, meshed with quadrilaterals (a mapped grid in each block) or triangles (Delaunay refinement, graded by position, built on [Delaunator](https://github.com/mapbox/delaunator) and [Constrainautor](https://github.com/kninnug/Constrainautor)), and unstructured mesh import from Gmsh (`.msh`) with quadrilateral and triangular elements (linear and quadratic)
+- **Geometry and meshing:** a geometry (line, rectangle, polygon with holes, or quadrilateral blocks that meet edge to edge) with named boundaries, meshed with quadrilaterals (a mapped grid in each block) or triangles (Delaunay refinement, graded by position, built on [Delaunator](https://github.com/mapbox/delaunator) and [Constrainautor](https://github.com/kninnug/Constrainautor)), and unstructured mesh import from Gmsh (`.msh`), Abaqus and CalculiX (`.inp`) and VTK (`.vtu`), with quadrilateral and triangular elements (linear and quadratic)
 - **Solvers:** frontal, Jacobi (CPU/WebGPU), preconditioned conjugate gradient (PCG), GMRES and LU, Newton–Raphson for nonlinear systems
 - **Spatially varying coefficients:** `thermalConductivity(x, y)` and `heatSource(x, y)` can be scalars or functions, evaluated at each Gauss point
 - **Performance:** web worker support, one solve on several threads (`solveAsync`), and batch runs (`solveBatch`) that solve many variants of a model in parallel on all CPU cores, in the browser and in Node.js
@@ -117,16 +117,16 @@ When running examples from within this repository, this step isn’t needed as t
 
 ### FEAScript lite
 
-FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 195 KB (61 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 210 KB (68 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
 
 | In lite                                               | Not in lite (use the full build)                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------- |
 | Heat conduction, general-form PDE, front propagation  | Creeping flow and the Euler–Bernoulli beam (they need the LU solver) |
 | Frontal (the default in lite), Jacobi, PCG and GMRES  | `"lusolve"` and `"jacobi-gpu"`                                       |
-| Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`                                                    |
+| Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`; `.inp` and `.vtu` import                          |
 | `plotSolution`, `evaluateSolution` (Plotly for plots) | The vtk.js plots                                                     |
 
-Anything not in lite stops with a `FEAScriptError` (`"UNSUPPORTED_SOLVER"`) that says so. Lite runs on pages with a strict Content Security Policy: it makes no network requests and starts no workers. Its files have no `http://` or `https://` links, so sites that check for links can ship them as they are.
+Anything not in lite stops with a `FEAScriptError` (`"UNSUPPORTED_SOLVER"`, or `"UNSUPPORTED_MESH"` for a mesh file) that says so. Lite runs on pages with a strict Content Security Policy: it makes no network requests and starts no workers. Its files have no `http://` or `https://` links, so sites that check for links can ship them as they are.
 
 ```html
 <!-- A classic script tag: the FEAScript global, as with the full UMD build -->
@@ -202,7 +202,7 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
 - `await model.solveAsync({ threads: "auto" })` solves one model with "pcg" or "gmres" (with the "jacobi"
   preconditioner) or "jacobi" on several threads, with the result of `solve()` bit for bit; in the browser the
   threads need a cross-origin isolated page, and elsewhere it solves on one thread
-- "top" is the name of a boundary of the geometry: "left" and "right" for a line, "bottom", "right", "top" and "left" for a rectangle, the names you give the edges of a polygon, or the names of the physical groups of a Gmsh mesh
+- "top" is the name of a boundary of the geometry: "left" and "right" for a line, "bottom", "right", "top" and "left" for a rectangle, the names you give the edges of a polygon, or the names of the physical groups of a Gmsh mesh (for the other formats, see `importMesh`)
 
 Furthermore, the scripts under `examples/` contain Node.js examples. You can run them from the `FEAScript-core/` directory as follows:
 

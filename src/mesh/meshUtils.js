@@ -106,7 +106,7 @@ export function readMesh(mesh) {
   if (!mesh || typeof mesh !== "object") {
     throw new FEAScriptError(
       "INVALID_INPUT",
-      `setMesh takes the mesh of importGmshMesh, generateTriangleMesh or generateQuadrilateralMesh; got ${shown(
+      `setMesh takes the mesh of importMesh, generateTriangleMesh or generateQuadrilateralMesh; got ${shown(
         mesh,
       )}.`,
     );
@@ -133,7 +133,7 @@ export function readMesh(mesh) {
       "INVALID_INPUT",
       `The mesh is not a FEAScript mesh object: ${problems.join(
         " ",
-      )} Use importGmshMesh, generateTriangleMesh or generateQuadrilateralMesh.`,
+      )} Use importMesh, generateTriangleMesh or generateQuadrilateralMesh.`,
       problems,
     );
   }

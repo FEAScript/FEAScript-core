@@ -36,7 +36,7 @@ export function describeValue(value) {
  * The error codes, which programs can check:
  *  - "INVALID_INPUT": the model input is missing, misspelled or out of range (model, mesh settings, boundary
  *    conditions, coefficient functions)
- *  - "UNSUPPORTED_MESH": the mesh is valid, but the model or the Gmsh reader cannot use it yet
+ *  - "UNSUPPORTED_MESH": the mesh is valid, but the model or the mesh reader cannot use it yet
  *  - "MESH_TOO_FINE": the mesh generator passed its limit on the number of nodes (maxNodes) before meeting the
  *    element size and angle targets
  *  - "UNSUPPORTED_SOLVER": the solver method is unknown, or the model cannot use it, or (for "jacobi-gpu") WebGPU

@@ -9,6 +9,7 @@
 
 export { FEAScriptModel } from "./FEAScript.js";
 export { importGmshMesh } from "./io/gmshReader.js";
+export { importMesh } from "./io/meshImport.js";
 export { resultToCsv, downloadResultCsv } from "./io/csvExport.js";
 export { generateTriangleMesh } from "./mesh/triangleMesh.js";
 export { generateQuadrilateralMesh } from "./mesh/structuredMesh.js";
