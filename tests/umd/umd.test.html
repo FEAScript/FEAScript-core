@@ -120,8 +120,7 @@
           }
 
           const blobUrlRevoked =
-            createdBlobUrls.size > 0 &&
-            [...createdBlobUrls].every((url) => revokedBlobUrls.has(url));
+            createdBlobUrls.size > 0 && [...createdBlobUrls].every((url) => revokedBlobUrls.has(url));
 
           report(
             "Worker Blob URL is revoked after startup",
@@ -149,6 +148,7 @@
         } catch (error) {
           report("Worker solve", false, error.message);
         }
+
         // 3b. Triangles with a size function in the worker: the function is sent as its source, and the
         // model information sent back plots the generated mesh
         try {
