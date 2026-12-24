@@ -354,6 +354,10 @@ function assembleElementContribution(meshData, FEAData, boundaryConditionsHandle
   return true;
 }
 
+// The size of a pivot, relative to the largest entry assembled in its row, up to which the matrix is singular. In
+// singular systems rounding leaves pivots up to about 1e-13; weak convection on a small body gives pivots of 1e-8
+const pivotLimit = 1e-12;
+
 /**
  * Function to implement the frontal solver algorithm
  * @param {object} meshData - Object containing mesh data
@@ -375,6 +379,18 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
   let frontMatrix = Array.from({ length: frontWidth }, () => new Float64Array(frontWidth));
   let lastAppearanceCheck = new Uint8Array(totalNodes);
   let pivotColumnGlobalIndex; // Pivot column global index
+
+  // The largest entry assembled in the row of each node. The pivots are compared with it, not with a fixed size, so
+  // that small coefficients (e.g. a conductivity in W/(mm·K) on a line in mm) are not taken for a singular matrix
+  const rowScales = new Float64Array(totalNodes);
+  const checkPivot = (globalRowIndex, globalColumnIndex, pivotValue) => {
+    if (Math.abs(pivotValue) <= pivotLimit * rowScales[globalRowIndex - 1]) {
+      throw new FEAScriptError(
+        "SINGULAR_MATRIX",
+        `Matrix singular or ill-conditioned, currentElementIndex=${elementData.currentElementIndex}, pivotGlobalRowIndex=${globalRowIndex}, pivotColumnGlobalIndex=${globalColumnIndex}, pivotValue=${pivotValue}`,
+      );
+    }
+  };
 
   let frontDataCounter = 1;
   frontalState.writeFlag++;
@@ -487,8 +503,10 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
         let frontColumnIndex = localDestination[localColumnIndex];
         for (let localRowIndex = 0; localRowIndex < numElementNodes; localRowIndex++) {
           let frontRowIndex = rowDestination[localRowIndex];
-          frontMatrix[frontRowIndex - 1][frontColumnIndex - 1] +=
-            elementData.localJacobianMatrix[localRowIndex][localColumnIndex];
+          const value = elementData.localJacobianMatrix[localRowIndex][localColumnIndex];
+          frontMatrix[frontRowIndex - 1][frontColumnIndex - 1] += value;
+          const node = Math.abs(rowHeaders[frontRowIndex - 1]) - 1;
+          rowScales[node] = Math.max(rowScales[node], Math.abs(value));
         }
       }
     }
@@ -524,6 +542,7 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
       for (let constrainedIndex = 0; constrainedIndex < constrainedRowCount; constrainedIndex++) {
         let rowIndex = modifiedRows[constrainedIndex] - 1;
         let globalNodeIndex = Math.abs(rowHeaders[rowIndex]);
+        rowScales[globalNodeIndex - 1] = 1;
         for (let columnIndex = 0; columnIndex < columnCount; columnIndex++) {
           frontMatrix[rowIndex][columnIndex] = 0;
           let columnGlobalIndex = Math.abs(frontStorage.columnHeaders[columnIndex]);
@@ -544,7 +563,7 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
       let pivotColumnIndex = pivotColumnIndices[0];
       let pivotValue = frontMatrix[pivotRowIndex - 1][pivotColumnIndex - 1];
 
-      if (Math.abs(pivotValue) < 1e-4) {
+      if (Math.abs(pivotValue) < 1e-4 * rowScales[Math.abs(rowHeaders[pivotRowIndex - 1]) - 1]) {
         pivotValue = 0;
         for (let columnIndex = 0; columnIndex < availableColumnCount; columnIndex++) {
           let testColumnIndex = pivotColumnIndices[columnIndex];
@@ -563,12 +582,7 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
       let pivotGlobalRowIndex = Math.abs(rowHeaders[pivotRowIndex - 1]);
       pivotColumnGlobalIndex = Math.abs(frontStorage.columnHeaders[pivotColumnIndex - 1]); // Assign, don't declare
 
-      if (Math.abs(pivotValue) < 1e-10) {
-        throw new FEAScriptError(
-          "SINGULAR_MATRIX",
-          `Matrix singular or ill-conditioned, currentElementIndex=${elementData.currentElementIndex}, pivotGlobalRowIndex=${pivotGlobalRowIndex}, pivotColumnGlobalIndex=${pivotColumnGlobalIndex}, pivotValue=${pivotValue}`,
-        );
-      }
+      checkPivot(pivotGlobalRowIndex, pivotColumnGlobalIndex, pivotValue);
 
       for (let columnIndex = 0; columnIndex < columnCount; columnIndex++) {
         frontStorage.pivotRow[columnIndex] = frontMatrix[pivotRowIndex - 1][columnIndex] / pivotValue;
@@ -663,12 +677,7 @@ function runFrontalAlgorithm(meshData, FEAData, boundaryConditionsHandler, assem
       pivotColumnIndex = 1;
 
       frontStorage.pivotRow[0] = 1;
-      if (Math.abs(pivotValue) < 1e-10) {
-        throw new FEAScriptError(
-          "SINGULAR_MATRIX",
-          `Matrix singular or ill-conditioned, currentElementIndex=${elementData.currentElementIndex}, pivotGlobalRowIndex=${pivotGlobalRowIndex}, pivotColumnGlobalIndex=${pivotColumnGlobalIndex}, pivotValue=${pivotValue}`,
-        );
-      }
+      checkPivot(pivotGlobalRowIndex, pivotColumnGlobalIndex, pivotValue);
 
       frontalData.globalResidualVector[pivotGlobalRowIndex - 1] =
         frontalData.globalResidualVector[pivotGlobalRowIndex - 1] / pivotValue;

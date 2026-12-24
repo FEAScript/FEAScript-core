@@ -227,6 +227,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   and took small pivots and right-hand side values as zero: the solution was wrong, or the solve stopped with an
   `Error` about a singular matrix. A matrix is now taken as singular by comparing each pivot with the terms it was
   computed from, and the error has the code `SINGULAR_MATRIX`
+- The `"frontal"` solver, the default of the lite build, no longer stops with `SINGULAR_MATRIX` when the coefficients
+  are very small. It refused every pivot below `1e-10`; the limit is now relative to the entries of the row
 - `setMesh` with a mesh built by hand or loaded from JSON:
   - Elements that run clockwise (or towards smaller x in 1D) are turned, in a copy. A mesh with elements in both
     directions gave a wrong solution without an error

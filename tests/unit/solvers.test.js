@@ -51,9 +51,10 @@
  *  - Assembly into a pattern from fromElementDofs, with entries outside the pattern
  *  - Sparse and dense input give the same solution in the LU and Jacobi solvers
  *
- * LU solver:
+ * Direct solvers ("lusolve" and "frontal"):
  *  - The error does not depend on the size of the coefficients or of the values, from 1e-40 to 1e20
- *  - A singular matrix, sparse or dense, throws SINGULAR_MATRIX at any scale
+ *  - With "frontal", a line with no fixed value throws SINGULAR_MATRIX at any scale
+ *  - With LU, a singular matrix, sparse or dense, throws SINGULAR_MATRIX at any scale
  *
  * WebGPU availability ("jacobi-gpu"):
  *  - No navigator.gpu, no adapter, and a failing adapter request each throw UNSUPPORTED_SOLVER with the reason
@@ -1049,33 +1050,62 @@ function assert(condition, message) {
 
 {
   basicLog("");
-  basicLog("LU solver with small coefficients and small values");
+  basicLog("Direct solvers with small coefficients and small values");
   // u'' = 2 with u = 0 at both ends has the solution x² − x, exact at the nodes; every equation but those of the ends
   // is scaled by the coefficient. With no source and u = value at the right end, the solution is value · x
-  const solveLine = (coefficient, source, value) => {
+  const solveLine = (method, coefficient, source, value) => {
     const model = new FEAScriptModel();
     model.setModelConfig("generalFormPDE", {
-      solver: { method: "lusolve" },
+      solver: { method },
       coefficientFunctions: { A: coefficient, B: 0, C: 0, D: source },
     });
     model.setGeometry({ line: 1 });
     model.setMeshConfig({ elementOrder: "quadratic", divisions: 20 });
     model.addBoundaryCondition("left", { type: "constantValue", value: 0 });
     model.addBoundaryCondition("right", { type: "constantValue", value });
-    const { solutionVector, mesh } = model.solve();
-    return Array.from(mesh.nodes.x, (x, i) => [x, solutionVector[i]]);
+    try {
+      const { solutionVector, mesh } = model.solve();
+      return Array.from(mesh.nodes.x, (x, i) => [x, solutionVector[i]]);
+    } catch (error) {
+      errorLog(error.message);
+      return [[0, NaN]];
+    }
   };
-  for (const scale of [1, 1e-14, 1e-16, 1e-20, 1e-40, 1e20]) {
-    const coefficientError = Math.max(
-      ...solveLine(scale, 2 * scale, 0).map(([x, u]) => Math.abs(u - (x * x - x))),
-    );
-    const valueError = Math.max(...solveLine(1, 0, scale).map(([x, u]) => Math.abs(u / scale - x)));
-    assert(
-      coefficientError < 1e-12 && valueError < 1e-12,
-      `Scale ${scale}: largest error ${coefficientError.toExponential(
-        1,
-      )} (coefficients), ${valueError.toExponential(1)} (values)`,
-    );
+  for (const method of ["lusolve", "frontal"]) {
+    for (const scale of [1, 1e-14, 1e-16, 1e-20, 1e-40, 1e20]) {
+      const coefficientError = Math.max(
+        ...solveLine(method, scale, 2 * scale, 0).map(([x, u]) => Math.abs(u - (x * x - x))),
+      );
+      const valueError = Math.max(...solveLine(method, 1, 0, scale).map(([x, u]) => Math.abs(u / scale - x)));
+      assert(
+        coefficientError < 1e-12 && valueError < 1e-12,
+        `${method}, scale ${scale}: largest error ${coefficientError.toExponential(
+          1,
+        )} (coefficients), ${valueError.toExponential(1)} (values)`,
+      );
+
+      // With no fixed value the system is singular. LU may miss it, as its limit is close to rounding
+      if (method === "lusolve") continue;
+      let failure = null;
+      try {
+        const model = new FEAScriptModel();
+        model.setModelConfig("generalFormPDE", {
+          solver: { method },
+          coefficientFunctions: { A: (x) => scale * (1 + x), B: 0, C: 0, D: scale },
+        });
+        model.setGeometry({ line: 1 });
+        model.setMeshConfig({ elementOrder: "quadratic", divisions: 20 });
+        model.addBoundaryCondition("left", { type: "zeroGradient" });
+        model.addBoundaryCondition("right", { type: "zeroGradient" });
+        model.solve();
+      } catch (error) {
+        failure = error;
+      }
+      assert(
+        failure?.code === "SINGULAR_MATRIX",
+        `${method}, scale ${scale}: no fixed value throws SINGULAR_MATRIX`,
+      );
+    }
   }
 
   // A singular matrix is found at any scale: rows that sum to zero, but for rounding
