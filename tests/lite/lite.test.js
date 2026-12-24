@@ -34,7 +34,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const esmPath = join(root, "dist/feascript-lite.esm.min.js");
 const umdPath = join(root, "dist/feascript-lite.umd.min.js");
 const fullBuildPath = join(root, "dist/feascript.esm.js");
-const MAX_SIZE = 208 * 1024; // Bytes, as in rollup.lite.config.js
+const MAX_SIZE = 212 * 1024; // Bytes, as in rollup.lite.config.js
 const TOLERANCE = 1e-9; // Lite and the source run the same code, so they agree to rounding
 
 let passed = 0;
@@ -262,6 +262,29 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
   for (const [label, call] of refusals) refused.push([label, await unsupported(call)]);
   quiet("basic");
   for (const [label, ok] of refused) assert(ok, `lite stops ${label} with UNSUPPORTED_SOLVER`);
+
+  // importMesh reads Gmsh files as the full build does, and names what lite leaves out
+  if (lite.importMesh) {
+    const meshText = (name) => readFileSync(new URL(`../meshes/${name}`, import.meta.url), "utf8");
+    const gmshText = meshText("rect_quad_linear.msh");
+    const [ofLite, ofFull] = await Promise.all(
+      [lite, full].map((lib) => lib.importMesh(gmshText, { format: "msh" })),
+    );
+    const refusedMeshes = await Promise.all(
+      ["inp", "vtu"].map((format) =>
+        errorOf(() => lite.importMesh(meshText(`rect_quad_linear.${format}`), { format })),
+      ),
+    );
+    quiet("basic");
+    assert(
+      JSON.stringify(ofLite) === JSON.stringify(ofFull),
+      "importMesh reads a Gmsh mesh as the full build",
+    );
+    assert(
+      refusedMeshes.every((error) => error?.code === "UNSUPPORTED_MESH" && /lite build/.test(error.message)),
+      "lite stops .inp and VTU files with UNSUPPORTED_MESH",
+    );
+  }
 
   // The same exports and version as the full build. The bundles in dist/ are rebuilt together at a release, so
   // compare with the full bundle rather than src/, where a new export or version comes first

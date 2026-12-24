@@ -1359,14 +1359,16 @@ export class FEAScriptModel {
       Object.keys(boundaryConditions).forEach((boundaryKey) => {
         const incomplete = incompleteBoundaries[boundaryKey];
         if (incomplete) {
+          const { missingPairs, tag } = incomplete;
+          const what = tag === undefined ? "line elements or nodes" : "node pairs";
+          const check =
+            tag === undefined
+              ? "Check this boundary in the mesh file."
+              : `Check the physical group of tag ${tag} in the Gmsh file.`;
           problems.push(
-            `Boundary "${boundaryKey}" of the imported mesh is incomplete: ${
-              incomplete.missingPairs
-            } of its node pair${
-              incomplete.missingPairs > 1 ? "s are" : " is"
-            } not on an element side, so its condition would apply to only part of it. Check the physical group of tag ${
-              incomplete.tag
-            } in the Gmsh file.`,
+            `Boundary "${boundaryKey}" of the imported mesh is incomplete: ${missingPairs} of its ${
+              missingPairs > 1 ? `${what} are` : `${what} is`
+            } not on an element side, so its condition would apply to only part of it. ${check}`,
           );
         }
         if (!Array.isArray(boundaryElements[boundaryKey])) {

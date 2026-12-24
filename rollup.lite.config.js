@@ -7,6 +7,7 @@
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
 //  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker); solveBatch runs every run in the
 //    calling thread
+//  - the .inp and VTU readers of importMesh, about 30 KB; importMesh reads Gmsh files
 //  - the VTK.js plots (plotSolution and plotInterpolatedSolution with Plotly stay)
 // The files carry no "http://" or "https://" link, so pages with link checks (such as kidvo.eu games) can ship them
 // as they are; the build fails if one is left.
@@ -21,13 +22,21 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
 const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
 if (!version) throw new Error("The version in the banner of src/index.js was not found");
-const maxSize = 208 * 1024; // Bytes. The lite files are about 201 KB (0.5.0, with solveBatch and the PCG kernels); a much larger file means a dependency got in
+const maxSize = 212 * 1024; // Bytes. The lite files are about 210 KB (0.5.0, with solveBatch, the PCG kernels and importMesh); a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
     `The lite build of FEAScript has no ${what}. ${instead}`,
   )});`;
 const fullBuild = "Use the full build (feascript instead of feascript/lite) for it.";
+
+const noReader = (name, format) => `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export async function ${name}() {
+      throw new FEAScriptError("UNSUPPORTED_MESH", ${JSON.stringify(
+        `The lite build of FEAScript does not read ${format} files. ${fullBuild}`,
+      )});
+    }`;
 
 // Source modules left out of lite, with the module that replaces each (keyed by the path under src/)
 const stubs = {
@@ -73,6 +82,8 @@ const stubs = {
     export async function runOnThreads() {
       throw new FEAScriptError("INTERNAL_ERROR", "The lite build of FEAScript has no workers.");
     }`,
+  "io/inpReader.js": noReader("readInpMesh", ".inp"),
+  "io/vtuReader.js": noReader("readVtuMesh", "VTU"),
   "visualization/vtkPlot.js": `
     import { FEAScriptError } from "../utilities/errors.js";
     const noVtk = () => { ${unsupported("VTK.js plots", `Use plotSolution (Plotly), or the full build. `)} };

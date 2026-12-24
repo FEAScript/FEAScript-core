@@ -58,6 +58,28 @@ added ([#217](https://github.com/FEAScript/FEAScript-core/issues/217)).
 but its physical groups are tagged bottom, right, top, left; the example mesh tags them bottom, left, top, right,
 like the sides of FEAScript structured meshes.
 
+### The same meshes as `.inp` and `.vtu`
+
+The four `rect` meshes in the table above are also here as `.inp` and `.vtu` files, to test that the formats give the
+same solution ([#151](https://github.com/FEAScript/FEAScript-core/issues/151)). `rect_quad8.inp` is
+`rect_quad8.msh` (see [below](#meshes-with-elements-the-reader-leaves-out)). Gmsh writes the `.inp` files from the
+`.msh` files:
+
+```bash
+gmsh rect_quad_linear.msh -save -format inp -o rect_quad_linear.inp
+```
+
+[`writeVtu.py`](writeVtu.py) writes the `.vtu` files with VTK (9.2 was used) from the `.inp` files, each with another
+way to store the data. One integer cell array of 0 and 1 per physical group marks its cells. The point fields are
+`temperature` = x + 10 y and `gradient` = (1, 10, 0), and the cell field `number` is the number of the cell:
+
+| Mesh file                   | Data                                           |
+| --------------------------- | ---------------------------------------------- |
+| `rect_quad_linear.vtu`      | ASCII                                          |
+| `rect_triang_linear.vtu`    | Base64, inside the arrays                      |
+| `rect_quad_quadratic.vtu`   | Raw, appended, big-endian, with 64-bit headers |
+| `rect_triang_quadratic.vtu` | Base64, appended, compressed with zlib         |
+
 ## Used by
 
 - [`regression/heatConduction2DFin`](../regression/heatConduction2DFin/README.md)
@@ -67,6 +89,7 @@ like the sides of FEAScript structured meshes.
 - [`verification/analytical/frontPropagation2DPlanarFront`](../verification/analytical/frontPropagation2DPlanarFront/README.md)
 - [`unit/plotInterpolation.test.js`](../unit/plotInterpolation.test.js)
 - [`unit/gmshReader.test.js`](../unit/gmshReader.test.js), with the 2.2 meshes
+- [`unit/meshImport.test.js`](../unit/meshImport.test.js), with the `.inp` and `.vtu` meshes
 
 ## L-shaped domain meshes
 

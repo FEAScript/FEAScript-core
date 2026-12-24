@@ -8,6 +8,20 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- Meshes from other tools ([#151](https://github.com/FEAScript/FEAScript-core/issues/151)):
+  `const mesh = await importMesh(file, { format })` reads Gmsh (`"msh"`), Abaqus and CalculiX (`"inp"`) and VTK XML
+  (`"vtu"`) files into the mesh that `setMesh` takes. `format` can be left out for a `File`, whose name tells it.
+  The file is a `File` or `Blob`, its text, or its bytes. `importGmshMesh(file)` stays, the same as format `"msh"`
+  - `.inp`: `*NODE`, `*ELEMENT` (plane, shell and membrane elements of 3, 4, 6, 8 and 9 nodes, and lines), `*NSET`,
+    `*ELSET` and `*SURFACE`, also inside one `*PART` with one `*INSTANCE`. The boundaries are the surfaces and the
+    sets of line elements
+  - VTU: ASCII, base64 and raw data, inside the arrays or appended, uncompressed or compressed with zlib. The point
+    and cell arrays are in `mesh.pointFields` and `mesh.cellFields`, in the order of the nodes and elements of the
+    mesh. The boundaries are the line cells that an integer cell array marks
+  - In both formats, 8-node quadrilaterals get a center node, and clockwise elements are turned
+  - `mesh.importReport`, for every format, lists the skipped keywords, elements and sets, with their counts and, for
+    `.inp` files, their lines, what was changed (such as renumbered nodes), and what to check before a solve
+  - The lite build reads only Gmsh files
 - The preconditioner in the run report ([#255](https://github.com/FEAScript/FEAScript-core/issues/255)):
   `result.info.preconditioner` names the preconditioner of `"pcg"` or `"gmres"`, the one set or the default
   (`"ic0"` or `"ilu0"`), and is `null` for the other methods
