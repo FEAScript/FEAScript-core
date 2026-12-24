@@ -28,6 +28,36 @@ export function addCommonStructure(mesh: object, { nodeSets, elementSets }?: {
     elementSets?: Record<string, number[]> | undefined;
 }): object;
 /**
+ * Function to get twice the area of an element from its corners: positive when they run counter-clockwise
+ * @param {number[]} corners - The corner nodes, in turn (from 0)
+ * @param {ArrayLike<number>} x - The x coordinates of the nodes
+ * @param {ArrayLike<number>} y - The y coordinates of the nodes
+ * @returns {number} Twice the signed area
+ */
+export function cornerArea(corners: number[], x: ArrayLike<number>, y: ArrayLike<number>): number;
+/**
+ * Function to turn the elements of a mesh built by hand that run the wrong way: clockwise in 2D, or towards smaller x
+ * in 1D. They would enter the system with the wrong sign, and give a wrong solution without an error
+ * @param {string} type - The element type
+ * @param {ArrayLike<number>} x - The x coordinates of the nodes
+ * @param {ArrayLike<number> | null} y - The y coordinates, in 2D
+ * @param {number[][]} connectivity - The element nodes (0-based)
+ * @param {Record<string, Array<[number, number]>>} sides - The [element, side] pairs of each boundary
+ * @returns {{ connectivity: number[][], sides: Record<string, Array<[number, number]>>, flat: number }} The nodes and
+ *  sides, new arrays where an element was turned, and the first element without area or length (-1 for none)
+ */
+export function turnElements(type: string, x: ArrayLike<number>, y: ArrayLike<number> | null, connectivity: number[][], sides: Record<string, Array<[number, number]>>): {
+    connectivity: number[][];
+    sides: Record<string, Array<[number, number]>>;
+    flat: number;
+};
+/**
+ * Function to turn the elements of a mesh object in the form of FEAScript 0.4, see turnElements
+ * @param {object} mesh - The mesh object, which is changed
+ * @returns {object} The same mesh object
+ */
+export function turnOldMesh(mesh: object): object;
+/**
  * Function to check a mesh in the common structure, e.g. one built by hand or loaded from JSON, and to add the
  * fields of FEAScript 0.4 that the solvers use
  * @param {object} mesh - The mesh object, with version, dimension, nodes, elementBlocks and boundaries

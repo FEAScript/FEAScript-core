@@ -21,14 +21,6 @@ export function createImportReport(format: string): MeshImportReport;
  */
 export function countSkipped(list: object[], item: object, count?: number): void;
 /**
- * Function to get twice the area of an element from its corners: positive when they run counter-clockwise
- * @param {number[]} corners - The corner nodes, in turn (from 0)
- * @param {ArrayLike<number>} x - The x coordinates of the nodes
- * @param {ArrayLike<number>} y - The y coordinates of the nodes
- * @returns {number} Twice the signed area
- */
-export function cornerArea(corners: number[], x: ArrayLike<number>, y: ArrayLike<number>): number;
-/**
  * Function to run an element the other way round, from the same first corner
  * @param {number[]} nodes - The nodes: the corners in turn, the middle nodes, the center
  * @returns {number[]} The same nodes in the other direction
