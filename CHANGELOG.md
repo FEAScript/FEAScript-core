@@ -8,6 +8,16 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- Graded divisions for lines, quadrilaterals and blocks
+  ([#262](https://github.com/FEAScript/FEAScript-core/issues/262)): each number of `divisions` can also be
+  `{ count, ratio, symmetric }`, for smaller elements near a wall or a corner. `ratio` is the length of the last
+  element over that of the first, and the lengths in between form a geometric series: `divisions: { count: 20, ratio: 10 }`
+  for a line, `[{ count: 20, ratio: 10 }, 8]` for a quadrilateral. With `symmetric: true` the elements mirror each
+  other about the middle, and `ratio` is the middle element over those at the ends: above 1 for small elements at
+  both ends of a channel, below 1 for small elements in the middle. Quadratic elements keep their middle nodes in the
+  middle of each side. In blocks, the elements on a shared edge must match from both sides; `INVALID_INPUT` names the
+  edges that do not, and the ratio needed. Plain numbers give the same meshes as
+  before. The lite size limit is raised from 214 KB to 216 KB for it
 - Meshes from other tools ([#151](https://github.com/FEAScript/FEAScript-core/issues/151)):
   `const mesh = await importMesh(file, { format })` reads Gmsh (`"msh"`), Abaqus and CalculiX (`"inp"`) and VTK XML
   (`"vtu"`) files into the mesh that `setMesh` takes. `format` can be left out for a `File`, whose name tells it.

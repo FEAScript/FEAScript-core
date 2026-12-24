@@ -122,15 +122,24 @@
  */
 
 /**
+ * The elements along an edge: their number, or graded elements, whose lengths form a geometric series. ratio is the
+ * length of the last element over that of the first (default 1, from 1e-6 to 1e6). With symmetric, the elements
+ * mirror each other about the middle of the edge, and ratio is the length of the middle element over that of the
+ * first and the last: above 1 for small elements at both ends, below 1 for small elements in the middle
+ * @typedef {number | { count: number, ratio?: number, symmetric?: boolean }} Division
+ */
+
+/**
  * How setMeshConfig meshes the geometry
  * @typedef {object} MeshConfig
  * @property {"quadrilaterals" | "triangles"} [elements] - The element shape (default "quadrilaterals")
  * @property {"linear" | "quadratic"} [elementOrder] - The element order (default "linear")
  * @property {number | ((x: number, y: number) => number)} [size] - The length of an element side; for triangles
  *  also a function of position
- * @property {number | [number, number] | [number, number][]} [divisions] - Instead of size: the number of
- *  elements of a line, [nx, ny] of a quadrilateral, or for blocks one [nx, ny] for every block or a list of one
- *  per block (nx along the first edge of the block, ny along its last)
+ * @property {Division | [Division, Division] | [Division, Division][]} [divisions] - Instead of size: the number
+ *  of elements of a line, [nx, ny] of a quadrilateral, or for blocks one [nx, ny] for every block or a list of one
+ *  per block (nx along the first edge of the block, ny along its last). Each number can be
+ *  { count, ratio, symmetric } for graded elements, from the first corner
  * @property {number} [minAngle] - Triangles: the smallest angle of the elements, in degrees (default 20)
  * @property {number} [maxNodes] - Triangles: the limit on the number of vertices (default 100000)
  * @property {"1D" | "2D"} [meshDimension] - Deprecated mesh setting of FEAScript 0.3; use setGeometry

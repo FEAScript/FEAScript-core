@@ -160,6 +160,17 @@ export type Geometry = {
     blocks: Block[];
 };
 /**
+ * The elements along an edge: their number, or graded elements, whose lengths form a geometric series. ratio is the
+ * length of the last element over that of the first (default 1, from 1e-6 to 1e6). With symmetric, the elements
+ * mirror each other about the middle of the edge, and ratio is the length of the middle element over that of the
+ * first and the last: above 1 for small elements at both ends, below 1 for small elements in the middle
+ */
+export type Division = number | {
+    count: number;
+    ratio?: number;
+    symmetric?: boolean;
+};
+/**
  * How setMeshConfig meshes the geometry
  */
 export type MeshConfig = {
@@ -177,11 +188,12 @@ export type MeshConfig = {
      */
     size?: number | ((x: number, y: number) => number) | undefined;
     /**
-     * - Instead of size: the number of
-     * elements of a line, [nx, ny] of a quadrilateral, or for blocks one [nx, ny] for every block or a list of one
-     * per block (nx along the first edge of the block, ny along its last)
+     * - Instead of size: the number
+     * of elements of a line, [nx, ny] of a quadrilateral, or for blocks one [nx, ny] for every block or a list of one
+     * per block (nx along the first edge of the block, ny along its last). Each number can be
+     * { count, ratio, symmetric } for graded elements, from the first corner
      */
-    divisions?: number | [number, number] | [number, number][] | undefined;
+    divisions?: Division | [Division, Division] | [Division, Division][] | undefined;
     /**
      * - Triangles: the smallest angle of the elements, in degrees (default 20)
      */

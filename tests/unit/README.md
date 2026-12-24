@@ -20,6 +20,7 @@ and utilities.
 | `gmshReader.test.js`             | Gmsh reader, including meshes with non-contiguous node tags and MSH 2.2 meshes (same nodes, connectivity, solution), reversed entities, and the unsupported formats |
 | `meshImport.test.js`             | importMesh: the same mesh as `.msh`, `.inp` and `.vtu` gives the same solution; formats, `.inp` parts, sets and surfaces, VTU encodings and fields, 8-node and clockwise elements, the import report, refused files |
 | `blockMesh.test.js`              | Multi-block quadrilateral meshes: counts, conforming sides, names, divisions per block, u = x on an L-shape and a slanted shared edge, every block error |
+| `gradedMesh.test.js`             | Graded divisions: element lengths for a ratio, symmetric elements, quadratic middle nodes, shared edges of blocks in every orientation, a wall, a boundary layer, a beam, the config, every error |
 | `triangleMesh.test.js`           | Triangle mesh generator: angles, areas, boundaries, holes, embedded points, quadratic nodes, small angles, a solve                                                |
 | `config.test.js`                 | Config object: same result as the builders (heat conduction, nonlinear PDE, beam), toConfig round trip through JSON, json option, every config error, worker path |
 | `batch.test.js`                  | Batch runs: run merging, results against `solve()` bit for bit with 1, 2 and 4 threads, result order, `onResult`, `"auto"`, nonlinear and beam batches, run errors named, function coefficients, stopping, option errors |

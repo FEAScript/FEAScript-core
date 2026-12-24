@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
 const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
 if (!version) throw new Error("The version in the banner of src/index.js was not found");
-const maxSize = 214 * 1024; // Bytes. The lite files are about 212 KB (0.5.0, with solveBatch, the PCG kernels, importMesh and the mesh checks); a much larger file means a dependency got in
+const maxSize = 216 * 1024; // Bytes. The lite files are about 214 KB (0.5.0, with solveBatch, the PCG kernels, importMesh, the mesh checks and graded divisions); a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
