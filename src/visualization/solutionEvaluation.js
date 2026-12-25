@@ -75,7 +75,7 @@ export function evaluateSolution(model, result, points, options = {}) {
  *
  * A point outside the boundary (ray casting) is rejected first. Otherwise the elements around the nodes of the
  * element that held the previous point are tried (quick search, for points that follow each other, as on a grid),
- * then all elements (slow search)
+ * then the elements around the point (full search)
  * @param {PlotModel} model - The FEAScriptModel, or the model information of a worker
  * @param {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates: ArrayLike<number> }} nodesCoordinates - The
  *  node coordinates of the result
@@ -192,6 +192,7 @@ function createPointLocator(meshData, nodesCoordinates, boundarySegments = getBo
     return { nodes: nop[elementIndex], weights: basisFunction };
   };
 
+  let elementsNear = null; // Made at the first full search, which a few points may never need
   let lastParentElement = 0;
   return (x, y, segments = boundarySegments) => {
     if (!pointInsidePolygon(x, y, segments)) return null;
@@ -209,8 +210,9 @@ function createPointLocator(meshData, nodesCoordinates, boundarySegments = getBo
       }
     }
 
-    // Slow search: all elements
-    for (let elementIndex = 0; elementIndex < nop.length; elementIndex++) {
+    // Full search: the elements whose box holds the point, in the order of the mesh
+    elementsNear ??= createElementSearch(nop, nodesCoordinates);
+    for (const elementIndex of elementsNear(x, y)) {
       const value = locationInElement(elementIndex, x, y);
       if (value !== null) {
         lastParentElement = elementIndex;
@@ -218,6 +220,73 @@ function createPointLocator(meshData, nodesCoordinates, boundarySegments = getBo
       }
     }
     return null;
+  };
+}
+
+/**
+ * Function to prepare the search of the elements around a point. The domain is divided into about as many square
+ * cells as there are elements, and each cell lists the elements whose box reaches it
+ * @param {number[][]} nop - The nodes of each element, numbered from 1
+ * @param {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates: ArrayLike<number> }} nodesCoordinates - The
+ *  node coordinates
+ * @returns {(x: number, y: number) => Int32Array} A function giving the elements that may hold a point, in ascending
+ *  order
+ */
+function createElementSearch(nop, { nodesXCoordinates, nodesYCoordinates }) {
+  const boxes = new Float64Array(4 * nop.length); // minX, maxX, minY and maxY of each element
+  const domain = [Infinity, -Infinity, Infinity, -Infinity];
+  nop.forEach((elementNodes, elementIndex) => {
+    let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const globalNodeNumber of elementNodes) {
+      const x = nodesXCoordinates[globalNodeNumber - 1];
+      const y = nodesYCoordinates[globalNodeNumber - 1];
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    // The margin of locatePointInElement, as a curved edge may bulge past its nodes, and a little more for rounding
+    const margin = 0.26 * Math.max(maxX - minX, maxY - minY);
+    boxes.set([minX - margin, maxX + margin, minY - margin, maxY + margin], 4 * elementIndex);
+    domain[0] = Math.min(domain[0], minX - margin);
+    domain[1] = Math.max(domain[1], maxX + margin);
+    domain[2] = Math.min(domain[2], minY - margin);
+    domain[3] = Math.max(domain[3], maxY + margin);
+  });
+
+  const [left, right, bottom, top] = domain;
+  const width = right - left;
+  const height = top - bottom;
+  // A long, thin domain gets cells along its length only, so their number stays about that of the elements
+  const cellSize = Math.max(Math.sqrt((width * height) / nop.length), Math.max(width, height) / nop.length);
+  const columns = Math.floor(width / cellSize) + 1;
+  const rows = Math.floor(height / cellSize) + 1;
+  const columnOf = (x) => Math.min(columns - 1, Math.max(0, Math.floor((x - left) / cellSize)));
+  const rowOf = (y) => Math.min(rows - 1, Math.max(0, Math.floor((y - bottom) / cellSize)));
+  const forEachCell = (visit) => {
+    for (let elementIndex = 0; elementIndex < nop.length; elementIndex++) {
+      const box = 4 * elementIndex;
+      const lastColumn = columnOf(boxes[box + 1]);
+      const lastRow = rowOf(boxes[box + 3]);
+      for (let row = rowOf(boxes[box + 2]); row <= lastRow; row++) {
+        for (let column = columnOf(boxes[box]); column <= lastColumn; column++) {
+          visit(row * columns + column, elementIndex);
+        }
+      }
+    }
+  };
+
+  // The elements of all cells in one list, cell after cell: those of a cell start at cellStart[cell]
+  const cellStart = new Int32Array(rows * columns + 1);
+  forEachCell((cell) => cellStart[cell + 1]++);
+  for (let cell = 0; cell < rows * columns; cell++) cellStart[cell + 1] += cellStart[cell];
+  const next = cellStart.slice();
+  const elements = new Int32Array(cellStart[rows * columns]);
+  forEachCell((cell, elementIndex) => (elements[next[cell]++] = elementIndex));
+
+  return (x, y) => {
+    const cell = rowOf(y) * columns + columnOf(x);
+    return elements.subarray(cellStart[cell], cellStart[cell + 1]);
   };
 }
 

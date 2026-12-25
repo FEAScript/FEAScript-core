@@ -30,7 +30,7 @@ export function evaluateSolution(model: PlotModel, result: PlotResult, points: A
  *
  * A point outside the boundary (ray casting) is rejected first. Otherwise the elements around the nodes of the
  * element that held the previous point are tried (quick search, for points that follow each other, as on a grid),
- * then all elements (slow search)
+ * then the elements around the point (full search)
  * @param {PlotModel} model - The FEAScriptModel, or the model information of a worker
  * @param {{ nodesXCoordinates: ArrayLike<number>, nodesYCoordinates: ArrayLike<number> }} nodesCoordinates - The
  *  node coordinates of the result

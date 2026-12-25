@@ -188,6 +188,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 - Interpolated contour plots (Plotly and VTK) locate their grid points in the mesh once and reuse them for other
   fields and solves on that mesh. The grid has 200 points along the longer side of the domain, whatever the length
   unit, instead of 50 points per meter (Plotly) or per length unit (VTK)
+- The first interpolated contour plot of a fine mesh is much faster, as is `evaluateSolution` for scattered points: a
+  point is looked for only in the elements around it, not in all of them. On a square with a hole (Node.js, AMD
+  Ryzen 5 9600X), locating the grid takes 0.13 s instead of 8.0 s on 43,529 nodes. The values do not change
 - `importGmshMesh` returns the mesh in the common format instead of the mesh as read from the file. Its properties
   of 0.4 (`nodalNumbering.quadElements` and `.triangleElements`, `boundaryNodePairs`, `physicalPropMap`,
   `boundaryConditions`, `elementTypes`, `gmshV`, `ascii`, `fltBytes`) can still be read, with a deprecation

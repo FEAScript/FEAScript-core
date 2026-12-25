@@ -16,6 +16,7 @@
  *  - A solved heat conduction problem with a linear exact solution, on a triangle mesh of a plate with a hole
  *  - The field option for results with named fields
  *  - The same values as the interpolated contour plot at its grid points
+ *  - Points far from each other on a fine mesh: exact, and found without a look at every element
  *  - Input errors: a 1D model, points that are not an array, a point that is not a pair of finite numbers
  *
  * Run: node tests/unit/solutionEvaluation.test.js (or npm test)
@@ -260,6 +261,43 @@ for (const geometry of [{ rectangle: [4, 2] }, plateWithHole]) {
   assert(
     throwsInvalidInput(() => evaluateSolution(model, result, point, { field: "c" })),
     "named fields: an unknown field throws INVALID_INPUT",
+  );
+}
+
+// Points in no order, each far from the one before, so that the elements around the last point do not help. The reads
+// of the node coordinates are counted: a search over all elements for each point would take millions
+for (const elementOrder of ["linear", "quadratic"]) {
+  const model = new FEAScriptModel();
+  model.setModelConfig("heatConduction");
+  model.setGeometry(plateWithHole);
+  model.setMeshConfig({ elements: "triangles", elementOrder, size: 0.05 });
+  const { nodesCoordinates, solutionVector } = nodalResult(model, fields.linear);
+  let reads = 0;
+  const counted = (coordinates) =>
+    new Proxy(coordinates, {
+      get(target, key) {
+        reads++;
+        return target[key];
+      },
+    });
+  const result = {
+    nodesCoordinates: {
+      nodesXCoordinates: counted(nodesCoordinates.nodesXCoordinates),
+      nodesYCoordinates: counted(nodesCoordinates.nodesYCoordinates),
+    },
+    solutionVector,
+  };
+  const points = Array.from({ length: 1000 }, (_, i) => [
+    4 * ((i * 0.618034) % 1),
+    2 * ((i * 0.414214) % 1),
+  ]).filter((point) => inDomain(point) && !nearBoundary(point));
+  const values = evaluateSolution(model, result, points);
+  const maxError = Math.max(...points.map(([x, y], i) => Math.abs(values[i] - fields.linear(x, y))));
+  assert(maxError < TOLERANCE, `scattered points, ${elementOrder} triangles: all located and exact`);
+  const { length: nodeCount } = nodesCoordinates.nodesXCoordinates;
+  assert(
+    reads < 30 * nodeCount + 1000 * points.length,
+    `scattered points, ${elementOrder} triangles: ${reads} coordinates read for ${points.length} points in ${nodeCount} nodes`,
   );
 }
 
