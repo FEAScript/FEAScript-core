@@ -1,3 +1,10 @@
+# ════════════════════════════════════════════════════════════════
+#  FEAScript Core Library
+#  Finite Element Simulation in JavaScript
+#  Version: 0.5.0 | https://feascript.com
+#  MIT License © 2023–2027 FEAScript
+# ════════════════════════════════════════════════════════════════
+
 """Writes the .vtu test meshes with VTK, from the .inp test meshes that Gmsh writes.
 
 Each file uses another way VTK stores its data, so that together they test the VTU reader. The line cells are

@@ -1,3 +1,12 @@
+/**
+ * ════════════════════════════════════════════════════════════════
+ *  FEAScript Core Library
+ *  Finite Element Simulation in JavaScript
+ *  Version: 0.5.0 | https://feascript.com
+ *  MIT License © 2023–2027 FEAScript
+ * ════════════════════════════════════════════════════════════════
+ */
+
 // FEAScript lite: a small build with no dependencies, for pages that embed a model (course pages, explainers,
 // games, offline tools). It has the full API, for every model that runs on the frontal solver: heat conduction, the
 // general-form PDE and front propagation, with the frontal (default), Jacobi, PCG and GMRES solvers (PCG for heat

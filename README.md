@@ -227,4 +227,4 @@ We warmly welcome contributors to help expand and refine FEAScript. Please see t
 
 ## License
 
-The core library of FEAScript is released under the [MIT license](LICENSE). © 2023-2027 FEAScript.
+The core library of FEAScript is released under the [MIT license](LICENSE). © 2023–2027 FEAScript.

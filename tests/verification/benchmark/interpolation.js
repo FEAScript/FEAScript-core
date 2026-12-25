@@ -1,3 +1,12 @@
+/**
+ * ════════════════════════════════════════════════════════════════
+ *  FEAScript Core Library
+ *  Finite Element Simulation in JavaScript
+ *  Version: 0.5.0 | https://feascript.com
+ *  MIT License © 2023–2027 FEAScript
+ * ════════════════════════════════════════════════════════════════
+ */
+
 // Run with node tests/verification/benchmark/interpolation.js. No rendering backend required.
 import { FEAScriptModel } from "../../../src/FEAScript.js";
 import { prepareMesh } from "../../../src/mesh/meshUtils.js";
