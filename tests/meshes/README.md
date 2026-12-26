@@ -118,7 +118,36 @@ grid inside the domain).
 gmsh lshape.geo -save -format msh41 -o <mesh file>
 ```
 
-Used by [`verification/benchmark/heatConduction2DCodeAsterTplp01`](../verification/benchmark/heatConduction2DCodeAsterTplp01/README.md).
+Used by:
+
+- [`verification/benchmark/heatConduction2DCodeAsterTplp01`](../verification/benchmark/heatConduction2DCodeAsterTplp01/README.md)
+- [`verification/benchmark/heatConduction2DLShapeSource`](../verification/benchmark/heatConduction2DLShapeSource/README.md)
+
+## Channel with a cylinder mesh
+
+[`channel_cylinder.geo`](channel_cylinder.geo) describes the channel x ∈ [0, 2], y ∈ [0, 0.4] without a circular
+cylinder of radius 0.05 at (0.6, 0.2). The characteristic length is 0.08, refined to 0.01 on the cylinder and to
+0.005 at the inlet corners. The elements on the cylinder have curved edges.
+
+| Mesh file                               | Gmsh element types             | `elementOrder` |
+| --------------------------------------- | ------------------------------ | -------------- |
+| `channel_cylinder_triang_quadratic.msh` | 6-node triangles, 3-node lines | `quadratic`    |
+
+| Physical tag | Name     |
+| ------------ | -------- |
+| 1            | inlet    |
+| 2            | walls    |
+| 3            | outlet   |
+| 4            | cylinder |
+| 5            | domain   |
+
+`channel_cylinder.geo` generates it as is (Gmsh 4.12.1 was used):
+
+```bash
+gmsh channel_cylinder.geo -2 -format msh41 -o channel_cylinder_triang_quadratic.msh
+```
+
+Used by [`verification/benchmark/creepingFlow2DCylinder`](../verification/benchmark/creepingFlow2DCylinder/README.md).
 
 ## Rectangle with a hole meshes
 
