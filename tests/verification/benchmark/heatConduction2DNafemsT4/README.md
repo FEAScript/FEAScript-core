@@ -33,6 +33,7 @@ The published target is the temperature at point E, located on edge BC at `(x = 
 | Case                                           | Temperature at E | Compared against         | Tolerance |
 | ---------------------------------------------- | ---------------- | ------------------------ | --------- |
 | Mesh (12 × 20)                                 | ≈ 18.26 °C       | NAFEMS target (18.3 °C)  | `0.1` °C  |
+| Triangles of 0.05 m                            | ≈ 18.27 °C       | NAFEMS target (18.3 °C)  | `0.1` °C  |
 | Mesh (12 × 20), `pcg` with each preconditioner | ≈ 18.26 °C       | The `lusolve` value at E | `1e-6` °C |
 
 ## How to run
@@ -45,7 +46,7 @@ node tests/verification/benchmark/heatConduction2DNafemsT4/benchmark.test.js
 
 The `test` script in `package.json` also runs this file, so `npm test` works too.
 
-A passing run prints two `PASS:` lines followed by `2 passed, 0 failed.`. A failing run prints one or
+A passing run prints five `PASS:` lines followed by `5 passed, 0 failed.`. A failing run prints one or
 more `FAIL:` lines, ends with the same summary line format, and exits with code 1.
 
 ## After modifying the code

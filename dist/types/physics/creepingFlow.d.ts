@@ -15,6 +15,11 @@
  *   [u_0 … u_{N_2−1}, v_0 … v_{N_2−1}, p_0 … p_{N_1−1}]
  * where N_2 = total velocity nodes (Q2/P2) and N_1 = total pressure nodes (Q1/P1)
  *
+ * The viscous term is ∇·(μ(∇u + ∇uᵀ)). For a constant viscosity the part of ∇uᵀ is zero inside the domain, since
+ * ∇·u = 0, and it is left out: an open boundary then has μ ∂u/∂n − p n = 0, which lets a developed flow leave a
+ * channel undisturbed. For a viscosity that varies over the mesh that part is not zero and is assembled, and an open
+ * boundary has zero traction, μ(∇u + ∇uᵀ)·n − p n = 0
+ *
  * @param {object} meshData - Object containing prepared mesh data (must use quadratic elements)
  * @param {object} boundaryConditions - Object containing boundary conditions for the finite element analysis
  * @param {object} [coefficientFunctions] - Coefficients of the creeping flow model:

@@ -153,7 +153,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   code `WORKER_UNAVAILABLE`, which says what to do, instead of `"Timeout waiting for worker to be ready"` after 50 s.
   The WebGPU worker of `"jacobi-gpu"` fails the same way
 - Benchmark tests against scikit-fem: heat conduction with a source in an L-shaped domain, and the drag on a
-  cylinder in a channel in creeping flow
+  cylinder in a channel in creeping flow. Analytical tests for creeping flow with a varying viscosity and for the order
+  of convergence of heat conduction in 2D, and the NAFEMS T4 benchmark on triangles
 
 ### Changed
 
@@ -236,6 +237,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   are very small. It refused every pivot below `1e-10`; the limit is now relative to the entries of the row
 - `"frontal"` also solves systems with zeros on the diagonal, e.g. where advection or reaction cancels the diffusion.
   It stopped with `SINGULAR_MATRIX`; it now assembles another element first, to choose among more pivots
+- Creeping flow with a viscosity that varies in space. The viscous term was `∇·(μ∇u)`, which is right only for a
+  constant viscosity; it is now `∇·(μ(∇u + ∇uᵀ))`, so velocities and pressures change where the viscosity varies. An
+  open boundary (`"stressFree"` or without a condition) then has zero traction. Results with a constant viscosity,
+  given as a number, a function or a formula, are the same as before
 - Creeping flow with an outlet that has no condition gives the same result as with `"stressFree"`, as documented. The
   pressure was also fixed at the first node, which changed the flow without an error
 - `"pcg"` with `"ic0"`, the default of the Euler-Bernoulli beam, converges in a few iterations on evenly spaced beams.

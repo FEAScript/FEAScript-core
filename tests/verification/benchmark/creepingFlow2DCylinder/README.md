@@ -21,6 +21,8 @@ A channel 2 m long and 0.4 m high, with a cylinder of radius 0.05 m at `(0.6, 0.
 
 At the inlet corners the velocity jumps from 1 m/s to zero. The corner nodes take the no-slip value.
 
+A second case has the viscosity `μ = 1 + x Pa·s`, with the same boundary conditions.
+
 The mesh is `tests/meshes/channel_cylinder_triang_quadratic.msh`, 2331 P2-P1 triangles from
 [`channel_cylinder.geo`](../../../meshes/channel_cylinder.geo), refined at the cylinder and at the inlet corners.
 
@@ -33,6 +35,10 @@ the reaction that holds the cylinder.
 | ------------------------ | ----------------- | ------------- | -------------------- |
 | scikit-fem, same mesh    | **31.8023516309** | 31.8023516309 | `1e-8`               |
 | scikit-fem, extrapolated | **31.942**        | 31.802        | `5e-3`               |
+
+With the viscosity `1 + x`, the drag on the same mesh is **50.8790987936** N/m in both programs (tolerance `1e-8`). Here
+the viscous term has the part of `∇uᵀ`, and the outlet has zero traction. The test also checks that `(x, y) => 1` gives
+the drag of the number `1`, within `1e-12`.
 
 On the same mesh both programs solve the same equations, so they must agree closely. The second check compares
 with the value scikit-fem 10.0.2 converges to: 31.8024, 31.8740 and 31.9089 N/m on meshes with `lc` = 0.08 (the
@@ -50,7 +56,7 @@ node tests/verification/benchmark/creepingFlow2DCylinder/benchmark.test.js
 
 The `test` script in `package.json` also runs this file, so `npm test` works too.
 
-A passing run prints two `PASS:` lines followed by `2 passed, 0 failed.`. A failing run prints one or
+A passing run prints four `PASS:` lines followed by `4 passed, 0 failed.`. A failing run prints one or
 more `FAIL:` lines, ends with the same summary line format, and exits with code 1.
 
 The test does not need Python. To compute the reference values again, install the packages named at the top of

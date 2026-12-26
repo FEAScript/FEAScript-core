@@ -24,6 +24,11 @@ import { basicLog, debugLog } from "../utilities/logging.js";
  *   [u_0 … u_{N_2−1}, v_0 … v_{N_2−1}, p_0 … p_{N_1−1}]
  * where N_2 = total velocity nodes (Q2/P2) and N_1 = total pressure nodes (Q1/P1)
  *
+ * The viscous term is ∇·(μ(∇u + ∇uᵀ)). For a constant viscosity the part of ∇uᵀ is zero inside the domain, since
+ * ∇·u = 0, and it is left out: an open boundary then has μ ∂u/∂n − p n = 0, which lets a developed flow leave a
+ * channel undisturbed. For a viscosity that varies over the mesh that part is not zero and is assembled, and an open
+ * boundary has zero traction, μ(∇u + ∇uᵀ)·n − p n = 0
+ *
  * @param {object} meshData - Object containing prepared mesh data (must use quadratic elements)
  * @param {object} boundaryConditions - Object containing boundary conditions for the finite element analysis
  * @param {object} [coefficientFunctions] - Coefficients of the creeping flow model:
@@ -187,6 +192,25 @@ export function assembleCreepingFlowMatrix(meshData, boundaryConditions, coeffic
     );
   }
 
+  // The viscosity at each integration point of each element, and whether it varies. A constant can also come as a
+  // function, e.g. from a formula, so the values are compared
+  const pointsPerElement = integrationPoints2D.length;
+  const viscosityValues = new Float64Array(totalElements * pointsPerElement);
+  for (let elementIndex = 0; elementIndex < totalElements; elementIndex++) {
+    for (let pointIndex = 0; pointIndex < pointsPerElement; pointIndex++) {
+      const { basisFunction } = velocityReferenceBasisFunctions[pointIndex];
+      let xCoordinate = 0;
+      let yCoordinate = 0;
+      for (let localNodeIndex = 0; localNodeIndex < nodesPerVelocityElement; localNodeIndex++) {
+        const globalNode = nop[elementIndex][localNodeIndex] - 1;
+        xCoordinate += nodesXCoordinates[globalNode] * basisFunction[localNodeIndex];
+        yCoordinate += nodesYCoordinates[globalNode] * basisFunction[localNodeIndex];
+      }
+      viscosityValues[elementIndex * pointsPerElement + pointIndex] = viscosityAt(xCoordinate, yCoordinate);
+    }
+  }
+  const viscosityVaries = viscosityValues.some((value) => value !== viscosityValues[0]);
+
   const localToGlobalDOFMap = new Array(localDOFs);
 
   // Element matrix and basis function derivatives, reused for every element and integration point
@@ -213,7 +237,7 @@ export function assembleCreepingFlowMatrix(meshData, boundaryConditions, coeffic
       const pressureBasisFunction = pressureReferenceBasisFunctions[pointIndex].basisFunction;
 
       // Perform isoparametric mapping using Q2/P2 velocity basis functions
-      const { xCoordinates, yCoordinates, detJacobian } = performIsoparametricMapping2D({
+      const { detJacobian } = performIsoparametricMapping2D({
         basisFunction,
         basisFunctionDerivKsi,
         basisFunctionDerivEta,
@@ -227,7 +251,7 @@ export function assembleCreepingFlowMatrix(meshData, boundaryConditions, coeffic
 
       // Gauss integration weight factors
       const weightFactor = integrationWeight * detJacobian;
-      const mu = viscosityAt(xCoordinates, yCoordinates); // Viscosity at this integration point
+      const mu = viscosityValues[elementIndex * pointsPerElement + pointIndex]; // Viscosity at this integration point
       const viscousFactor = -weightFactor * mu;
 
       // Assemble viscous stiffness terms (K block)
@@ -246,6 +270,20 @@ export function assembleCreepingFlowMatrix(meshData, boundaryConditions, coeffic
           localJacobianMatrix[xVelocityRowOffset + localNodeIndex2] += viscousContribution;
           localJacobianMatrix[yVelocityRowOffset + nodesPerVelocityElement + localNodeIndex2] +=
             viscousContribution;
+
+          // The part of ∇uᵀ, which also couples u and v
+          if (viscosityVaries) {
+            const derivX1 = viscousFactor * basisFunctionDerivX[localNodeIndex1];
+            const derivY1 = viscousFactor * basisFunctionDerivY[localNodeIndex1];
+            const derivX2 = basisFunctionDerivX[localNodeIndex2];
+            const derivY2 = basisFunctionDerivY[localNodeIndex2];
+            localJacobianMatrix[xVelocityRowOffset + localNodeIndex2] += derivX1 * derivX2;
+            localJacobianMatrix[xVelocityRowOffset + nodesPerVelocityElement + localNodeIndex2] +=
+              derivY1 * derivX2;
+            localJacobianMatrix[yVelocityRowOffset + localNodeIndex2] += derivX1 * derivY2;
+            localJacobianMatrix[yVelocityRowOffset + nodesPerVelocityElement + localNodeIndex2] +=
+              derivY1 * derivY2;
+          }
         }
 
         // Assemble pressure-velocity coupling terms

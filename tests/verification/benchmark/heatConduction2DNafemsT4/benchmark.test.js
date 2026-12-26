@@ -28,23 +28,25 @@
  */
 
 import { FEAScriptModel } from "../../../../src/FEAScript.js";
+import { evaluateSolution } from "../../../../src/visualization/solutionEvaluation.js";
 import { basicLog, errorLog } from "../../../../src/utilities/logging.js";
 
 const POINT_E = { x: 0.6, y: 0.2 };
 const NAFEMS_TARGET_T = 18.3;
 
-function runSimulation(numElementsX, numElementsY, solver = { method: "lusolve" }) {
+function runSimulation(solver = { method: "lusolve" }, elements = "quadrilaterals") {
   const model = new FEAScriptModel();
 
   model.setModelConfig("heatConduction", {
     solver,
     coefficientFunctions: { thermalConductivity: 52 },
   });
+  // Elements of 0.05 m, 12 x 20 quadrilaterals or generated triangles
   model.setGeometry({ rectangle: [0.6, 1.0] });
   model.setMeshConfig({
-    elements: "quadrilaterals",
+    elements,
     elementOrder: "quadratic",
-    divisions: [numElementsX, numElementsY],
+    ...(elements === "triangles" ? { size: 0.05 } : { divisions: [12, 20] }),
   });
 
   model.addBoundaryCondition("bottom", { type: "constantTemperature", temperature: 100 }); // Bottom edge (AB), fixed 100 degC
@@ -52,16 +54,9 @@ function runSimulation(numElementsX, numElementsY, solver = { method: "lusolve" 
   model.addBoundaryCondition("top", { type: "convection", h: 750, ambientTemperature: 0 }); // Top edge (CD), convection to 0 degC
   model.addBoundaryCondition("right", { type: "convection", h: 750, ambientTemperature: 0 }); // Right edge (BC), convection to 0 degC
 
-  const { solutionVector, nodesCoordinates } = model.solve();
-  const { nodesXCoordinates, nodesYCoordinates } = nodesCoordinates;
-
-  const nodeIndex = nodesXCoordinates.findIndex(
-    (x, i) => Math.abs(x - POINT_E.x) < 1e-10 && Math.abs(nodesYCoordinates[i] - POINT_E.y) < 1e-10,
-  );
-
-  const temperatureAtE = solutionVector[nodeIndex];
-
-  return { nodeIndex, temperatureAtE };
+  const result = model.solve();
+  const [temperatureAtE] = evaluateSolution(model, result, [[POINT_E.x, POINT_E.y]]);
+  return { temperatureAtE };
 }
 
 let passed = 0;
@@ -82,18 +77,24 @@ basicLog("================================");
 basicLog("Starting benchmark test for NAFEMS T4 (2D heat conduction with convection)...");
 
 const CONVERGENCE_TOLERANCE = 0.1; // degC
-const { nodeIndex, temperatureAtE } = runSimulation(12, 20);
+const { temperatureAtE } = runSimulation();
 
-assert(nodeIndex !== -1, `Found node E at (x=${POINT_E.x}, y=${POINT_E.y})`);
 assert(
   Math.abs(temperatureAtE - NAFEMS_TARGET_T) < CONVERGENCE_TOLERANCE,
   `Mesh (12x20): temperature at E expected close to NAFEMS target ${NAFEMS_TARGET_T}, got ${temperatureAtE} (tolerance ${CONVERGENCE_TOLERANCE})`,
 );
 
-// The same mesh with the PCG solver and each of its preconditioners
+// Triangles, for the convection terms on their sides
+const triangles = runSimulation({ method: "lusolve" }, "triangles");
+assert(
+  Math.abs(triangles.temperatureAtE - NAFEMS_TARGET_T) < CONVERGENCE_TOLERANCE,
+  `Triangles of 0.05 m: temperature at E expected close to NAFEMS target ${NAFEMS_TARGET_T}, got ${triangles.temperatureAtE} (tolerance ${CONVERGENCE_TOLERANCE})`,
+);
+
+// The quadrilateral mesh with the PCG solver and each of its preconditioners
 const SOLVER_AGREEMENT = 1e-6; // degC
 for (const preconditioner of ["jacobi", "ssor", "ic0"]) {
-  const pcg = runSimulation(12, 20, { method: "pcg", preconditioner, tolerance: 1e-12 });
+  const pcg = runSimulation({ method: "pcg", preconditioner, tolerance: 1e-12 });
   assert(
     Math.abs(pcg.temperatureAtE - temperatureAtE) < SOLVER_AGREEMENT,
     `Mesh (12x20), pcg with ${preconditioner}: temperature at E matches lusolve, got ${pcg.temperatureAtE} against ${temperatureAtE} (tolerance ${SOLVER_AGREEMENT})`,

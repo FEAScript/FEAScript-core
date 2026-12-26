@@ -1,7 +1,7 @@
 """Reference values of the creepingFlow2DCylinder benchmark test, computed with scikit-fem.
 
 Stokes flow past a cylinder in a channel (see README.md), with P2-P1 (Taylor-Hood) triangles whose edges on the
-cylinder are curved. It prints the drag per unit depth on the mesh of the test (lc = 0.08) and on two finer meshes,
+cylinder are curved. The viscosity is 1 Pa s, or 1 + x Pa s for the second case. It prints the drag per unit depth on the mesh of the test (lc = 0.08) and on two finer meshes,
 and the value extrapolated from the three (Richardson extrapolation with the observed order). The order is about 1,
 because the velocity jumps from the inlet value to zero at the inlet corners.
 
@@ -17,7 +17,7 @@ import meshio
 import numpy as np
 from scipy.sparse import bmat
 from skfem import Basis, BilinearForm, ElementTriP1, ElementTriP2, ElementVector, MeshTri2, condense, solve
-from skfem.helpers import ddot, div, grad
+from skfem.helpers import ddot, div, grad, transpose
 
 MESHES = Path(__file__).resolve().parents[3] / "meshes"
 
@@ -28,11 +28,16 @@ def viscous(u, v, w):
 
 
 @BilinearForm
+def viscous_varying(u, v, w):
+    return (1 + w.x[0]) * ddot(grad(u) + transpose(grad(u)), grad(v))  # viscosity 1 + x Pa s
+
+
+@BilinearForm
 def divergence(p, v, w):
     return -p * div(v)
 
 
-def drag(path):
+def drag(path, viscous_form):
     msh = meshio.read(path)
     triangles = np.vstack([block.data for block in msh.cells if block.type == "triangle6"])
     used, triangles = np.unique(triangles, return_inverse=True)
@@ -41,7 +46,7 @@ def drag(path):
     # Integration of degree 4, as in FEAScript
     velocity = Basis(mesh, ElementVector(ElementTriP2()), intorder=4)
     pressure = Basis(mesh, ElementTriP1(), intorder=4)
-    A = viscous.assemble(velocity)
+    A = viscous_form.assemble(velocity)
     B = divergence.assemble(pressure, velocity)
     K = bmat([[A, B], [B.T, None]], format="csr")
 
@@ -65,13 +70,14 @@ def drag(path):
     return triangles.size // 6, K.shape[0], -(K @ x)[cylinder.all(["u^1"])].sum()
 
 
-def report(label, path):
-    triangles, unknowns, value = drag(path)
-    print(f"{label:12s} {triangles:7d} triangles {unknowns:8d} unknowns   drag {value:.10f} N/m", flush=True)
+def report(label, path, viscous_form=viscous):
+    triangles, unknowns, value = drag(path, viscous_form)
+    print(f"{label:27s} {triangles:7d} triangles {unknowns:8d} unknowns   drag {value:.10f} N/m", flush=True)
     return value
 
 
 if __name__ == "__main__":
+    report("test mesh, viscosity 1 + x", MESHES / "channel_cylinder_triang_quadratic.msh", viscous_varying)
     values = [report("test mesh", MESHES / "channel_cylinder_triang_quadratic.msh")]
     with tempfile.TemporaryDirectory() as folder:
         for lc in (0.04, 0.02):
