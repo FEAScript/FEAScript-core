@@ -153,7 +153,7 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   code `WORKER_UNAVAILABLE`, which says what to do, instead of `"Timeout waiting for worker to be ready"` after 50 s.
   The WebGPU worker of `"jacobi-gpu"` fails the same way
 - Benchmark tests against scikit-fem: heat conduction with a source in an L-shaped domain, and the drag on a
-  cylinder in a channel in creeping flow. Analytical tests for creeping flow with a varying viscosity and for the order
+  cylinder in a channel in creeping flow. Analytical tests for Poiseuille flow, for creeping flow with a varying viscosity and for the order
   of convergence of heat conduction in 2D, and the NAFEMS T4 benchmark on triangles
 
 ### Changed
