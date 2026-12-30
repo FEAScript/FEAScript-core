@@ -163,6 +163,15 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 - Benchmark tests against scikit-fem: heat conduction with a source in an L-shaped domain, and the drag on a
   cylinder in a channel in creeping flow. Analytical tests for Poiseuille flow, for creeping flow with a varying viscosity and for the order
   of convergence of heat conduction in 2D, and the NAFEMS T4 benchmark on triangles
+- Structural plate model (`"structuralPlate"`), the second structural model beside the Euler-Bernoulli beam: a thin
+  elastic plate loaded in its own plane (plane stress), on linear and quadratic triangles and quadrilaterals. Its
+  coefficients are `E` (Young's modulus), `nu` (Poisson's ratio) and `thickness`, and its conditions are
+  `{ type: "fixed" }`, `{ type: "constantDisplacement", u, v }`, `{ type: "edgeLoad", px, py }` (force per unit
+  length of the edge) and `{ type: "stressFree" }`. The result has the fields `displacementMagnitude`, `u` and
+  `v`. It runs with `"pcg"` (the default), `"gmres"` and `"lusolve"`, takes no units yet, and is not in the lite
+  build. A plate that no boundary holds throws `FEAScriptError` `"SINGULAR_MATRIX"`. Verified against Example 10.1
+  of J.N. Reddy, _An Introduction to the Finite Element Method_, 2nd ed. (`tests/regression/structuralPlate/`). The
+  lite size limit is raised from 218 KB to 224 KB for it
 
 ### Changed
 

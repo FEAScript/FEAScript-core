@@ -24,7 +24,7 @@
 
 ## Features
 
-- **Physics models:** creeping (Stokes) flow, Euler–Bernoulli beam bending, front propagation, heat conduction, general-form PDE (linear and nonlinear)
+- **Physics models:** creeping (Stokes) flow, Euler–Bernoulli beam bending, structural plate under in-plane load (plane stress), front propagation, heat conduction, general-form PDE (linear and nonlinear)
 - **Geometry and meshing:** a geometry (line, rectangle, polygon with holes, or quadrilateral blocks that meet edge to edge) with named boundaries, meshed with quadrilaterals (a mapped grid in each block) or triangles (Delaunay refinement, graded by position, built on [Delaunator](https://github.com/mapbox/delaunator) and [Constrainautor](https://github.com/kninnug/Constrainautor)), and unstructured mesh import from Gmsh (`.msh`), Abaqus and CalculiX (`.inp`) and VTK (`.vtu`), with quadrilateral and triangular elements (linear and quadratic)
 - **Solvers:** frontal, Jacobi (CPU/WebGPU), preconditioned conjugate gradient (PCG), GMRES and LU, Newton–Raphson for nonlinear systems
 - **Spatially varying coefficients:** `thermalConductivity(x, y)` and `heatSource(x, y)` can be scalars or functions, evaluated at each Gauss point
@@ -117,14 +117,14 @@ When running examples from within this repository, this step isn’t needed as t
 
 ### FEAScript lite
 
-FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 218 KB (69 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 222 KB (70 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
 
-| In lite                                               | Not in lite (use the full build)                                     |
-| ----------------------------------------------------- | -------------------------------------------------------------------- |
-| Heat conduction, general-form PDE, front propagation  | Creeping flow and the Euler–Bernoulli beam (they need the LU solver) |
-| Frontal (the default in lite), Jacobi, PCG and GMRES  | `"lusolve"`, `"jacobi-gpu"` and the `"amg"` preconditioner          |
-| Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`; `.inp` and `.vtu` import                          |
-| `plotSolution`, `evaluateSolution` (Plotly for plots) | The vtk.js plots                                                     |
+| In lite                                               | Not in lite (use the full build)                                 |
+| ----------------------------------------------------- | ---------------------------------------------------------------- |
+| Heat conduction, general-form PDE, front propagation  | Creeping flow, the Euler–Bernoulli beam and the structural plate |
+| Frontal (the default in lite), Jacobi, PCG and GMRES  | `"lusolve"` and `"jacobi-gpu"`                                   |
+| Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`; `.inp` and `.vtu` import                      |
+| `plotSolution`, `evaluateSolution` (Plotly for plots) | The vtk.js plots                                                 |
 
 Anything not in lite stops with a `FEAScriptError` (`"UNSUPPORTED_SOLVER"`, or `"UNSUPPORTED_MESH"` for a mesh file) that says so. Lite runs on pages with a strict Content Security Policy: it makes no network requests and starts no workers. Its files have no `http://` or `https://` links, so sites that check for links can ship them as they are.
 
@@ -188,12 +188,12 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
 - "conditionType" should be replaced with an actual boundary condition type with its parameters, such as
   `{ type: "constantTemperature", temperature: 100 }` or `{ type: "convection", h: 1, ambientTemperature: 20 }`
 - `solver` selects the linear solver: `method` is "lusolve", "jacobi", "frontal", "pcg" (heat conduction, the
-  beam, and the general-form PDE without advection) or "gmres" (also non-symmetric systems, such as advection and
-  front propagation), and the iterative methods also take `maxIterations` and `tolerance`; "pcg" also takes a
-  `preconditioner`: "ic0" (the default), "jacobi" (the one that runs on several threads), "ssor" or "amg" (algebraic
-  multigrid, the fastest on large meshes; not for the beam), and "gmres" one of "ilu0" (the default) or "jacobi". Without a `method`, heat conduction, the beam and the linear general-form
-  PDE use "pcg", which falls back to "lusolve" for a system it cannot solve (such as a PDE with advection), and the
-  other models "lusolve"
+  beam, the plate, and the general-form PDE without advection) or "gmres" (also non-symmetric systems, such as
+  advection and front propagation), and the iterative methods also take `maxIterations` and `tolerance`; "pcg" also
+  takes a `preconditioner`: "ic0" (the default), "jacobi" (the one that runs on several threads), "ssor" or "amg" (algebraic
+  multigrid, the fastest on large meshes; not for the beam), and "gmres" one of "ilu0" (the default) or "jacobi". Without a `method`, heat conduction, the beam, the plate and the linear
+  general-form PDE use "pcg", which falls back to "lusolve" for a system it cannot solve (such as a PDE with
+  advection), and the other models "lusolve"
 - `await model.solveBatch(runs, { threads })` solves many variants of the model at once, such as a sweep over a
   coefficient: each run is a change in the config-object form of `setConfig`, for example
   `{ boundaryConditions: { top: { type: "convection", h: 25, ambientTemperature: 20 } } }`, and the results come
