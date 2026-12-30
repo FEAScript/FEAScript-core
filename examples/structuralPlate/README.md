@@ -67,7 +67,20 @@ model.setModelConfig("structuralPlate", {
 });
 ```
 
-The plate does not take `setUnits` yet, so give every input in SI units.
+### Units
+
+Without `setUnits`, the inputs and the results are in SI units. With it, the inputs are read in the units you
+choose and the results come back in them. The data of the book, for example, can be given as printed:
+
+```javascript
+model.setUnits({ length: "in", youngsModulus: "psi", distributedLoad: "lbf/in" });
+```
+
+| Quantity          | SI unit | Used for                                                   |
+| ----------------- | ------- | ---------------------------------------------------------- |
+| `length`          | m       | Geometry, mesh size, `thickness` and all the displacements |
+| `youngsModulus`   | Pa      | `E`                                                        |
+| `distributedLoad` | N/m     | `px` and `py` of an edge load                              |
 
 ### Boundary conditions
 

@@ -79,7 +79,11 @@ const boundaryConditionParameters = {
   },
   structuralPlate: {
     fixed: [],
-    constantDisplacement: [{ name: "u" }, { name: "v" }],
+    // u and v are velocities in the other models (see parameterQuantities), and displacements here
+    constantDisplacement: [
+      { name: "u", quantity: "length" },
+      { name: "v", quantity: "length" },
+    ],
     edgeLoad: [{ name: "px" }, { name: "py" }],
     stressFree: [],
   },
@@ -196,8 +200,7 @@ const preconditionersOfMethod = { pcg: pcgPreconditioners, gmres: gmresPrecondit
 const solverOptionKeys = ["method", "maxIterations", "tolerance", "preconditioner"];
 
 // The physical quantities of each model, for setUnits. The general form PDE and front propagation take no units:
-// their coefficients have no fixed physical meaning, so converting the length alone would change what they mean.
-// The structural plate does not take units yet
+// their coefficients have no fixed physical meaning, so converting the length alone would change what they mean
 const modelQuantities = {
   heatConduction: ["length", "temperature", "thermalConductivity", "heatTransferCoefficient", "heatSource"],
   creepingFlow: ["length", "velocity", "viscosity", "pressure"],
@@ -211,9 +214,11 @@ const modelQuantities = {
     "springStiffness",
     "angle",
   ],
+  structuralPlate: ["length", "youngsModulus", "distributedLoad"],
 };
 
-// The quantity of each coefficient and boundary condition parameter that has one
+// The quantity of each coefficient and boundary condition parameter that has one. A parameter that means something
+// else in one model has its quantity in boundaryConditionParameters, which comes first
 const coefficientQuantities = {
   thermalConductivity: "thermalConductivity",
   heatSource: "heatSource",
@@ -221,6 +226,8 @@ const coefficientQuantities = {
   EI: "bendingStiffness",
   q: "distributedLoad",
   c0: "foundationStiffness",
+  E: "youngsModulus",
+  thickness: "length",
 };
 const parameterQuantities = {
   temperature: "temperature",
@@ -234,6 +241,8 @@ const parameterQuantities = {
   force: "force",
   moment: "moment",
   stiffness: "springStiffness",
+  px: "distributedLoad",
+  py: "distributedLoad",
 };
 
 /**
@@ -244,9 +253,6 @@ const parameterQuantities = {
  * @returns {string[]} The problems found
  */
 function findUnitProblems(modelName, units) {
-  if (modelName === "structuralPlate") {
-    return ["structuralPlate takes no units yet. Leave out the units and give the inputs in SI."];
-  }
   const quantities = modelQuantities[modelName];
   if (!quantities) {
     return [
@@ -583,7 +589,8 @@ export class FEAScriptModel {
       return [
         type,
         ...values.map((value, index) => {
-          const quantity = parameterQuantities[parameters[index]?.name];
+          const parameter = parameters[index];
+          const quantity = parameter?.quantity ?? parameterQuantities[parameter?.name];
           if (!quantity || typeof value !== "number") return value;
           const { factor, offset } = this.unitOf(quantity);
           return factor * value + offset;
@@ -602,8 +609,8 @@ export class FEAScriptModel {
     const coefficientsInSI = Object.fromEntries(
       Object.entries({ ...defaults, ...userCoefficients }).map(([name, value]) => {
         const quantity = coefficientQuantities[name];
-        if (!quantity) return [name, value];
-        const { factor } = this.unitOf(quantity);
+        // Poisson's ratio has no unit, but its function still gets the position in the user's length unit
+        const factor = quantity ? this.unitOf(quantity).factor : 1;
         if (typeof value === "number") return [name, factor * value];
         if (typeof value !== "function" || (factor === 1 && lengthFactor === 1)) return [name, value];
         // The position, the first one or two arguments, back in the user's length unit

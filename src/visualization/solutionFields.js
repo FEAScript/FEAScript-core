@@ -34,9 +34,9 @@ const modelFields = {
   },
   eulerBernoulliBeam: { w: ["deflection", "length"], theta: ["rotation (dw/dx)", "angle"] },
   structuralPlate: {
-    displacementMagnitude: ["displacement magnitude", null],
-    u: ["x-displacement", null],
-    v: ["y-displacement", null],
+    displacementMagnitude: ["displacement magnitude", "length"],
+    u: ["x-displacement", "length"],
+    v: ["y-displacement", "length"],
   },
 };
 

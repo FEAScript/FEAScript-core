@@ -14,6 +14,8 @@
  *  - Heat conduction gives the same temperatures in m and mm, and in K, °C and °F, with functions and formulas
  *  - The Euler-Bernoulli beam gives the same deflections and rotations in m, N and rad as in mm, kN and deg
  *  - Creeping flow gives the same velocities and pressures in SI as in mm, mm/s, cP and mPa
+ *  - The structural plate gives the same displacements in SI as in mm and MPa, with coefficients that vary with the
+ *    position, and those of the book in inches and psi
  *  - The mesh, the fields and the CSV headers are in the user's units; fieldInfo and result.units give them
  *  - A model without units gives the same numbers as before, with no unit reported
  *  - Units the model cannot take (a quantity it does not have, the models without units) throw INVALID_INPUT
@@ -250,6 +252,89 @@ const kelvin = heat({ width: 1, conductivity: (x) => 1 + 0.1 * x, temperatures: 
         small.fields.p,
       ) < 1e-12,
     "creeping flow: the same velocities and pressures in mm/s and mPa as in SI",
+  );
+}
+
+// The structural plate: held on the left, pulled on the right and moved at the top
+{
+  const plate = ({ units, size, divisions, coefficients, load, displacement }) =>
+    new FEAScriptModel({
+      model: "structuralPlate",
+      coefficients,
+      geometry: { rectangle: size },
+      meshConfig: { elements: "quadrilaterals", divisions },
+      boundaryConditions: {
+        left: { type: "fixed" },
+        right: { type: "edgeLoad", ...load },
+        ...(displacement && { top: { type: "constantDisplacement", ...displacement } }),
+      },
+      ...(units && { units }),
+      solver: { method: "lusolve" }, // Exact to rounding in either unit, unlike an iterative solver
+    }).solve();
+  const si = plate({
+    size: [2, 1],
+    divisions: [4, 2],
+    coefficients: {
+      E: (x) => (200 + x) * 1e9,
+      nu: (x) => 0.2 + 0.1 * x,
+      thickness: (x, y) => 0.01 + 0.002 * y,
+    },
+    load: { px: 1000, py: -500 },
+    displacement: { u: 1e-5, v: 2e-5 },
+  });
+  const millimetre = plate({
+    units: { length: "mm", youngsModulus: "MPa", distributedLoad: "N/mm" },
+    size: [2000, 1000],
+    divisions: [4, 2],
+    coefficients: { E: (x) => 200e3 + x, nu: (x) => 0.2 + 0.0001 * x, thickness: (x, y) => 10 + 0.002 * y },
+    load: { px: 1, py: -0.5 },
+    displacement: { u: 0.01, v: 0.02 },
+  });
+  assert(
+    ["u", "v", "displacementMagnitude"].every(
+      (name) =>
+        relativeDifference(
+          si.fields[name].map((value) => value * 1000),
+          millimetre.fields[name],
+        ) < 1e-12,
+    ),
+    "structural plate: the same displacements in mm, with E in MPa and the load in N/mm, as in SI",
+  );
+  assert(
+    ["u", "v", "displacementMagnitude"].every((name) => millimetre.fieldInfo[name].unit === "mm") &&
+      millimetre.units.youngsModulus === "MPa" &&
+      si.units === null,
+    "structural plate: the displacements give their unit",
+  );
+
+  // Example 10.1 of Reddy with the numbers of the book: Table 10.1, one rectangle, at the corner (120, 0)
+  const book = plate({
+    units: { length: "in", youngsModulus: "psi", distributedLoad: "lbf/in" },
+    size: [120, 160],
+    divisions: [1, 1],
+    coefficients: { E: 30e6, nu: 0.25, thickness: 0.036 },
+    load: { px: 10, py: 0 },
+  });
+  const corner = book.mesh.nodes.x.findIndex((x, i) => x === 120 && book.mesh.nodes.y[i] === 0);
+  assert(
+    Math.abs(book.fields.u[corner] - 10.853e-4) < 0.0005e-4 &&
+      Math.abs(book.fields.v[corner] - 2.3256e-4) < 0.00005e-4,
+    `structural plate: the displacements of the book in inches (got ${book.fields.u[corner]}, ${book.fields.v[corner]})`,
+  );
+
+  const withVelocity = errorOf(() =>
+    plate({
+      units: { velocity: "mm/s" },
+      size: [1, 1],
+      divisions: [1, 1],
+      coefficients: { E: 1, nu: 0.3, thickness: 1 },
+      load: { px: 1, py: 0 },
+    }),
+  );
+  assert(
+    withVelocity?.code === "INVALID_INPUT" &&
+      withVelocity.message.includes("structuralPlate has no quantity velocity"),
+    `structural plate: a velocity unit is refused (got ${withVelocity?.message})`,
   );
 }
 

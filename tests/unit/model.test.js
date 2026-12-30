@@ -20,8 +20,7 @@
  *  - Euler-Bernoulli beam conditions: one object or a list per node, the array form of 0.3, a missing
  *    parameter, an array that is not an array of conditions, and an unknown type
  *  - Structural plate: a missing coefficient, a missing load component, a condition of another model, a 1D mesh
- *    (UNSUPPORTED_MESH), no boundary that holds the plate (SINGULAR_MATRIX), a thickness of zero, and units, which
- *    the plate does not take yet
+ *    (UNSUPPORTED_MESH), no boundary that holds the plate (SINGULAR_MATRIX), and a thickness of zero
  *  - The model names of 0.3 ("heatConductionScript") still solve, with a warning
  *  - Solver options: the method, iteration limit and tolerance reach the solver; setSolverMethod() still works
  *    with a warning; an unknown method or option and a negative tolerance throw
@@ -499,12 +498,11 @@ function assert(condition, message) {
     const plateMesh = { geometry: { rectangle: [2, 1] }, meshConfig: { divisions: [2, 1] } };
     const solvePlate = (
       conditions,
-      { meshConfig = plateMesh, coefficientFunctions = plateCoefficients, units } = {},
+      { meshConfig = plateMesh, coefficientFunctions = plateCoefficients } = {},
     ) =>
       attempt(() => {
         const model = new FEAScriptModel();
         model.setModelConfig("structuralPlate", { coefficientFunctions });
-        if (units) model.setUnits(units);
         applyMesh(model, meshConfig);
         Object.entries(conditions).forEach(([key, condition]) => model.addBoundaryCondition(key, condition));
         return model.solve();
@@ -579,14 +577,6 @@ function assert(condition, message) {
         "The coefficient thickness must be positive",
       ),
       "a structural plate with zero thickness throws INVALID_INPUT",
-    );
-    assert(
-      threw(
-        solvePlate({ left: { type: "fixed" }, right: load }, { units: { length: "mm" } }),
-        "INVALID_INPUT",
-        "structuralPlate takes no units yet",
-      ),
-      "a structural plate with units throws INVALID_INPUT",
     );
   }
 

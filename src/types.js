@@ -299,9 +299,10 @@
  * checked against the dimension of that quantity. A quantity not named stays in SI, the default given here.
  * Inputs are read in these units and results are given back in them; the solve itself runs in SI. Only the
  * quantities of the selected model may be named, and the general form PDE and front propagation, whose
- * coefficients have no fixed physical meaning, take no units. The structural plate does not take them yet
+ * coefficients have no fixed physical meaning, take no units
  * @typedef {object} Units
- * @property {Unit} [length] - Coordinates, the geometry, the mesh size, the beam deflection and `w` (default "m")
+ * @property {Unit} [length] - Coordinates, the geometry, the mesh size, the beam deflection and `w`, and the plate's
+ *  `thickness` and displacements (default "m")
  * @property {Unit} [temperature] - Boundary temperatures and the result `temperature` (default "K"). A temperature
  *  in C or F converts with its offset; inside another unit, e.g. "W/(m*C)", C and F are temperature differences
  * @property {Unit} [thermalConductivity] - Thermal conductivity (default "W/(m*K)")
@@ -312,12 +313,13 @@
  * @property {Unit} [viscosity] - Dynamic viscosity (default "Pa*s")
  * @property {Unit} [pressure] - The creeping flow pressure `p` (default "Pa")
  * @property {Unit} [bendingStiffness] - The beam's `EI` (default "N*m^2")
- * @property {Unit} [distributedLoad] - The beam's `q` (default "N/m")
+ * @property {Unit} [distributedLoad] - The beam's `q`, and the `px` and `py` of a plate's edge load (default "N/m")
  * @property {Unit} [foundationStiffness] - The beam's `c0` (default "N/m^2")
  * @property {Unit} [force] - Nodal forces (default "N")
  * @property {Unit} [moment] - Nodal moments (default "N*m")
  * @property {Unit} [springStiffness] - The `stiffness` of a spring condition (default "N/m")
  * @property {Unit} [angle] - The beam's `rotation` condition and the result `theta` (default "rad")
+ * @property {Unit} [youngsModulus] - The plate's `E` (default "Pa")
  */
 
 /**
