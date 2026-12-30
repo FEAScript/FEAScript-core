@@ -10,8 +10,9 @@
 // FEAScript lite: a small build with no dependencies, for pages that embed a model (course pages, explainers,
 // games, offline tools). It has the full API, for every model that runs on the frontal solver: heat conduction, the
 // general-form PDE and front propagation, with the frontal (default), Jacobi, PCG and GMRES solvers (PCG for heat
-// conduction and the general-form PDE). Creeping flow needs the LU solver, so it is left out with it; so is the
-// Euler-Bernoulli beam, on which Jacobi diverges (PCG solves it, but lite does not offer the beam yet).
+// conduction and the general-form PDE). Creeping flow needs the LU solver, so it is left out with it; so are the
+// Euler-Bernoulli beam and the structural plate, on which Jacobi diverges (PCG solves both, but lite does not offer
+// them yet).
 // Left out, each replaced by a stub that throws a FEAScriptError naming what to use instead:
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
 //  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker); solveBatch runs every run in the
@@ -32,7 +33,7 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
 const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
 if (!version) throw new Error("The version in the banner of src/index.js was not found");
-const maxSize = 219 * 1024; // Bytes. The lite files are about 218 KB (0.5.0, with solveBatch, the PCG kernels, importMesh, the mesh checks and graded divisions); a much larger file means a dependency got in
+const maxSize = 224 * 1024; // Bytes. The lite files are about 222 KB (0.5.0, with solveBatch, the PCG kernels, importMesh, the mesh checks, graded divisions and the structural plate); a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
@@ -133,6 +134,7 @@ const modelPatches = [
     '  creepingFlow: ["lusolve"],\n  eulerBernoulliBeam: ["lusolve", "jacobi", "pcg", "gmres"],',
     "  creepingFlow: [],\n  eulerBernoulliBeam: [],",
   ],
+  ['  structuralPlate: ["lusolve", "pcg", "gmres"],', "  structuralPlate: [],"],
   // The error for those says why
   ["      }${solverConfig}.${asyncHint}`,", "      }${solverConfig}.${asyncHint}" + liteHint + "`,"],
 ];

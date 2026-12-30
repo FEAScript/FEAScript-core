@@ -18,8 +18,8 @@
 /**
  * The name of a physical model. The names of FEAScript 0.3, with the "Script" suffix, still work with a warning
  * @typedef {"heatConduction" | "generalFormPDE" | "frontPropagation" | "creepingFlow" | "eulerBernoulliBeam"
- *  | "heatConductionScript" | "generalFormPDEScript" | "frontPropagationScript" | "creepingFlowScript"
- *  | "eulerBernoulliBeamScript"} ModelName
+ *  | "structuralPlate" | "heatConductionScript" | "generalFormPDEScript" | "frontPropagationScript"
+ *  | "creepingFlowScript" | "eulerBernoulliBeamScript"} ModelName
  */
 
 /**
@@ -31,7 +31,8 @@
 
 /**
  * The coefficients of a model, by name: thermalConductivity and heatSource (heat conduction), A, B, C, D and dDdu
- * (general form PDE), viscosity (creeping flow), EI, c0 and q (Euler-Bernoulli beam)
+ * (general form PDE), viscosity (creeping flow), EI, c0 and q (Euler-Bernoulli beam), E, nu and thickness
+ * (structural plate)
  * @typedef {Record<string, Coefficient>} CoefficientFunctions
  */
 
@@ -46,8 +47,8 @@
  * The linear solver options, the `solver` option of setModelConfig
  * @typedef {object} SolverOptions
  * @property {SolverMethod} [method] - The linear solver method. Without it, "pcg" for heat conduction, the
- *  Euler-Bernoulli beam and the linear general form PDE (falling back to "lusolve" if PCG cannot solve the system,
- *  e.g. a PDE with advection), and "lusolve" for the other models
+ *  Euler-Bernoulli beam, the structural plate and the linear general form PDE (falling back to "lusolve" if PCG
+ *  cannot solve the system, e.g. a PDE with advection), and "lusolve" for the other models
  * @property {number} [maxIterations] - Iteration limit of the iterative linear solvers
  * @property {number} [tolerance] - Tolerance of the iterative linear solvers, on the residual relative to the
  *  right-hand side, and on the same with each equation divided by its diagonal entry, so that small coefficients do
@@ -273,7 +274,9 @@
  *  | { type: "rotation", rotation?: number }
  *  | { type: "force", force: number }
  *  | { type: "moment", moment: number }
- *  | { type: "spring", stiffness: number, referenceDeflection?: number }} BoundaryCondition
+ *  | { type: "spring", stiffness: number, referenceDeflection?: number }
+ *  | { type: "constantDisplacement", u: number, v: number }
+ *  | { type: "edgeLoad", px: number, py: number }} BoundaryCondition
  */
 
 /**
@@ -296,7 +299,7 @@
  * checked against the dimension of that quantity. A quantity not named stays in SI, the default given here.
  * Inputs are read in these units and results are given back in them; the solve itself runs in SI. Only the
  * quantities of the selected model may be named, and the general form PDE and front propagation, whose
- * coefficients have no fixed physical meaning, take no units
+ * coefficients have no fixed physical meaning, take no units. The structural plate does not take them yet
  * @typedef {object} Units
  * @property {Unit} [length] - Coordinates, the geometry, the mesh size, the beam deflection and `w` (default "m")
  * @property {Unit} [temperature] - Boundary temperatures and the result `temperature` (default "K"). A temperature
@@ -483,7 +486,8 @@
  * @property {Mesh} mesh - The mesh that was solved on, in the common mesh structure (as getMesh() returns it)
  * @property {Record<string, Float64Array>} fields - The named fields, one value per mesh node, for every model:
  *  heat conduction `temperature`; general form PDE and front propagation `u`; creeping flow `u`, `v`, `p` and
- *  `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`
+ *  `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`; structural plate `displacementMagnitude`, `u` and
+ *  `v`
  * @property {Record<string, FieldInfo>} fieldInfo - What each field holds, with the same keys as `fields`
  * @property {Partial<Record<Quantity, string>> | null} units - With units set, the unit of every quantity of the
  *  model: the unit set, or the SI unit. The fields, the mesh and the coordinates are in these units. Null
@@ -491,8 +495,8 @@
  * @property {RunReport} info - The run report
  * @property {Float64Array} solutionVector - The raw unknowns of the linear system, in solver order: one value
  *  per node for heat conduction, the general form PDE and front propagation; `[u, v, p]` with `p` at the corner
- *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam. With units set, they are in SI, as solved.
- *  Use `fields` for values per node
+ *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam; `[u₀, v₀, u₁, v₁, …]` for the structural
+ *  plate. With units set, they are in SI, as solved. Use `fields` for values per node
  * @property {NodesCoordinates} nodesCoordinates - Deprecated: use `mesh.nodes`. Kept until 0.7.0 at the earliest
  */
 

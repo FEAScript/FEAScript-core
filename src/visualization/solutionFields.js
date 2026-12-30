@@ -15,6 +15,7 @@ import { FEAScriptError } from "../utilities/errors.js";
 const defaultFields = {
   creepingFlow: "velocityMagnitude",
   eulerBernoulliBeam: "w",
+  structuralPlate: "displacementMagnitude",
   creepingFlowScript: "velocityMagnitude",
   eulerBernoulliBeamScript: "w",
 };
@@ -32,6 +33,11 @@ const modelFields = {
     p: ["pressure (solved at the corner nodes, averaged at the other nodes)", "pressure"],
   },
   eulerBernoulliBeam: { w: ["deflection", "length"], theta: ["rotation (dw/dx)", "angle"] },
+  structuralPlate: {
+    displacementMagnitude: ["displacement magnitude", null],
+    u: ["x-displacement", null],
+    v: ["y-displacement", null],
+  },
 };
 
 /**
