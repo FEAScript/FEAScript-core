@@ -158,6 +158,7 @@ const liteSources = {
     const path = id.replace(/\\/g, "/");
     const key = Object.keys(patches).find((k) => path.endsWith("/src/" + k));
     if (!key) return null;
+    code = code.replace(/\r\n/g, "\n"); // The patches use "\n"; a Windows checkout can have "\r\n"
     for (const [from, to] of patches[key]) {
       const found = typeof from === "string" ? code.includes(from) : from.test(code);
       if (!found) this.error(`${key} has changed; review the lite patch: ${from}`);
