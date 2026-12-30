@@ -70,7 +70,8 @@ const solvedModel:
   | "generalFormPDE"
   | "frontPropagation"
   | "creepingFlow"
-  | "eulerBernoulliBeam" = result.model;
+  | "eulerBernoulliBeam"
+  | "structuralPlate" = result.model;
 const x: ArrayLike<number> = result.nodesCoordinates.nodesXCoordinates; // Deprecated, still typed
 const info: RunReport = result.info;
 const iterations: number | null = info.iterations;
@@ -198,6 +199,17 @@ beam.setModelConfig("eulerBernoulliBeam", { coefficientFunctions: { EI: (x) => 2
 const supports: BoundaryCondition[] = [{ type: "pinned" }, { type: "spring", stiffness: 1e5 }];
 beam.addBoundaryCondition(1, supports);
 beam.addBoundaryCondition("3", { type: "force", force: -1 });
+
+// The structural plate
+const plate = new FEAScriptModel();
+plate.setModelConfig("structuralPlate", {
+  coefficientFunctions: { E: (x, y) => 200e9, nu: (x, y) => 0.3, thickness: (x, y) => 0.01 },
+});
+plate.addBoundaryCondition("left", { type: "fixed" });
+plate.addBoundaryCondition("right", { type: "edgeLoad", px: 1000, py: 0 });
+plate.addBoundaryCondition("top", { type: "constantDisplacement", u: 0, v: 0.001 });
+// @ts-expect-error: an edge load needs both components
+plate.addBoundaryCondition("bottom", { type: "edgeLoad", px: 1000 });
 
 // The 0.3 forms, deprecated but still accepted
 beam.addBoundaryCondition("2", ["force", -1]);
