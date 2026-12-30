@@ -10,7 +10,7 @@
 /**
  * Regression test for the 2D structural plate model (StructuralPlate)
  *
- * Replicates the exact setup from examples/structuralPlate/structuralPlate2D/structuralPlate2D.js — Example 10.1
+ * Replicates the setup from examples/structuralPlate/structuralPlate2D/structuralPlate2D.js — Example 10.1
  * from J.N. Reddy, "An Introduction to the Finite Element Method", 2nd ed., McGraw-Hill, 1993 — and asserts:
  *   1) the mesh is the one of the book, two triangles split along the diagonal 1-3
  *   2) the assembled stiffness matrix and load vector against Eq. (10.45)
@@ -19,7 +19,8 @@
  *   5) the displacements of rectangular elements against Tables 10.1 and 10.2
  *   6) a uniform stress patch test, which every element type and order must reproduce exactly
  *
- * The book uses inches and pounds. The test solves in SI units and converts the results back to compare them
+ * The test takes the inches and pounds of the book with setUnits, so its numbers are those printed there. The
+ * example gives the same data in SI units
  *
  * Run: node tests/regression/structuralPlate/regression.test.js (or npm test)
  */
@@ -29,17 +30,14 @@ import { generateMesh, prepareMesh } from "../../../src/mesh/meshUtils.js";
 import { assembleStructuralPlateMat } from "../../../src/physics/structuralPlate.js";
 import { basicLog, errorLog } from "../../../src/utilities/logging.js";
 
-// Exact conversion factors to SI units
-const INCH = 0.0254; // m
-const POUND = 4.4482216152605; // N (pound-force)
-
-// Problem data of the book, converted to SI units
-const width = 120 * INCH;
-const height = 160 * INCH;
-const plateThickness = 0.036 * INCH;
-const youngsModulus = (30e6 * POUND) / INCH ** 2;
+// Problem data of the book, in its units
+const units = { length: "in", youngsModulus: "psi", distributedLoad: "lbf/in" };
+const width = 120; // in
+const height = 160; // in
+const plateThickness = 0.036; // in
+const youngsModulus = 30e6; // psi
 const poissonsRatio = 0.25;
-const edgeLoad = (10 * POUND) / INCH;
+const edgeLoad = 10; // lb/in
 
 const coefficientFunctions = {
   E: (x, y) => youngsModulus,
@@ -57,14 +55,14 @@ const EXPECTED_MATRIX = [
 const EXPECTED_LOADS = [800, 0, 800, 0];
 const MATRIX_TOLERANCE = 1e-6; // lb/in and lb. The rounded values printed in the book are exact here
 
-// Baseline displacements in m (see README.md for derivation and verification)
+// Baseline displacements in inches (see README.md for derivation and verification)
 const EXPECTED = {
-  u2: 2.8679430535100634e-5,
-  v2: 4.987727049582712e-6,
-  u3: 2.568679430535101e-5,
-  v3: -2.7432498772705e-6,
+  u2: 0.00112911143839,
+  v2: 0.0001963672066765,
+  u3: 0.001011291114384,
+  v3: -0.0001080019636721,
 };
-const TOLERANCE = 1e-13;
+const TOLERANCE = 4e-12;
 
 // The two triangles of the book (Fig. 10.5), given by hand since the mesh generator does not make a mesh this
 // coarse. Reddy numbers the nodes and elements from 1 and FEAScript from 0, so each number is one less than in the
@@ -102,6 +100,7 @@ function runSimulation({ mesh, meshConfig }) {
   const model = new FEAScriptModel();
 
   model.setModelConfig("structuralPlate", { solver: { method: "lusolve" }, coefficientFunctions });
+  model.setUnits(units);
   if (mesh) {
     model.setMesh(mesh);
   } else {
@@ -151,7 +150,8 @@ assert(
   `2 triangles share the diagonal 1-3, got elements ${JSON.stringify(nop)}`,
 );
 
-// Assemble without the support, as the book deletes the rows and columns of the fixed nodes 1 and 4
+// Assemble without the support, as the book deletes the rows and columns of the fixed nodes 1 and 4. The assembly
+// converts no units, so with the data in inches and pounds the matrix is in lb/in, as in the book
 basicLog("");
 basicLog("[2] Stiffness matrix and load vector of Eq. (10.45)");
 
@@ -164,13 +164,13 @@ const denseMatrix = Kraw.toDense();
 const freeDOFs = [2, 3, 4, 5]; // [U2, V2, U3, V3]
 
 EXPECTED_MATRIX.forEach((expectedRow, i) => {
-  const row = freeDOFs.map((freeDOF) => (denseMatrix[freeDOFs[i]][freeDOF] * INCH) / POUND);
+  const row = freeDOFs.map((freeDOF) => denseMatrix[freeDOFs[i]][freeDOF]);
   assert(
     row.every((value, j) => Math.abs(value - expectedRow[j]) < MATRIX_TOLERANCE),
     `row ${i + 1} of the matrix: expected [${expectedRow}] lb/in, got [${row}]`,
   );
 });
-const loads = freeDOFs.map((freeDOF) => Fraw[freeDOF] / POUND);
+const loads = freeDOFs.map((freeDOF) => Fraw[freeDOF]);
 assert(
   loads.every((value, i) => Math.abs(value - EXPECTED_LOADS[i]) < MATRIX_TOLERANCE),
   `load vector: expected [${EXPECTED_LOADS}] lb, got [${loads}]`,
@@ -179,7 +179,8 @@ assert(
 basicLog("");
 basicLog("[3] Baseline displacement values");
 
-const [u1, v1, u2, v2, u3, v3, u4, v4] = Array.from(solutionVector);
+const [u1, u2, u3, u4] = fields.u;
+const [v1, v2, v3, v4] = fields.v;
 
 assert(
   [u1, v1, u4, v4].every((value) => value === 0),
@@ -193,14 +194,12 @@ assert(Math.abs(v3 - EXPECTED.v3) < TOLERANCE, `v3: expected ${EXPECTED.v3}, got
 basicLog("");
 basicLog("[3b] Named fields u, v and displacementMagnitude");
 
-assert(
-  Array.from(fields.u).join() === [u1, u2, u3, u4].join(),
-  `field u: expected [${[u1, u2, u3, u4]}], got [${Array.from(fields.u)}]`,
-);
-assert(
-  Array.from(fields.v).join() === [v1, v2, v3, v4].join(),
-  `field v: expected [${[v1, v2, v3, v4]}], got [${Array.from(fields.v)}]`,
-);
+// The solution vector [u1, v1, u2, v2, ...] stays in SI units, as solved, and the fields are in inches
+const INCH = 0.0254; // m
+const splitsSolution = (field, offset) =>
+  field.every((value, i) => Math.abs(value - solutionVector[2 * i + offset] / INCH) < TOLERANCE);
+assert(splitsSolution(fields.u, 0), `field u: the u of the solution vector, got [${Array.from(fields.u)}]`);
+assert(splitsSolution(fields.v, 1), `field v: the v of the solution vector, got [${Array.from(fields.v)}]`);
 assert(
   Math.abs(fields.displacementMagnitude[1] - Math.sqrt(u2 ** 2 + v2 ** 2)) < TOLERANCE,
   `field displacementMagnitude: sqrt(u² + v²) at node 2, got ${fields.displacementMagnitude[1]}`,
@@ -213,7 +212,8 @@ basicLog("[4] Global force and moment equilibrium");
 function matVec(matrix, vector) {
   return matrix.map((row) => row.reduce((sum, value, colIndex) => sum + value * vector[colIndex], 0));
 }
-const reactions = matVec(denseMatrix, solutionVector).map((value, i) => value - Fraw[i]);
+const displacements = [u1, v1, u2, v2, u3, v3, u4, v4];
+const reactions = matVec(denseMatrix, displacements).map((value, i) => value - Fraw[i]);
 const [reactionX1, reactionY1] = reactions;
 const [reactionX4, reactionY4] = reactions.slice(6);
 
@@ -247,8 +247,8 @@ tableCases.forEach(({ label, mesh, meshConfig, expectedU, expectedV }) => {
   const { fields: tableFields, mesh: solvedMesh } = runSimulation({ mesh, meshConfig }).result;
   const { x: nodesX, y: nodesY } = solvedMesh.nodes;
   const cornerIndex = nodesX.findIndex((x, i) => Math.abs(x - width) < 1e-10 && Math.abs(nodesY[i]) < 1e-10);
-  const cornerU = (tableFields.u[cornerIndex] / INCH) * 1e4;
-  const cornerV = (tableFields.v[cornerIndex] / INCH) * 1e4;
+  const cornerU = tableFields.u[cornerIndex] * 1e4;
+  const cornerV = tableFields.v[cornerIndex] * 1e4;
   assert(
     Math.abs(cornerU - expectedU) < TABLE_TOLERANCE.u,
     `${label}: u expected ${expectedU}e-4 in, got ${cornerU}e-4 in`,
@@ -264,9 +264,9 @@ tableCases.forEach(({ label, mesh, meshConfig, expectedU, expectedV }) => {
 basicLog("");
 basicLog("[6] Patch test: uniform stress");
 
-const sigmaX = 3e6; // Pa
-const sigmaY = -1e6;
-const sigmaXY = 2e6;
+const sigmaX = 3000; // psi
+const sigmaY = -1000;
+const sigmaXY = 2000;
 const strainX = (sigmaX - poissonsRatio * sigmaY) / youngsModulus;
 const strainY = (sigmaY - poissonsRatio * sigmaX) / youngsModulus;
 const shearStrain = (sigmaXY * 2 * (1 + poissonsRatio)) / youngsModulus;
@@ -280,8 +280,8 @@ const patchBoundaryConditions = {
 const PATCH_TOLERANCE = 1e-9; // Largest nodal imbalance, relative to the largest nodal load
 
 const patchMeshes = [
-  { elements: "triangles", elementOrder: "linear", size: 1 },
-  { elements: "triangles", elementOrder: "quadratic", size: 1 },
+  { elements: "triangles", elementOrder: "linear", size: 40 },
+  { elements: "triangles", elementOrder: "quadratic", size: 40 },
   { elements: "quadrilaterals", elementOrder: "linear", divisions: [3, 4] },
   { elements: "quadrilaterals", elementOrder: "quadratic", divisions: [3, 4] },
 ];

@@ -14,16 +14,16 @@ Example 10.1 from J.N. Reddy, _An Introduction to the Finite Element Method_, 2n
 
 ## Problem setup
 
-| Parameter         | Book (inch, pound)                                            | Test (SI)                    |
-| ----------------- | ------------------------------------------------------------- | ---------------------------- |
-| Domain            | 120 in × 160 in                                               | 3.048 m × 4.064 m            |
-| Thickness         | 0.036 in                                                      | 9.144 × 10⁻⁴ m               |
-| Young's modulus E | 30 × 10⁶ psi                                                  | 206.8427 GPa                 |
-| Poisson's ratio   | 0.25                                                          | 0.25                         |
-| Left edge         | Fixed: u = 0, v = 0                                           | The same                     |
-| Right edge        | Uniform load p₀ = 10 lb/in along x                            | 1751.268 N/m                 |
-| Mesh              | 2 linear triangles, split along the diagonal from node 1 to 3 | The same                     |
-| Solver            | —                                                             | LU decomposition (`lusolve`) |
+| Parameter         | Value                                                         |
+| ----------------- | ------------------------------------------------------------- |
+| Domain            | 120 in × 160 in                                               |
+| Thickness         | 0.036 in                                                      |
+| Young's modulus E | 30 × 10⁶ psi                                                  |
+| Poisson's ratio   | 0.25                                                          |
+| Left edge         | Fixed: u = 0, v = 0                                           |
+| Right edge        | Uniform load p₀ = 10 lb/in along x                            |
+| Mesh              | 2 linear triangles, split along the diagonal from node 1 to 3 |
+| Solver            | LU decomposition (`lusolve`)                                  |
 
 ```
 4 ───── 3 →
@@ -35,8 +35,8 @@ Example 10.1 from J.N. Reddy, _An Introduction to the Finite Element Method_, 2n
 
 The mesh is given with `setMesh`, because the mesh generator does not make a mesh this coarse.
 
-The test solves in SI units, with the exact factors 1 in = 0.0254 m and 1 lb = 4.4482216152605 N, and
-converts the results back to compare them with the book.
+The test takes the inches and pounds of the book with `setUnits`, so every number can be compared with the
+printed one. The example solves the same problem in SI units.
 
 ## Expected values
 
@@ -59,14 +59,14 @@ and gives the same matrix here.
 
 ### Displacements
 
-| Quantity | Baseline (m)         | In 10⁻⁴ in | Table 10.1 (10⁻⁴ in) |
-| -------- | -------------------- | ---------- | -------------------- |
-| U₂       | 2.8679430535 × 10⁻⁵  | 11.2911    | 11.291               |
-| V₂       | 4.9877270496 × 10⁻⁶  | 1.9637     | 1.9637               |
-| U₃       | 2.5686794305 × 10⁻⁵  | 10.1129    | 10.113               |
-| V₃       | −2.7432498773 × 10⁻⁶ | −1.0800    | −1.08                |
+| Quantity | Baseline (10⁻⁴ in) | Table 10.1 (10⁻⁴ in) |
+| -------- | ------------------ | -------------------- |
+| U₂       | 11.29111438        | 11.291               |
+| V₂       | 1.96367207         | 1.9637               |
+| U₃       | 10.11291114        | 10.113               |
+| V₃       | −1.08001964        | −1.08                |
 
-Tolerance used in the baseline assertions: `1e-13` m.
+Tolerance used in the baseline assertions: `4e-12` in.
 
 The baseline comes from FEAScript and agrees with Table 10.1 in every printed digit. Eq. (10.46) of the book
 gives slightly different values (11.28, 1.97, 10.10, −1.09), because they come from an inverse rounded to
