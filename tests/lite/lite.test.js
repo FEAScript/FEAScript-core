@@ -35,7 +35,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const esmPath = join(root, "dist/feascript-lite.esm.min.js");
 const umdPath = join(root, "dist/feascript-lite.umd.min.js");
 const fullBuildPath = join(root, "dist/feascript.esm.js");
-const MAX_SIZE = 224 * 1024; // Bytes, as in rollup.lite.config.js
+const MAX_SIZE = 220 * 1024; // Bytes, as in rollup.lite.config.js
 const TOLERANCE = 1e-9; // Lite and the source run the same code, so they agree to rounding
 
 let passed = 0;
@@ -285,6 +285,13 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
   for (const [label, call] of refusals) refused.push([label, await unsupported(call)]);
   quiet("basic");
   for (const [label, ok] of refused) assert(ok, `lite stops ${label} with UNSUPPORTED_SOLVER`);
+  quiet("none");
+  const noPlate = await errorOf(() => plate(lite).solve());
+  quiet("basic");
+  assert(
+    noPlate?.message.startsWith("The lite build of FEAScript has no structural plate model."),
+    `lite says that it has no structural plate (got ${noPlate?.message})`,
+  );
 
   // importMesh reads Gmsh files as the full build does, and names what lite leaves out
   if (lite.importMesh) {
