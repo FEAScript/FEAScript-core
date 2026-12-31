@@ -1993,6 +1993,91 @@ function assert(condition, message) {
     );
   }
 
+  // General form PDE with no "constantValue" condition and C = 0 everywhere: singular
+  for (const divisions of [10, 3000]) {
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: 0, D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    const failure = failureOf(() => model.solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("constantValue"),
+      `General form PDE with zeroGradient at both ends and C = 0 (${divisions} divisions) throws SINGULAR_MATRIX`,
+    );
+  }
+  {
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: () => 0, D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "quadratic", divisions: 10 },
+      boundaryConditions: {},
+    });
+    const failure = failureOf(() => model.solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("constantValue"),
+      "General form PDE with no boundary conditions and C = () => 0 throws SINGULAR_MATRIX",
+    );
+  }
+  {
+    // Non-zero reaction C fixes the solution without a constantValue boundary
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: -1, D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions: 10 },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    let result = null;
+    const failure = failureOf(() => {
+      result = model.solve();
+    });
+    assert(
+      failure === null && result.info.converged && result.solutionVector.every((u) => Math.abs(u + 1) < 1e-8),
+      "General form PDE with zeroGradient at both ends and C = -1 still solves",
+    );
+  }
+  {
+    // Spatially varying C that is non-zero on part of the domain fixes the solution
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: (x) => (x > 0.5 ? -1 : 0), D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions: 10 },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    let result = null;
+    const failure = failureOf(() => {
+      result = model.solve();
+    });
+    assert(
+      failure === null && result.info.converged && result.solutionVector.every(Number.isFinite),
+      "General form PDE with zeroGradient at both ends and piecewise non-zero C(x) still solves",
+    );
+  }
+  {
+    // Nonlinear D(u) can fix the solution even when C = 0 and no boundary has constantValue
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      nonlinear: true,
+      coefficients: { A: 1, B: 0, C: 0, D: "1 - u", dDdu: "-1" },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions: 10 },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    let result = null;
+    const failure = failureOf(() => {
+      result = model.solve();
+    });
+    assert(
+      failure === null && result.info.converged && result.solutionVector.every((u) => Math.abs(u - 1) < 1e-8),
+      'Nonlinear general form PDE with zeroGradient at both ends, C = 0, and D = "1 - u" still solves',
+    );
+  }
+
   assert(failureOf(() => flowModel("lusolve").solve()) === null, "Creeping flow still solves with lusolve");
   assert(failureOf(() => beamModel("lusolve").solve()) === null, "A beam still solves with lusolve");
 }
