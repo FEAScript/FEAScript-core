@@ -10,7 +10,8 @@ the plate solver or assembler.
 It replicates the problem set up in
 [`structuralPlate2D.js`](../../../examples/structuralPlate/structuralPlate2D/structuralPlate2D.js) —
 Example 10.1 from J.N. Reddy, _An Introduction to the Finite Element Method_, 2nd ed., McGraw-Hill, 1993
-(pp. 469–472) — and compares the assembled matrix and the displacements with those printed in the book.
+(pp. 469–472) — and compares the assembled matrix, the displacements and the stresses with those printed in
+the book.
 
 ## Problem setup
 
@@ -33,7 +34,8 @@ Example 10.1 from J.N. Reddy, _An Introduction to the Finite Element Method_, 2n
 1 ───── 2 →
 ```
 
-The mesh is given with `setMesh`, because the mesh generator does not make a mesh this coarse.
+The mesh is given with `setMesh`, because the mesh generator does not make a mesh this coarse. Table 10.2 is
+computed on five more meshes, described below.
 
 The test takes the inches and pounds of the book with `setUnits`, so every number can be compared with the
 printed one. The example solves the same problem in SI units.
@@ -85,6 +87,35 @@ Displacements at the corner (120, 0) in, in 10⁻⁴ in:
 
 The tolerance is half of the last printed digit.
 
+### Table 10.2
+
+**Deflections and stresses in an isotropic plate subjected to uniform edge load (Example 10.1)**
+
+| Mesh        |       | u(120, 0)<br>(× 10⁻⁴) | v(120, 0)<br>(× 10⁻⁴) | σx                    | σy                   | σxy                  |
+| ----------- | ----- | --------------------- | --------------------- | --------------------- | -------------------- | -------------------- |
+| Triangular  | 1 × 1 | 11.291                | 1.9637                | 285.9<br>(80, 53.33)† | 14.40<br>(80, 53.33) | 10.80<br>(80, 53.33) |
+|             | 2 × 2 | 11.372                | 2.1745                | 279.7<br>(80, 53.33)  | 69.36<br>(20, 53.33) | 23.20<br>(40, 26.67) |
+|             | 4 × 4 | 11.284                | 2.1255                | 280.0<br>(80, 53.33)  | 69.59<br>(10, 26.67) | 35.93<br>(20, 13.33) |
+| Rectangular | 1 × 1 | 10.853                | 2.3256                | 277.8<br>(60, 80)     | 25.84<br>(60, 80)    | 0.0<br>(60, 80)      |
+|             | 2 × 2 | 11.078                | 2.0212                | 277.8<br>(30, 40)     | 37.46<br>(30, 40)    | 13.23<br>(30, 40)    |
+|             | 4 × 4 | 11.150                | 2.0094                | 280.4<br>(75, 60)     | 49.74<br>(15, 60)    | 27.73<br>(15, 20)    |
+
+† Location of the stress.
+
+The caption, headings and values are those printed in the book (p. 472). Displacements and locations are in
+inches and stresses in psi. The tolerance for the stresses is also half of the last printed digit: 0.05 psi for
+σx and 0.005 psi for σy and σxy, plus 2% for rounding.
+
+An n × n triangular mesh has n × n equal rectangles, each split along the diagonal from its bottom left to its
+top right corner, as in the figure above. The test builds these meshes by hand, because the mesh generator
+places the triangles its own way. The book does not draw the finer ones, but the stress locations it prints are
+centroids of triangles split along this diagonal.
+
+The model returns displacements only, so the test computes the stresses itself, from the derivatives of the
+displacements at the centroid of the element and the plane stress coefficients of Eq. (10.48). A failure in the
+stresses alone, with u and v still passing, therefore points to the displacements away from the corner, the
+basis functions or the isoparametric mapping.
+
 ## Equilibrium check
 
 The test also recovers the reactions at the fixed edge, from the system assembled without the support, and
@@ -107,7 +138,7 @@ node tests/regression/structuralPlate/regression.test.js
 
 The `test` script in `package.json` also runs this file, so `npm test` works too.
 
-A passing run prints thirty `PASS:` lines followed by `30 passed, 0 failed.`. A failing run prints one or
+A passing run prints 52 `PASS:` lines followed by `52 passed, 0 failed.`. A failing run prints one or
 more `FAIL:` lines, ends with the same summary line format, and exits with code 1.
 
 ## After modifying the code

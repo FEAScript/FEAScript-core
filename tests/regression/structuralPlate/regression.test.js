@@ -16,7 +16,7 @@
  *   2) the assembled stiffness matrix and load vector against Eq. (10.45)
  *   3) the displacements against known-good baseline values and against Table 10.1
  *   4) global force and moment equilibrium of the resulting FE solution
- *   5) the displacements of rectangular elements against Tables 10.1 and 10.2
+ *   5) the displacements and stresses of every mesh of Table 10.2, on triangles and rectangles
  *   6) a uniform stress patch test, which every element type and order must reproduce exactly
  *
  * The test takes the inches and pounds of the book with setUnits, so its numbers are those printed there. The
@@ -26,6 +26,8 @@
  */
 
 import { FEAScriptModel } from "../../../src/FEAScript.js";
+import { BasisFunctions } from "../../../src/elements/basisFunctions.js";
+import { performIsoparametricMapping2D } from "../../../src/elements/isoparametricMapping.js";
 import { generateMesh, prepareMesh } from "../../../src/mesh/meshUtils.js";
 import { assembleStructuralPlateMat } from "../../../src/physics/structuralPlate.js";
 import { basicLog, errorLog } from "../../../src/utilities/logging.js";
@@ -94,6 +96,44 @@ const bookMesh = {
   },
 };
 const quadrilaterals = (divisions) => ({ elements: "quadrilaterals", elementOrder: "linear", divisions });
+
+// The finer triangle meshes of the book: equal rectangles, each split along its diagonal 1-3 as in bookMesh. Also
+// given by hand, since the mesh generator places the triangles its own way
+function splitRectangles(divisions) {
+  const nodes = { x: [], y: [] };
+  for (let row = 0; row <= divisions; row++) {
+    for (let column = 0; column <= divisions; column++) {
+      nodes.x.push((width * column) / divisions);
+      nodes.y.push((height * row) / divisions);
+    }
+  }
+
+  const connectivity = [];
+  const boundaries = { bottom: { sides: [] }, right: { sides: [] }, top: { sides: [] }, left: { sides: [] } };
+  for (let row = 0; row < divisions; row++) {
+    for (let column = 0; column < divisions; column++) {
+      const bottomLeft = row * (divisions + 1) + column;
+      const topLeft = bottomLeft + divisions + 1;
+      const lowerTriangle = connectivity.length;
+      const upperTriangle = lowerTriangle + 1;
+      connectivity.push([bottomLeft, bottomLeft + 1, topLeft + 1], [bottomLeft, topLeft + 1, topLeft]);
+
+      // The same sides as in bookMesh
+      if (row === 0) boundaries.bottom.sides.push([lowerTriangle, 1]);
+      if (column === divisions - 1) boundaries.right.sides.push([lowerTriangle, 2]);
+      if (row === divisions - 1) boundaries.top.sides.push([upperTriangle, 2]);
+      if (column === 0) boundaries.left.sides.push([upperTriangle, 0]);
+    }
+  }
+
+  return {
+    version: 1,
+    dimension: 2,
+    nodes,
+    elementBlocks: [{ type: "triangle", order: "linear", connectivity }],
+    boundaries,
+  };
+}
 
 // Solves on a given mesh, or on the one generated from a meshConfig
 function runSimulation({ mesh, meshConfig }) {
@@ -232,31 +272,110 @@ assert(
 );
 
 basicLog("");
-basicLog("[5] Displacements of Tables 10.1 and 10.2 at the corner (120, 0) in");
+basicLog("[5] Displacements and stresses of Table 10.2");
 
-// Displacements in 1e-4 in, with the digits printed in the book
+// The stresses in psi at the centroid of an element, given by its location. The model returns no stresses, so they
+// follow here from the displacements, with the plane stress coefficients of Eq. (10.48)
+function stressesAtCentroid(meshData, { u, v }, [x, y]) {
+  const { nodesXCoordinates, nodesYCoordinates, nop, elementShape, elementOrder } = meshData;
+  const localToGlobalMap = nop
+    .map((elementNodes) => elementNodes.map((node) => node - 1))
+    .find((nodes) => {
+      const centroidX = nodes.reduce((sum, node) => sum + nodesXCoordinates[node], 0) / nodes.length;
+      const centroidY = nodes.reduce((sum, node) => sum + nodesYCoordinates[node], 0) / nodes.length;
+      return Math.abs(centroidX - x) < LOCATION_TOLERANCE && Math.abs(centroidY - y) < LOCATION_TOLERANCE;
+    });
+  if (!localToGlobalMap) return {}; // No element there, so the checks fail with an undefined stress
+
+  const centroid = elementShape === "triangle" ? [1 / 3, 1 / 3] : [1 / 2, 1 / 2]; // In the reference element
+  const basisFunctions = new BasisFunctions({ meshDimension: "2D", elementOrder, elementShape });
+  const { basisFunctionDerivX, basisFunctionDerivY } = performIsoparametricMapping2D({
+    ...basisFunctions.getBasisFunctions(...centroid),
+    nodesXCoordinates,
+    nodesYCoordinates,
+    localToGlobalMap,
+    nodesPerElement: localToGlobalMap.length,
+  });
+  const derivative = (field, basisFunctionDeriv) =>
+    localToGlobalMap.reduce((sum, node, i) => sum + field[node] * basisFunctionDeriv[i], 0);
+  const strainX = derivative(u, basisFunctionDerivX);
+  const strainY = derivative(v, basisFunctionDerivY);
+  const shearStrain = derivative(u, basisFunctionDerivY) + derivative(v, basisFunctionDerivX);
+
+  const c11 = youngsModulus / (1 - poissonsRatio ** 2);
+  const c12 = poissonsRatio * c11;
+  const c66 = youngsModulus / (2 * (1 + poissonsRatio));
+  return {
+    sigmaX: c11 * strainX + c12 * strainY,
+    sigmaY: c12 * strainX + c11 * strainY,
+    sigmaXY: c66 * shearStrain,
+  };
+}
+
+// Displacements at the corner (120, 0) in, in 1e-4 in, and stresses in psi, each as [value, location in inches],
+// with the digits printed in the book
 const tableCases = [
-  { label: "2 triangles", mesh: bookMesh, expectedU: 11.291, expectedV: 1.9637 },
-  { label: "1 × 1 rectangle", meshConfig: quadrilaterals([1, 1]), expectedU: 10.853, expectedV: 2.3256 },
-  { label: "2 × 2 rectangles", meshConfig: quadrilaterals([2, 2]), expectedU: 11.078, expectedV: 2.0212 },
-  { label: "4 × 4 rectangles", meshConfig: quadrilaterals([4, 4]), expectedU: 11.15, expectedV: 2.0094 },
+  {
+    label: "1 × 1 triangular",
+    mesh: bookMesh,
+    corner: { u: 11.291, v: 1.9637 },
+    stresses: { sigmaX: [285.9, [80, 53.33]], sigmaY: [14.4, [80, 53.33]], sigmaXY: [10.8, [80, 53.33]] },
+  },
+  {
+    label: "2 × 2 triangular",
+    mesh: splitRectangles(2),
+    corner: { u: 11.372, v: 2.1745 },
+    stresses: { sigmaX: [279.7, [80, 53.33]], sigmaY: [69.36, [20, 53.33]], sigmaXY: [23.2, [40, 26.67]] },
+  },
+  {
+    label: "4 × 4 triangular",
+    mesh: splitRectangles(4),
+    corner: { u: 11.284, v: 2.1255 },
+    stresses: { sigmaX: [280.0, [80, 53.33]], sigmaY: [69.59, [10, 26.67]], sigmaXY: [35.93, [20, 13.33]] },
+  },
+  {
+    label: "1 × 1 rectangular",
+    meshConfig: quadrilaterals([1, 1]),
+    corner: { u: 10.853, v: 2.3256 },
+    stresses: { sigmaX: [277.8, [60, 80]], sigmaY: [25.84, [60, 80]], sigmaXY: [0.0, [60, 80]] },
+  },
+  {
+    label: "2 × 2 rectangular",
+    meshConfig: quadrilaterals([2, 2]),
+    corner: { u: 11.078, v: 2.0212 },
+    stresses: { sigmaX: [277.8, [30, 40]], sigmaY: [37.46, [30, 40]], sigmaXY: [13.23, [30, 40]] },
+  },
+  {
+    label: "4 × 4 rectangular",
+    meshConfig: quadrilaterals([4, 4]),
+    corner: { u: 11.15, v: 2.0094 },
+    stresses: { sigmaX: [280.4, [75, 60]], sigmaY: [49.74, [15, 60]], sigmaXY: [27.73, [15, 20]] },
+  },
 ];
-const TABLE_TOLERANCE = { u: 5.1e-4, v: 5.1e-5 }; // Half of the last printed digit
+// Half of the last printed digit
+const TABLE_TOLERANCE = { u: 5.1e-4, v: 5.1e-5, sigmaX: 5.1e-2, sigmaY: 5.1e-3, sigmaXY: 5.1e-3 };
+const LOCATION_TOLERANCE = 5.1e-3; // in
 
-tableCases.forEach(({ label, mesh, meshConfig, expectedU, expectedV }) => {
-  const { fields: tableFields, mesh: solvedMesh } = runSimulation({ mesh, meshConfig }).result;
-  const { x: nodesX, y: nodesY } = solvedMesh.nodes;
+tableCases.forEach(({ label, mesh, meshConfig, corner, stresses }) => {
+  const { model: tableModel, result: tableResult } = runSimulation({ mesh, meshConfig });
+  const tableMeshData = prepareMesh(tableModel);
+  const { nodesXCoordinates: nodesX, nodesYCoordinates: nodesY } = tableMeshData;
   const cornerIndex = nodesX.findIndex((x, i) => Math.abs(x - width) < 1e-10 && Math.abs(nodesY[i]) < 1e-10);
-  const cornerU = tableFields.u[cornerIndex] * 1e4;
-  const cornerV = tableFields.v[cornerIndex] * 1e4;
-  assert(
-    Math.abs(cornerU - expectedU) < TABLE_TOLERANCE.u,
-    `${label}: u expected ${expectedU}e-4 in, got ${cornerU}e-4 in`,
-  );
-  assert(
-    Math.abs(cornerV - expectedV) < TABLE_TOLERANCE.v,
-    `${label}: v expected ${expectedV}e-4 in, got ${cornerV}e-4 in`,
-  );
+
+  Object.entries(corner).forEach(([name, expected]) => {
+    const value = tableResult.fields[name][cornerIndex] * 1e4;
+    assert(
+      Math.abs(value - expected) < TABLE_TOLERANCE[name],
+      `${label}: ${name} expected ${expected}e-4 in, got ${value}e-4 in`,
+    );
+  });
+  Object.entries(stresses).forEach(([name, [expected, location]]) => {
+    const value = stressesAtCentroid(tableMeshData, tableResult.fields, location)[name];
+    assert(
+      Math.abs(value - expected) < TABLE_TOLERANCE[name],
+      `${label}: ${name} at (${location.join(", ")}) in expected ${expected} psi, got ${value} psi`,
+    );
+  });
 });
 
 // Under a uniform stress the displacements are linear in x and y. The nodal forces K u of that exact solution
