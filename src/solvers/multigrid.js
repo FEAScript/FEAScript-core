@@ -290,8 +290,11 @@ export function createMultigrid(csr, n) {
       matrix,
       size,
       positions: null,
+      residual: null,
       prolongation: null,
       restriction: null,
+      coarseRightHandSide: null,
+      coarseCorrection: null,
       solveCoarsest: null,
     };
     levels.push(level);
@@ -300,11 +303,11 @@ export function createMultigrid(csr, n) {
       break;
     }
     level.positions = diagonalPositions(matrix, size);
-    level.residual = new Float64Array(size);
     const strong = strongConnections(matrix, size);
     const grouping = aggregateUnknowns(matrix, strong, size);
     if (grouping.count === 0 || grouping.count > largestCoarseningRatio * size) break;
 
+    level.residual = new Float64Array(size);
     level.prolongation = buildProlongation(matrix, strong, grouping, level.positions, size);
     level.restriction = transposeCsr(level.prolongation, grouping.count);
     const product = multiplyCsr(matrix, level.prolongation, grouping.count);
