@@ -117,12 +117,12 @@ When running examples from within this repository, this step isn’t needed as t
 
 ### FEAScript lite
 
-FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 216 KB (68 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 218 KB (69 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
 
 | In lite                                               | Not in lite (use the full build)                                     |
 | ----------------------------------------------------- | -------------------------------------------------------------------- |
 | Heat conduction, general-form PDE, front propagation  | Creeping flow and the Euler–Bernoulli beam (they need the LU solver) |
-| Frontal (the default in lite), Jacobi, PCG and GMRES  | `"lusolve"` and `"jacobi-gpu"`                                       |
+| Frontal (the default in lite), Jacobi, PCG and GMRES  | `"lusolve"`, `"jacobi-gpu"` and the `"amg"` preconditioner          |
 | Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`; `.inp` and `.vtu` import                          |
 | `plotSolution`, `evaluateSolution` (Plotly for plots) | The vtk.js plots                                                     |
 
@@ -190,8 +190,8 @@ Here is a minimal browser-based example using the FEAScript API. Adapt paths, ph
 - `solver` selects the linear solver: `method` is "lusolve", "jacobi", "frontal", "pcg" (heat conduction, the
   beam, and the general-form PDE without advection) or "gmres" (also non-symmetric systems, such as advection and
   front propagation), and the iterative methods also take `maxIterations` and `tolerance`; "pcg" also takes a
-  `preconditioner`: "ic0" (the default), "jacobi" (the one that runs on several threads) or "ssor", and "gmres" one
-  of "ilu0" (the default) or "jacobi". Without a `method`, heat conduction, the beam and the linear general-form
+  `preconditioner`: "ic0" (the default), "jacobi" (the one that runs on several threads), "ssor" or "amg" (algebraic
+  multigrid, the fastest on large meshes; not for the beam), and "gmres" one of "ilu0" (the default) or "jacobi". Without a `method`, heat conduction, the beam and the linear general-form
   PDE use "pcg", which falls back to "lusolve" for a system it cannot solve (such as a PDE with advection), and the
   other models "lusolve"
 - `await model.solveBatch(runs, { threads })` solves many variants of the model at once, such as a sweep over a

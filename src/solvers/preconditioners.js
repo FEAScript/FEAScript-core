@@ -8,12 +8,14 @@
  */
 
 // Internal imports
+import { diagonalPositions } from "../linalg/csr.js";
+import { createMultigrid } from "./multigrid.js";
 import { FEAScriptError } from "../utilities/errors.js";
 import { debugLog } from "../utilities/logging.js";
 
 // The preconditioners of the "pcg" solver. Each is symmetric positive definite for a symmetric positive definite
 // matrix, which the conjugate gradient method needs
-export const pcgPreconditioners = ["jacobi", "ssor", "ic0"];
+export const pcgPreconditioners = ["jacobi", "ssor", "ic0", "amg"];
 
 // First diagonal shift of the incomplete Cholesky factorization, relative to the diagonal, when it breaks down;
 // doubled until the factorization succeeds
@@ -22,29 +24,6 @@ const initialCholeskyShift = 1e-3;
 // The most shifts tried; after 30 doublings the shifted matrix is far more diagonal than any finite element
 // matrix, so reaching it means the input was not positive definite
 const maxCholeskyShifts = 30;
-
-/**
- * Function to find the position of the diagonal entry of each row of a CSR matrix
- * @param {object} csr - The matrix in CSR format with sorted column indices
- * @param {number} n - The number of rows
- * @returns {Int32Array} The position of each diagonal entry in columnIndices and values
- */
-function diagonalPositions({ rowPointers, columnIndices }, n) {
-  const positions = new Int32Array(n);
-  for (let i = 0; i < n; i++) {
-    positions[i] = -1;
-    for (let k = rowPointers[i]; k < rowPointers[i + 1]; k++) {
-      if (columnIndices[k] === i) {
-        positions[i] = k;
-        break;
-      }
-    }
-    if (positions[i] < 0) {
-      throw new FEAScriptError("INTERNAL_ERROR", `Row ${i} of the matrix has no diagonal entry.`);
-    }
-  }
-  return positions;
-}
 
 /**
  * Function to create the Jacobi (diagonal) preconditioner, M = D
@@ -168,13 +147,16 @@ function createIncompleteCholesky(csr, diagonal, n) {
 
 /**
  * Function to create a preconditioner of the "pcg" solver
- * @param {string} kind - "jacobi", "ssor" or "ic0"
+ * @param {string} kind - "jacobi", "ssor", "ic0" or "amg" (algebraic multigrid, see multigrid.js)
  * @param {object} csr - The matrix in CSR format with sorted column indices: symmetric, with a positive diagonal
  * @param {number} n - The number of rows
- * @returns {function} apply(r, z), which sets z = M⁻¹ r (r and z must be different arrays)
- * @throws {FEAScriptError} INVALID_INPUT for an unknown preconditioner, UNSUPPORTED_SOLVER if IC(0) fails
+ * @returns {function} apply(r, z), which sets z = M⁻¹ r (r and z must be different arrays); that of "amg" has the
+ *  property levelSizes, the number of unknowns on each level
+ * @throws {FEAScriptError} INVALID_INPUT for an unknown preconditioner, UNSUPPORTED_SOLVER if IC(0) or multigrid
+ *  finds that the matrix is not positive definite
  */
 export function createPreconditioner(kind, csr, n) {
+  if (kind === "amg") return createMultigrid(csr, n);
   const diagonal = diagonalPositions(csr, n);
   if (kind === "jacobi") return createJacobi(csr, diagonal, n);
   if (kind === "ssor") return createSsor(csr, diagonal, n);

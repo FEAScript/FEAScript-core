@@ -35,6 +35,7 @@ const smallestIncrement = 1e-12;
  *  - increment: The norm of the last increment, ‖Δu‖₂ (the convergence measure)
  *  - linearIterations: The iterations of the linear solver, summed over the Newton-Raphson iterations (null
  *    for direct solvers)
+ *  - multigrid: The levels of the "amg" preconditioner in the last iteration (null without it)
  */
 
 export function newtonRaphson(assembleMat, context = {}) {
@@ -71,6 +72,7 @@ export function* newtonRaphsonSteps(assembleMat, context = {}) {
   let jacobianMatrix = [];
   let residualVector = [];
   let linearIterations = null;
+  let multigrid = null;
   let divergenceLimit = null; // Set at the first increment
   let solutionSize = 0; // The largest norm of the iterates and increments so far
 
@@ -119,6 +121,7 @@ export function* newtonRaphsonSteps(assembleMat, context = {}) {
         options: context.linearSolverOptions,
       };
       deltaX = linearSystemResult.solutionVector;
+      multigrid = linearSystemResult.multigrid ?? null;
       if (linearSystemResult.iterations !== null) {
         linearIterations = (linearIterations ?? 0) + linearSystemResult.iterations;
       }
@@ -154,6 +157,7 @@ export function* newtonRaphsonSteps(assembleMat, context = {}) {
     iterations,
     increment: errorNorm,
     linearIterations,
+    multigrid,
     jacobianMatrix,
     residualVector,
   };

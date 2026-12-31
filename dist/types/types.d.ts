@@ -52,13 +52,14 @@ export type SolverOptions = {
      * - The preconditioner of "pcg" (default
      * "ic0"; "jacobi" runs on several threads) or "gmres" (default "ilu0"); only with those methods
      */
-    preconditioner?: "jacobi" | "ssor" | "ic0" | "ilu0" | undefined;
+    preconditioner?: "jacobi" | "ssor" | "ic0" | "amg" | "ilu0" | undefined;
 };
 /**
- * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel) or "ic0"
- * (incomplete Cholesky with no fill-in)
+ * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel), "ic0"
+ * (incomplete Cholesky with no fill-in) or "amg" (algebraic multigrid, whose iterations hardly grow with the mesh; not
+ * for the Euler-Bernoulli beam)
  */
-export type PcgPreconditioner = "jacobi" | "ssor" | "ic0";
+export type PcgPreconditioner = "jacobi" | "ssor" | "ic0" | "amg";
 /**
  * A preconditioner of the "gmres" solver: "ilu0" (incomplete LU with no fill-in) or "jacobi" (the diagonal)
  */
@@ -803,7 +804,14 @@ export type RunReport = {
         increment: number;
     } | null;
     /**
-     * - The preconditioner of "pcg" ("ic0", "jacobi" or "ssor") or "gmres"
+     * - The number of unknowns on each level of the "amg"
+     * preconditioner, from the finest (of the last linear system, for nonlinear models); null without it
+     */
+    multigrid: {
+        unknowns: number[];
+    } | null;
+    /**
+     * - The preconditioner of "pcg" ("ic0", "jacobi", "ssor" or "amg") or "gmres"
      * ("ilu0" or "jacobi"), the one set or the default of the method; null for the other methods
      */
     preconditioner: string | null;

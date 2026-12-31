@@ -34,7 +34,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const esmPath = join(root, "dist/feascript-lite.esm.min.js");
 const umdPath = join(root, "dist/feascript-lite.umd.min.js");
 const fullBuildPath = join(root, "dist/feascript.esm.js");
-const MAX_SIZE = 218 * 1024; // Bytes, as in rollup.lite.config.js
+const MAX_SIZE = 219 * 1024; // Bytes, as in rollup.lite.config.js
 const TOLERANCE = 1e-9; // Lite and the source run the same code, so they agree to rounding
 
 let passed = 0;
@@ -247,6 +247,14 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
     ["creeping flow with the default solver", () => creepingFlow(lite).solve()],
     ['creeping flow with "lusolve"', () => creepingFlow(lite, "lusolve").solve()],
     ['heat conduction with "lusolve"', () => heatWall(lite, "lusolve").solve()],
+    [
+      'the "amg" preconditioner',
+      () => {
+        const model = heatWall(lite, "pcg");
+        model.setSolverOptions({ method: "pcg", preconditioner: "amg" });
+        model.solve();
+      },
+    ],
     ['heat conduction with "jacobi-gpu"', () => heatWall(lite, "jacobi-gpu").solveAsync()],
     ["the Euler-Bernoulli beam with the default solver", () => beam(lite).solve()],
     ['the Euler-Bernoulli beam with "jacobi"', () => beam(lite, "jacobi").solve()],

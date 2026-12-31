@@ -27,14 +27,14 @@ It replicates the physical problem set up in
 The boundaries are keyed by name (bottom, right, top, left) for the structured mesh and the Gmsh
 meshes alike.
 
-| Mesh                                                             | Solver methods                                 |
-| ---------------------------------------------------------------- | ---------------------------------------------- |
-| 8 × 4 linear quadrilaterals (structured)                         | `lusolve`, `frontal`, `jacobi`, `pcg`, `gmres` |
-| 8 × 4 quadratic quadrilaterals (structured)                      | `lusolve`, `frontal`, `pcg`, `gmres`           |
-| Linear quadrilaterals, `tests/meshes/rect_quad_linear.msh`       | `lusolve`, `frontal`, `pcg`, `gmres`           |
-| Quadratic quadrilaterals, `tests/meshes/rect_quad_quadratic.msh` | `lusolve`, `frontal`, `pcg`, `gmres`           |
-| Linear triangles, `tests/meshes/rect_triang_linear.msh`          | `lusolve`, `frontal`, `jacobi`, `pcg`, `gmres` |
-| Quadratic triangles, `tests/meshes/rect_triang_quadratic.msh`    | `lusolve`, `frontal`, `pcg`, `gmres`           |
+| Mesh                                                             | Solver methods                                            |
+| ---------------------------------------------------------------- | --------------------------------------------------------- |
+| 8 × 4 linear quadrilaterals (structured)                         | `lusolve`, `frontal`, `jacobi`, `pcg`, `pcg/amg`, `gmres` |
+| 8 × 4 quadratic quadrilaterals (structured)                      | `lusolve`, `frontal`, `pcg`, `pcg/amg`, `gmres`           |
+| Linear quadrilaterals, `tests/meshes/rect_quad_linear.msh`       | `lusolve`, `frontal`, `pcg`, `pcg/amg`, `gmres`           |
+| Quadratic quadrilaterals, `tests/meshes/rect_quad_quadratic.msh` | `lusolve`, `frontal`, `pcg`, `pcg/amg`, `gmres`           |
+| Linear triangles, `tests/meshes/rect_triang_linear.msh`          | `lusolve`, `frontal`, `jacobi`, `pcg`, `pcg/amg`, `gmres` |
+| Quadratic triangles, `tests/meshes/rect_triang_quadratic.msh`    | `lusolve`, `frontal`, `pcg`, `pcg/amg`, `gmres`           |
 
 The Jacobi method requires a diagonally dominant matrix. Quadratic elements and the distorted
 elements of the Gmsh linear quadrilateral mesh do not give one, so it is used with the structured
@@ -79,7 +79,7 @@ node tests/regression/heatConduction2DFin/regression.test.js
 
 The `test` script in `package.json` also runs this file, so `npm test` works too.
 
-A passing run prints fifty `PASS:` lines followed by `50 passed, 0 failed.`. A failing run prints one or
+A passing run prints 104 `PASS:` lines followed by `104 passed, 0 failed.`. A failing run prints one or
 more `FAIL:` lines, ends with the same summary line format, and exits with code 1.
 
 ## After modifying the code

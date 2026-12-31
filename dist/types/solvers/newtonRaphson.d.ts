@@ -22,6 +22,7 @@
  *  - increment: The norm of the last increment, ‖Δu‖₂ (the convergence measure)
  *  - linearIterations: The iterations of the linear solver, summed over the Newton-Raphson iterations (null
  *    for direct solvers)
+ *  - multigrid: The levels of the "amg" preconditioner in the last iteration (null without it)
  */
 export function newtonRaphson(assembleMat: Function, context?: object): object;
 /**

@@ -8,6 +8,14 @@ All notable changes to FEAScript-core are documented in this file. The format is
 
 ### Added
 
+- An algebraic multigrid preconditioner for `"pcg"`
+  ([#138](https://github.com/FEAScript/FEAScript-core/issues/138)):
+  `solver: { method: "pcg", preconditioner: "amg" }`, for heat conduction and the symmetric general form PDE. Its
+  iterations hardly grow as the mesh is refined, while those of `"ic0"` double with each refinement: on a heat
+  conduction mesh with 80,601 unknowns it takes 8 iterations on linear and 12 on quadratic elements, against 217 and 207. It is built from the matrix by smoothed aggregation, so it works on every mesh, imported ones included.
+  `result.info.multigrid` gives the unknowns on each level, `{ unknowns: [80601, 8978, 1057, 150] }`, and is `null`
+  for the other solvers. It runs on one thread. `"ic0"` stays the default. The Euler-Bernoulli beam throws
+  `UNSUPPORTED_SOLVER` with it, and the lite build does not include it
 - Graded divisions for lines, quadrilaterals and blocks
   ([#262](https://github.com/FEAScript/FEAScript-core/issues/262)): each number of `divisions` can also be
   `{ count, ratio, symmetric }`, for smaller elements near a wall or a corner. `ratio` is the length of the last

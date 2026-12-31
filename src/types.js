@@ -57,9 +57,10 @@
  */
 
 /**
- * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel) or "ic0"
- * (incomplete Cholesky with no fill-in)
- * @typedef {"jacobi" | "ssor" | "ic0"} PcgPreconditioner
+ * A preconditioner of the "pcg" solver: "jacobi" (the diagonal), "ssor" (symmetric Gauss-Seidel), "ic0"
+ * (incomplete Cholesky with no fill-in) or "amg" (algebraic multigrid, whose iterations hardly grow with the mesh; not
+ * for the Euler-Bernoulli beam)
+ * @typedef {"jacobi" | "ssor" | "ic0" | "amg"} PcgPreconditioner
  */
 
 /**
@@ -445,7 +446,9 @@
  *  for nonlinear models
  * @property {{ iterations: number, increment: number } | null} newton - The Newton-Raphson iterations and the
  *  norm of the last increment, for nonlinear models; null otherwise
- * @property {string | null} preconditioner - The preconditioner of "pcg" ("ic0", "jacobi" or "ssor") or "gmres"
+ * @property {{ unknowns: number[] } | null} multigrid - The number of unknowns on each level of the "amg"
+ *  preconditioner, from the finest (of the last linear system, for nonlinear models); null without it
+ * @property {string | null} preconditioner - The preconditioner of "pcg" ("ic0", "jacobi", "ssor" or "amg") or "gmres"
  *  ("ilu0" or "jacobi"), the one set or the default of the method; null for the other methods
  * @property {number} threads - The threads of the linear solver: 1 for solve(), and the number used by
  *  solveAsync({ threads })

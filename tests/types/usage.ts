@@ -76,6 +76,7 @@ const info: RunReport = result.info;
 const iterations: number | null = info.iterations;
 const residual: number | null = info.residual;
 const preconditioner: string | null = info.preconditioner;
+const multigridLevels: number[] | undefined = info.multigrid?.unknowns;
 const solveTime: number = info.solveTime;
 const newtonIncrement: number | undefined = info.newton?.increment;
 plotSolution(model, result, "contour", "plot");
@@ -329,6 +330,7 @@ model.setModelConfig("heatConductionn");
 // @ts-expect-error: unknown solver method
 model.setModelConfig("heatConduction", { solver: { method: "cg" } });
 model.setModelConfig("heatConduction", { solver: { method: "pcg", preconditioner: "ic0" } });
+model.setModelConfig("heatConduction", { solver: { method: "pcg", preconditioner: "amg" } });
 model.setModelConfig("generalFormPDE", { solver: { method: "gmres", preconditioner: "ilu0" } });
 // @ts-expect-error: unknown preconditioner
 model.setModelConfig("heatConduction", { solver: { method: "pcg", preconditioner: "ilut" } });

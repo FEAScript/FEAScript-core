@@ -56,15 +56,6 @@ function validateLinearSystem(jacobianMatrix, residualVector) {
 }
 
 /**
- * Function to compute the residual of a solution relative to the right-hand side, ‖R − J u‖₂ / ‖R‖₂, in 64-bit
- * floats. It is the same measure for every solver method, so the run reports of the direct and the iterative
- * solvers can be compared
- * @param {SparseMatrix|array} jacobianMatrix - The coefficient matrix (SparseMatrix or dense array of arrays)
- * @param {array} residualVector - The right-hand side vector
- * @param {array} solutionVector - The solution vector
- * @returns {number} The relative residual (the absolute residual for a zero right-hand side)
- */
-/**
  * Function to write the message of an iterative solver that did not converge, with what to try next
  * @param {string} methodName - "Jacobi", "PCG" or "GMRES"
  * @param {number} iterations - The iterations made
@@ -82,6 +73,15 @@ function notConvergedMessage(methodName, iterations) {
   }. ${hint}`;
 }
 
+/**
+ * Function to compute the residual of a solution relative to the right-hand side, ‖R − J u‖₂ / ‖R‖₂, in 64-bit
+ * floats. It is the same measure for every solver method, so the run reports of the direct and the iterative
+ * solvers can be compared
+ * @param {SparseMatrix|array} jacobianMatrix - The coefficient matrix (SparseMatrix or dense array of arrays)
+ * @param {array} residualVector - The right-hand side vector
+ * @param {array} solutionVector - The solution vector
+ * @returns {number} The relative residual (the absolute residual for a zero right-hand side)
+ */
 export function relativeResidual(jacobianMatrix, residualVector, solutionVector) {
   const n = residualVector.length;
   let residualSquared = 0;
@@ -108,13 +108,14 @@ export function relativeResidual(jacobianMatrix, residualVector, solutionVector)
  * @param {SparseMatrix} jacobianMatrix - The coefficient matrix
  * @param {Array} residualVector - The right-hand side vector
  * @param {object} [options] - Optional parameters for the solver, such as `maxIterations` and `tolerance` (Jacobi
- *  PCG and GMRES), `preconditioner` (PCG: "ic0" (default), "jacobi" or "ssor"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
+ *  PCG and GMRES), `preconditioner` (PCG: "ic0" (default), "jacobi", "ssor" or "amg"; GMRES: "ilu0" or "jacobi"), `restart` (GMRES),
  *  and `ordering` and `pivotThreshold` (LU decomposition, see mathjsLUSolver)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - converged: Boolean indicating whether the method converged (always true for direct methods)
  *  - iterations: Number of iterations performed (null for direct methods)
  *  - residual: The residual relative to the right-hand side (see relativeResidual)
+ *  - multigrid: The levels of the "amg" preconditioner (see pcgSolver); null without it
  * @throws {FEAScriptError} If the method is unknown, or if it does not converge
  */
 export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, options = {}) {
@@ -131,6 +132,7 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
   let solutionVector = new Float64Array(0);
   let converged = true;
   let iterations = null;
+  let multigrid = null;
 
   validateLinearSystem(jacobianMatrix, residualVector);
 
@@ -170,6 +172,7 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
     solutionVector = pcgSolverResult.solutionVector;
     converged = pcgSolverResult.converged;
     iterations = pcgSolverResult.iterations;
+    multigrid = pcgSolverResult.multigrid;
     if (converged) debugLog(`PCG method converged in ${iterations} iterations`);
   } else if (solverMethod === "gmres") {
     // Use the restarted GMRES method (general, also non-symmetric, systems)
@@ -197,7 +200,7 @@ export function solveLinearSystem(solverMethod, jacobianMatrix, residualVector, 
   basicLog("System solved successfully");
 
   const residual = relativeResidual(jacobianMatrix, residualVector, solutionVector);
-  return { solutionVector, converged, iterations, residual };
+  return { solutionVector, converged, iterations, residual, multigrid };
 }
 
 // The errors of an iterative solver after which a default method falls back to "lusolve": the system is not
@@ -295,6 +298,7 @@ async function createDefaultComputeEngine() {
  *  - iterations: Number of iterations performed
  *  - residual: The residual relative to the right-hand side, in 64-bit floats (see relativeResidual)
  *  - threads: The number of threads the solve used
+ *  - multigrid: The levels of the "amg" preconditioner (see pcgSolver); null without it
  * @throws {FEAScriptError} If the method is unknown, or if it does not converge
  */
 export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, residualVector, options = {}) {
@@ -322,6 +326,7 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
   let converged = true;
   let iterations;
   let threads = 1;
+  let multigrid = null;
 
   const threadedSolvers = {
     pcg: pcgSolverThreaded,
@@ -336,7 +341,7 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
       new Float64Array(rightHandSideVector.length),
       { maxIterations, tolerance, preconditioner, restart, threads: options.threads },
     );
-    ({ solutionVector, converged, iterations, threads } = threadedResult);
+    ({ solutionVector, converged, iterations, threads, multigrid = null } = threadedResult);
     if (converged) debugLog(`${solverMethod} converged in ${iterations} iterations on ${threads} thread(s)`);
   } else if (solverMethod === "jacobi-gpu") {
     // Reuse the caller's compute engine, or spin up a temporary worker-backed one
@@ -376,5 +381,5 @@ export async function solveLinearSystemAsync(solverMethod, jacobianMatrix, resid
   basicLog(`System solved successfully (${solverMethod})`);
 
   const residual = relativeResidual(systemMatrix, rightHandSideVector, solutionVector);
-  return { solutionVector, converged, iterations, residual, threads };
+  return { solutionVector, converged, iterations, residual, threads, multigrid };
 }

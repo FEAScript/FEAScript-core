@@ -16,6 +16,7 @@
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
 //  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker); solveBatch runs every run in the
 //    calling thread
+//  - the algebraic multigrid preconditioner of PCG ("amg"), about 6 KB, which pays off on large meshes
 //  - the .inp and VTU readers of importMesh, about 30 KB; importMesh reads Gmsh files
 //  - the VTK.js plots (plotSolution and plotInterpolatedSolution with Plotly stay)
 // The files carry no "http://" or "https://" link, so pages with link checks (such as kidvo.eu games) can ship them
@@ -31,7 +32,7 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
 const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
 if (!version) throw new Error("The version in the banner of src/index.js was not found");
-const maxSize = 218 * 1024; // Bytes. The lite files are about 216 KB (0.5.0, with solveBatch, the PCG kernels, importMesh, the mesh checks and graded divisions); a much larger file means a dependency got in
+const maxSize = 219 * 1024; // Bytes. The lite files are about 218 KB (0.5.0, with solveBatch, the PCG kernels, importMesh, the mesh checks and graded divisions); a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(
@@ -56,6 +57,11 @@ const stubs = {
         '"lusolve" solver',
         `Use "frontal", "jacobi", "pcg" or "gmres", or the full build for "lusolve".`,
       )}
+    }`,
+  "solvers/multigrid.js": `
+    import { FEAScriptError } from "../utilities/errors.js";
+    export function createMultigrid() {
+      ${unsupported('"amg" preconditioner', `Use "ic0", "ssor" or "jacobi", or the full build for "amg".`)}
     }`,
   "solvers/webgpuAvailability.js": `
     import { FEAScriptError } from "../utilities/errors.js";

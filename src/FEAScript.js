@@ -246,12 +246,13 @@ function findUnitProblems(modelName, units) {
 
 /**
  * Function to record the run report of a linear solve (see solveLinearSystem)
- * @param {object} report - The run report being built, { iterations, residual, newton }
+ * @param {object} report - The run report being built, { iterations, residual, newton, multigrid }
  * @param {object} linearSystemResult - The result of solveLinearSystem or solveLinearSystemAsync
  */
 function recordLinearSolve(report, linearSystemResult) {
   report.iterations = linearSystemResult.iterations;
   report.residual = linearSystemResult.residual;
+  report.multigrid = linearSystemResult.multigrid;
 }
 
 /**
@@ -259,13 +260,14 @@ function recordLinearSolve(report, linearSystemResult) {
  * the iterations add up, and the increment is that of the last step. The residual is left null: the last linear
  * system has the converged (nearly zero) increment as its solution, so its residual relative to the right-hand
  * side measures rounding, not accuracy. The increment is the convergence measure of a nonlinear model
- * @param {object} report - The run report being built, { iterations, residual, newton }
+ * @param {object} report - The run report being built, { iterations, residual, newton, multigrid }
  * @param {object} newtonRaphsonResult - The result of newtonRaphson
  */
 function recordNewtonSolve(report, newtonRaphsonResult) {
   if (newtonRaphsonResult.linearIterations !== null) {
     report.iterations = (report.iterations ?? 0) + newtonRaphsonResult.linearIterations;
   }
+  report.multigrid = newtonRaphsonResult.multigrid;
   report.newton = {
     iterations: (report.newton?.iterations ?? 0) + newtonRaphsonResult.iterations,
     increment: newtonRaphsonResult.increment,
@@ -755,7 +757,8 @@ export class FEAScriptModel {
    *  method, "pcg" for the symmetric positive definite systems and "lusolve" for the others (see
    *  resolveSolverMethod); maxIterations and tolerance of the iterative linear solvers, the tolerance on the
    *  residual relative to the right-hand side; and the preconditioner of "pcg": "ic0" (default), "jacobi" (the one
-   *  that runs on several threads) or "ssor", or of "gmres": "ilu0" (default) or "jacobi"
+   *  that runs on several threads), "ssor" or "amg" (algebraic multigrid, for large meshes; not for the beam), or of
+   *  "gmres": "ilu0" (default) or "jacobi"
    * @throws {FEAScriptError} INVALID_INPUT, listing each problem
    */
   setSolverOptions(solver) {
@@ -1157,6 +1160,13 @@ export class FEAScriptModel {
         `The preconditioner "${this.solverOptions.preconditioner}" needs a solver method: the default method of this ${solverConfig} model is "${solverMethod}". Set the method too, e.g. solver: { method: "pcg", preconditioner: "${this.solverOptions.preconditioner}" }.`,
       );
     }
+    // Multigrid takes one unknown per node, and the beam has two of different kinds, a deflection and a rotation
+    if (solverConfig === "eulerBernoulliBeam" && this.solverOptions?.preconditioner === "amg") {
+      throw new FEAScriptError(
+        "UNSUPPORTED_SOLVER",
+        `The preconditioner "amg" is not supported for ${solverConfig}. Use "ic0", its default.`,
+      );
+    }
     const supported = supportedSolverMethods[solverConfig]?.includes(solverMethod) ?? true;
     if (supported) return;
     const asyncHint = solverMethod === "jacobi-gpu" ? " Use solveAsync() for it" : "";
@@ -1529,10 +1539,11 @@ export class FEAScriptModel {
    *  `mesh`, the named `fields` (one Float64Array per field, one value per mesh node, e.g. `fields.temperature`) with
    *  their `fieldInfo`, the run report `info`, and `solutionVector`, the raw unknowns in solver order.
    *  `nodesCoordinates` is deprecated (use `mesh.nodes`). The run report is
-   *  `{ method, converged, iterations, residual, newton, preconditioner, solveTime }`, where
+   *  `{ method, converged, iterations, residual, newton, multigrid, preconditioner, threads, solveTime }`, where
    *  `iterations` are those of the linear solver (null for the direct solvers), `residual` is ‖R − J u‖₂ / ‖R‖₂ of
    *  the linear system (null for the frontal solver and for nonlinear models), `newton` is `{ iterations, increment }` for nonlinear
-   *  models (null otherwise), `preconditioner` is the preconditioner of `"pcg"` or `"gmres"` (the one set, or the
+   *  models (null otherwise), `multigrid` is `{ unknowns }`, the unknowns on each level of the `"amg"` preconditioner
+   *  (null without it), `preconditioner` is the preconditioner of `"pcg"` or `"gmres"` (the one set, or the
    *  default `"ic0"` or `"ilu0"`; null for the other methods), and `solveTime` is the time of the whole solve in
    *  milliseconds
    */
@@ -1579,7 +1590,7 @@ export class FEAScriptModel {
     let solutionVector = new Float64Array(0);
     let initialSolution = [];
     let fields = null; // Named nodal fields, for models with more than one unknown per node
-    const report = { iterations: null, residual: null, newton: null }; // The run report of the linear solver
+    const report = { iterations: null, residual: null, newton: null, multigrid: null }; // The run report of the linear solver
 
     // Prepare the mesh
     basicLog("Preparing mesh...");
@@ -2101,7 +2112,7 @@ export class FEAScriptModel {
     let jacobianMatrix = [];
     let residualVector = [];
     let solutionVector = new Float64Array(0);
-    const report = { iterations: null, residual: null, newton: null }; // The run report of the linear solver
+    const report = { iterations: null, residual: null, newton: null, multigrid: null }; // The run report of the linear solver
 
     basicLog("Preparing mesh...");
     let meshData = prepareMesh(this);

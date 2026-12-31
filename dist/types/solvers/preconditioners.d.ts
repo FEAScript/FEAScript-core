@@ -9,11 +9,13 @@
 
 /**
  * Function to create a preconditioner of the "pcg" solver
- * @param {string} kind - "jacobi", "ssor" or "ic0"
+ * @param {string} kind - "jacobi", "ssor", "ic0" or "amg" (algebraic multigrid, see multigrid.js)
  * @param {object} csr - The matrix in CSR format with sorted column indices: symmetric, with a positive diagonal
  * @param {number} n - The number of rows
- * @returns {function} apply(r, z), which sets z = M⁻¹ r (r and z must be different arrays)
- * @throws {FEAScriptError} INVALID_INPUT for an unknown preconditioner, UNSUPPORTED_SOLVER if IC(0) fails
+ * @returns {function} apply(r, z), which sets z = M⁻¹ r (r and z must be different arrays); that of "amg" has the
+ *  property levelSizes, the number of unknowns on each level
+ * @throws {FEAScriptError} INVALID_INPUT for an unknown preconditioner, UNSUPPORTED_SOLVER if IC(0) or multigrid
+ *  finds that the matrix is not positive definite
  */
 export function createPreconditioner(kind: string, csr: object, n: number): Function;
 /**

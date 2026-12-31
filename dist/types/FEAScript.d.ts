@@ -47,7 +47,7 @@ export class FEAScriptModel {
          * - The preconditioner of "pcg" (default
          * "ic0"; "jacobi" runs on several threads) or "gmres" (default "ilu0"); only with those methods
          */
-        preconditioner?: "jacobi" | "ssor" | "ic0" | "ilu0" | undefined;
+        preconditioner?: "jacobi" | "ssor" | "ic0" | "amg" | "ilu0" | undefined;
     } | null;
     coefficientFunctions: import("./types.js").CoefficientFunctions | null;
     coefficientInputs: {
@@ -230,7 +230,8 @@ export class FEAScriptModel {
      *  method, "pcg" for the symmetric positive definite systems and "lusolve" for the others (see
      *  resolveSolverMethod); maxIterations and tolerance of the iterative linear solvers, the tolerance on the
      *  residual relative to the right-hand side; and the preconditioner of "pcg": "ic0" (default), "jacobi" (the one
-     *  that runs on several threads) or "ssor", or of "gmres": "ilu0" (default) or "jacobi"
+     *  that runs on several threads), "ssor" or "amg" (algebraic multigrid, for large meshes; not for the beam), or of
+     *  "gmres": "ilu0" (default) or "jacobi"
      * @throws {FEAScriptError} INVALID_INPUT, listing each problem
      */
     setSolverOptions(solver: SolverOptions): void;
@@ -372,10 +373,11 @@ export class FEAScriptModel {
      *  `mesh`, the named `fields` (one Float64Array per field, one value per mesh node, e.g. `fields.temperature`) with
      *  their `fieldInfo`, the run report `info`, and `solutionVector`, the raw unknowns in solver order.
      *  `nodesCoordinates` is deprecated (use `mesh.nodes`). The run report is
-     *  `{ method, converged, iterations, residual, newton, preconditioner, solveTime }`, where
+     *  `{ method, converged, iterations, residual, newton, multigrid, preconditioner, threads, solveTime }`, where
      *  `iterations` are those of the linear solver (null for the direct solvers), `residual` is ‖R − J u‖₂ / ‖R‖₂ of
      *  the linear system (null for the frontal solver and for nonlinear models), `newton` is `{ iterations, increment }` for nonlinear
-     *  models (null otherwise), `preconditioner` is the preconditioner of `"pcg"` or `"gmres"` (the one set, or the
+     *  models (null otherwise), `multigrid` is `{ unknowns }`, the unknowns on each level of the `"amg"` preconditioner
+     *  (null without it), `preconditioner` is the preconditioner of `"pcg"` or `"gmres"` (the one set, or the
      *  default `"ic0"` or `"ilu0"`; null for the other methods), and `solveTime` is the time of the whole solve in
      *  milliseconds
      */

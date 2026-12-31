@@ -35,7 +35,7 @@
  *  - A plot container that does not exist
  *
  * Solution vector format, every model and every applicable solver method (lusolve, jacobi, frontal, pcg, pcg
- * with the "ssor" and "ic0" preconditioners, gmres, and gmres with the "jacobi" preconditioner):
+ * with the "ssor", "ic0" and "amg" preconditioners, gmres, and gmres with the "jacobi" preconditioner):
  *  - The solution vector is a Float64Array with one entry per degree of freedom
  *  - Every solver method gives the same values as lusolve
  *  - The interpolated contour plot is the same whichever solver method produced the solution
@@ -927,7 +927,17 @@ function assert(condition, message) {
         top: { type: "convection", h: 1, ambientTemperature: 20 },
         right: { type: "constantTemperature", temperature: 200 },
       },
-      solverMethods: ["lusolve", "jacobi", "frontal", "pcg", "pcg/ssor", "pcg/ic0", "gmres", "gmres/jacobi"],
+      solverMethods: [
+        "lusolve",
+        "jacobi",
+        "frontal",
+        "pcg",
+        "pcg/ssor",
+        "pcg/ic0",
+        "pcg/amg",
+        "gmres",
+        "gmres/jacobi",
+      ],
       degreesOfFreedom: 15,
       plot: true,
     },
@@ -976,7 +986,7 @@ function assert(condition, message) {
       ],
       meshConfig: mesh1D,
       boundaryConditions: { left: { type: "constantValue", value: 1 }, right: { type: "zeroGradient" } },
-      solverMethods: ["lusolve", "frontal", "pcg", "pcg/ssor", "pcg/ic0", "gmres"],
+      solverMethods: ["lusolve", "frontal", "pcg", "pcg/ssor", "pcg/ic0", "pcg/amg", "gmres"],
       degreesOfFreedom: 5,
     },
     {

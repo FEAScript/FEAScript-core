@@ -71,7 +71,7 @@ function assertSymmetric(csr, n) {
 
 /**
  * Function to solve a symmetric definite system of linear equations with the preconditioned conjugate gradient
- * (PCG) method, with the Jacobi (diagonal), SSOR or incomplete Cholesky (IC(0)) preconditioner
+ * (PCG) method, with the Jacobi (diagonal), SSOR, incomplete Cholesky (IC(0)) or algebraic multigrid preconditioner
  *
  * The models assemble the Jacobian of the residual, J = −K, so their matrices are negative definite, while a
  * Dirichlet condition puts +1 on the diagonal of its (decoupled) row. Each row i is therefore multiplied by the
@@ -86,18 +86,20 @@ function assertSymmetric(csr, n) {
  *  - maxIterations: The most iterations to perform
  *  - tolerance: The convergence tolerance on the residual relative to the right-hand side, ‖b − A x‖₂ / ‖b‖₂, and
  *    on the same with each row divided by its diagonal entry (see pcgIterations)
- *  - preconditioner: "ic0" (default), "jacobi" or "ssor" (see preconditioners.js)
+ *  - preconditioner: "ic0" (default), "jacobi", "ssor" or "amg" (see preconditioners.js)
  * @returns {object} An object containing:
  *  - solutionVector: The solution vector (Float64Array)
  *  - iterations: The number of iterations performed
  *  - converged: Boolean indicating whether the method converged
+ *  - multigrid: For "amg", { unknowns }, the number of unknowns on each level; else null
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix is not symmetric or not positive definite
  */
 export function pcgSolver(systemMatrix, rightHandSideVector, initialGuess, options = {}) {
   const { csr, rowSigns, inverseDiagonal, precondition } = preparePcg(systemMatrix, options.preconditioner);
   const vectors = pcgVectors(rightHandSideVector, initialGuess, rowSigns);
   const outcome = pcgIterations(createKernels(vectors, csr, { precondition, inverseDiagonal }), options);
-  return pcgResult(outcome, vectors[0]);
+  const { levelSizes } = precondition;
+  return { ...pcgResult(outcome, vectors[0]), multigrid: levelSizes ? { unknowns: levelSizes } : null };
 }
 
 /**
@@ -142,7 +144,7 @@ export async function pcgSolverThreaded(systemMatrix, rightHandSideVector, initi
  * Function to prepare a PCG solve: the matrix in CSR format with each row multiplied by the sign of its diagonal,
  * checked for symmetry, and its preconditioner
  * @param {SparseMatrix|array} systemMatrix - The system matrix (SparseMatrix or dense array of arrays)
- * @param {string} [preconditioner] - "ic0" (default), "jacobi" or "ssor"
+ * @param {string} [preconditioner] - "ic0" (default), "jacobi", "ssor" or "amg"
  * @returns {object} csr (S A), rowSigns (S), inverseDiagonal (of S A) and precondition (apply(r, z), which sets
  *  z = M⁻¹ r)
  * @throws {FEAScriptError} UNSUPPORTED_SOLVER if the matrix has a zero diagonal entry or is not symmetric
