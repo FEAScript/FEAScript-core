@@ -353,6 +353,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   `"rotation"`); a `"fixed"` support holds both. A beam with an elastic foundation (`c0` non-zero at a Gauss
   point of an element) is not checked, since the foundation can hold it. The message says which supports are
   missing
+- A linear general form PDE with no `"constantValue"` condition and C = 0 everywhere throws `FEAScriptError`
+  `"SINGULAR_MATRIX"` before assembly, for every solver method
+  ([#269](https://github.com/FEAScript/FEAScript-core/issues/269)). Its solution is determined only up to a
+  constant, and the solvers could return values around 1e14
 - A boundary line of a Gmsh 4.1 mesh goes into every physical group of its curve
   ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)). It was put only in the first, so a condition on
   another group of the same curve had no effect
