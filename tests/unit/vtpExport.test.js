@@ -72,15 +72,15 @@ const height = 1;
 const cases = [
   { elements: "quadrilaterals", elementOrder: "linear", divisions: [4, 2], expectedCells: 8 },
   { elements: "quadrilaterals", elementOrder: "quadratic", divisions: [4, 2], expectedCells: 8 },
-  { elements: "triangles", elementOrder: "linear", divisions: [4, 2], expectedCells: 16 },
-  { elements: "triangles", elementOrder: "quadratic", divisions: [4, 2], expectedCells: 16 },
+  { elements: "triangles", elementOrder: "linear", size: 0.5, expectedCells: 32 },
+  { elements: "triangles", elementOrder: "quadratic", size: 0.5, expectedCells: 32 },
 ];
 
-for (const { elements, elementOrder, divisions, expectedCells } of cases) {
+for (const { expectedCells, ...meshConfig } of cases) {
   const model = new FEAScriptModel();
   model.setModelConfig("heatConduction");
   model.setGeometry({ rectangle: [width, height] });
-  model.setMeshConfig({ elements, elementOrder, divisions });
+  model.setMeshConfig(meshConfig);
   model.addBoundaryCondition("left", { type: "constantTemperature", temperature: 100 });
   model.addBoundaryCondition("right", { type: "constantTemperature", temperature: 20 });
   model.setSolverMethod("lusolve");
@@ -95,11 +95,14 @@ for (const { elements, elementOrder, divisions, expectedCells } of cases) {
   const offsets = readArray(vtp, /<DataArray[^>]*Name="offsets"[^>]*>([^<]*)<\/DataArray>/);
   const expectedPoints = result.nodesCoordinates.nodesXCoordinates.length;
   const area = totalPolygonArea(points, connectivity, offsets);
-  const label = `${elementOrder} ${elements}`;
+  const label = `${meshConfig.elementOrder} ${meshConfig.elements}`;
 
   assert(vtp.startsWith('<?xml version="1.0"?>'), `${label}: emits XML header`);
   assert(numPoints === expectedPoints, `${label}: NumberOfPoints=${numPoints} matches ${expectedPoints}`);
-  assert(numPolys === expectedCells && numLines === 0, `${label}: NumberOfPolys=${numPolys} matches ${expectedCells}`);
+  assert(
+    numPolys === expectedCells && numLines === 0,
+    `${label}: NumberOfPolys=${numPolys} matches ${expectedCells}`,
+  );
   assert(
     Math.abs(area - width * height) < 1e-5,
     `${label}: total cell area ${area} matches rectangle area ${width * height}`,
