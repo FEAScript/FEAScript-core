@@ -166,6 +166,12 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Changed
 
+- `transformSolverOutputToVTP` writes one `DataArray` for each entry of `result.fields`, each with its name
+  ([#273](https://github.com/FEAScript/FEAScript-core/issues/273)): `velocityMagnitude`, `u`, `v` and `p` for
+  creeping flow, and `w` and `theta` for the beam. The field shown by default stays the active one
+  (`Scalars="..."`). With the `field` option only that field is written, with its name. A result without `fields`
+  keeps the name `solution`. The array of a heat conduction file is now called `temperature`, not `solution`
+
 - `"pcg"` with the `"ic0"` preconditioner is the default solver of heat conduction, the Euler-Bernoulli beam and
   the linear general-form PDE, instead of `"lusolve"` ([#119](https://github.com/FEAScript/FEAScript-core/issues/119)):
   a model without a solver `method` now solves with it, and `result.info.method` says which method solved the
@@ -222,10 +228,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
-- Creeping flow throws `INVALID_INPUT` when every boundary sets the velocity and the inflow and the outflow differ
-  by more than 1% of the larger one ([#272](https://github.com/FEAScript/FEAScript-core/issues/272)), instead of returning a velocity
-  field that grows as the mesh is refined. It does not throw when the inflow and outflow are both below 0.1% of the speed times the length of the boundary, or when a side of the mesh is in no named boundary (stress-free). The message gives both values and suggests a `"stressFree"` outlet
-
+- Creeping flow throws `INVALID_INPUT` when every boundary sets the velocity and the inflow and the outflow differ by
+  more than 1% of the larger one ([#272](https://github.com/FEAScript/FEAScript-core/issues/272)). It returned a
+  velocity field that grew as the mesh was refined. The message gives both values and suggests a `"stressFree"`
+  outlet. The lite size limit is raised from 219 KB to 221 KB for it
 - A nonlinear model with a very small solution no longer gives zeros. The Newton-Raphson tolerance (`1e-4`) was
   compared with the increment whatever the size of the solution, and the last increment was not added, so
   `u = 1e-5` at both ends of a line gave 0. The tolerance is now relative to the solution when its norm is below 1,
@@ -351,6 +357,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   `"rotation"`); a `"fixed"` support holds both. A beam with an elastic foundation (`c0` non-zero at a Gauss
   point of an element) is not checked, since the foundation can hold it. The message says which supports are
   missing
+- A linear general form PDE with no `"constantValue"` condition and C = 0 everywhere throws `FEAScriptError`
+  `"SINGULAR_MATRIX"` before assembly, for every solver method
+  ([#269](https://github.com/FEAScript/FEAScript-core/issues/269)). Its solution is determined only up to a
+  constant, and the solvers could return values around 1e14
 - A boundary line of a Gmsh 4.1 mesh goes into every physical group of its curve
   ([#215](https://github.com/FEAScript/FEAScript-core/issues/215)). It was put only in the first, so a condition on
   another group of the same curve had no effect

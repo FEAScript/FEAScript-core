@@ -2067,7 +2067,6 @@ function assert(condition, message) {
       x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6),
       x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6),
     ];
-    const edge = (name, from, to) => ({ name, to: turn(to), from: turn(from) });
     const square = {
       start: turn([0, 0]),
       boundaries: [
@@ -2097,6 +2096,124 @@ function assert(condition, message) {
     assert(
       solveBlocks([unnamed], { bottom: wall, top: wall, left: velocity(1, 0) }) === null,
       "an outlet in no named boundary is stress-free and solves",
+    );
+
+    // Boundaries of imported meshes: a line inside the domain, and a side in two boundaries
+    const solveWithSides = (addedSides, conditions) => {
+      const box = new FEAScriptModel();
+      box.setGeometry({ rectangle: [1, 1] });
+      box.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+      const { version, dimension, nodes, elementBlocks, boundaries } = box.getMesh();
+      const model = new FEAScriptModel();
+      model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+      const added = { sides: addedSides ?? boundaries.left.sides };
+      model.setMesh({ version, dimension, nodes, elementBlocks, boundaries: { ...boundaries, added } });
+      Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+      return failureOf(() => model.solve());
+    };
+    const walls = { left: wall, right: wall, top: wall, bottom: wall };
+    const innerSide = [[0, 3]]; // The right side of the first element, in the middle of the domain
+    assert(
+      solveWithSides(innerSide, { ...walls, added: velocity(1, 0) }) === null,
+      "a plate that moves inside a closed domain solves",
+    );
+    assert(
+      solveWithSides(innerSide, { ...walls, left: velocity(1, 0) })?.code === "INVALID_INPUT",
+      "an inflow with no way out throws INVALID_INPUT, with an inner line that has no condition",
+    );
+    const inflow = velocity(1, 0);
+    assert(
+      solveWithSides(null, { ...walls, left: inflow, added: inflow, right: inflow }) === null,
+      "an inflow side in two boundaries counts once",
+    );
+    assert(
+      solveWithSides(null, { ...walls, left: wall, added: inflow }) === null,
+      "a wall wins on a side in two boundaries, as in the assembly",
+    );
+  }
+
+  // General form PDE with no "constantValue" condition and C = 0 everywhere: singular
+  for (const divisions of [10, 3000]) {
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: 0, D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    const failure = failureOf(() => model.solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("constantValue"),
+      `General form PDE with zeroGradient at both ends and C = 0 (${divisions} divisions) throws SINGULAR_MATRIX`,
+    );
+  }
+  {
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: () => 0, D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "quadratic", divisions: 10 },
+      boundaryConditions: {},
+    });
+    const failure = failureOf(() => model.solve());
+    assert(
+      failure?.code === "SINGULAR_MATRIX" && failure.message.includes("constantValue"),
+      "General form PDE with no boundary conditions and C = () => 0 throws SINGULAR_MATRIX",
+    );
+  }
+  {
+    // Non-zero reaction C fixes the solution without a constantValue boundary
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: -1, D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions: 10 },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    let result = null;
+    const failure = failureOf(() => {
+      result = model.solve();
+    });
+    assert(
+      failure === null && result.info.converged && result.solutionVector.every((u) => Math.abs(u + 1) < 1e-8),
+      "General form PDE with zeroGradient at both ends and C = -1 still solves",
+    );
+  }
+  {
+    // Spatially varying C that is non-zero on part of the domain fixes the solution
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      coefficients: { A: 1, B: 0, C: (x) => (x > 0.5 ? -1 : 0), D: 1 },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions: 10 },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    let result = null;
+    const failure = failureOf(() => {
+      result = model.solve();
+    });
+    assert(
+      failure === null && result.info.converged && result.solutionVector.every(Number.isFinite),
+      "General form PDE with zeroGradient at both ends and piecewise non-zero C(x) still solves",
+    );
+  }
+  {
+    // Nonlinear D(u) can fix the solution even when C = 0 and no boundary has constantValue
+    const model = new FEAScriptModel({
+      model: "generalFormPDE",
+      nonlinear: true,
+      coefficients: { A: 1, B: 0, C: 0, D: "1 - u", dDdu: "-1" },
+      geometry: { line: 1 },
+      meshConfig: { elementOrder: "linear", divisions: 10 },
+      boundaryConditions: { left: { type: "zeroGradient" }, right: { type: "zeroGradient" } },
+    });
+    let result = null;
+    const failure = failureOf(() => {
+      result = model.solve();
+    });
+    assert(
+      failure === null && result.info.converged && result.solutionVector.every((u) => Math.abs(u - 1) < 1e-8),
+      'Nonlinear general form PDE with zeroGradient at both ends, C = 0, and D = "1 - u" still solves',
     );
   }
 

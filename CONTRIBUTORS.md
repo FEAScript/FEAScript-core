@@ -4,6 +4,7 @@
 
 - [Aayush Pratap Singh](https://github.com/aayushprsingh)
 - [Akhilesh Tiwari](https://github.com/silky-x0)
+- [Atharv Mantri](https://github.com/atharvmantri)
 - [AtharvVhanalkar](https://github.com/AtharvVhanalkar)
 - [codexanjali-dev](https://github.com/codexanjali-dev)
 - [Deepak](https://github.com/Deepak-01-tech)
@@ -16,6 +17,7 @@
 - [Manit Roy](https://github.com/manit2004)
 - [MD Abu Abdullah](https://github.com/Abdullah-5603)
 - [Mehmet Ali Kaner](https://github.com/mehmetalikaner)
+- [Memedunth](https://github.com/Memedunth)
 - [Muhammad Haris](https://github.com/headlessNode)
 - [Omar Elshamy](https://github.com/omarelshamy25x)
 - [Ozgun](https://github.com/zgnpy)

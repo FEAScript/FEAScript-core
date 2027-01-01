@@ -30,6 +30,7 @@ import {
   extractEulerBernoulliBeamFields,
 } from "./physics/eulerBernoulliBeam.js";
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
+import { BasisFunctions } from "./elements/basisFunctions.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { functionsInConfig, mergeRunConfig, runError } from "./utilities/batchConfig.js";
 import { describeValue, FEAScriptError } from "./utilities/errors.js";
@@ -1418,6 +1419,54 @@ export class FEAScriptModel {
   }
 
   /**
+   * Method to stop a linear general form PDE solve in which no boundary fixes the solution and the reaction
+   * coefficient C is zero everywhere. With "zeroGradient" or no condition on every boundary and C = 0 the
+   * system matrix is singular: the solution is determined only up to a constant. Rounding can hide this from
+   * the solvers, which return meaningless values instead of failing. Skipped when `nonlinear` is true, since
+   * D(u) can fix the solution on its own
+   * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
+   * @param {object} meshData - The prepared mesh (nodesXCoordinates, nop, totalElements, meshDimension,
+   *  elementOrder and elementShape)
+   * @throws {FEAScriptError} SINGULAR_MATRIX
+   * @private
+   */
+  validateGeneralFormPDEConditions(boundaryConditions, meshData) {
+    if (this.nonlinear || meshData.meshDimension !== "1D") return;
+    if (Object.values(boundaryConditions).some(([type]) => type === "constantValue")) return;
+
+    const cInput = this.coefficientFunctions?.C;
+    const cFn = typeof cInput === "number" ? () => cInput : cInput;
+    if (typeof cFn === "function") {
+      // Evaluate C at the same Gauss points as assembleGeneralFormPDEMat, so the check is skipped
+      // whenever the matrix receives a reaction term
+      const basis = new BasisFunctions(meshData);
+      const refBasis = new NumericalIntegration(meshData)
+        .getGaussPointsAndWeights()
+        .gaussPoints.map((pt) => basis.getBasisFunctions(pt).basisFunction);
+      const { nodesXCoordinates, nop } = meshData;
+      if (
+        nop.some((nodes) =>
+          refBasis.some((bf) => {
+            const x = bf.reduce((sum, w, k) => sum + nodesXCoordinates[Math.abs(nodes[k]) - 1] * w, 0);
+            try {
+              return cFn(x) !== 0;
+            } catch {
+              return true; // Leave a C that cannot be evaluated here to the solve
+            }
+          }),
+        )
+      ) {
+        return;
+      }
+    }
+
+    throw new FEAScriptError(
+      "SINGULAR_MATRIX",
+      'No boundary fixes the solution and C is zero everywhere, so the solution is determined only up to a constant. Add a "constantValue" boundary condition or a non-zero C.',
+    );
+  }
+
+  /**
    * Method to stop an Euler-Bernoulli beam solve whose supports leave a rigid-body motion free. The rigid
    * motions of a beam are w = a + b x, and the supports fix them only if they hold the deflection at two
    * nodes, or the deflection at one node and the rotation at one node (a "fixed" support does both).
@@ -1504,66 +1553,60 @@ export class FEAScriptModel {
       );
     }
 
-    const boundaryNames = Object.keys(meshData.boundaryElements);
-    const everyBoundarySetsVelocity = boundaryNames.every(
-      (name) =>
-        boundaryConditions[name]?.[0] === "constantVelocity" &&
-        Number.isFinite(boundaryConditions[name][1]) &&
-        Number.isFinite(boundaryConditions[name][2]),
-    );
-    if (meshData.meshDimension !== "2D" || !everyBoundarySetsVelocity) return;
+    if (meshData.meshDimension !== "2D") return;
 
-    // A side that belongs to one element and is in no named boundary is stress-free, so the domain is not closed
-    const sideNodes = getBoundarySides(meshData.meshDimension, meshData.elementOrder, meshData.elementShape);
-    const sideKey = (elementIndex, side) =>
-      sideNodes[side]
-        .map((node) => meshData.nop[elementIndex][node])
-        .sort()
-        .join();
-    const sideCount = new Map();
-    meshData.nop.forEach((_, elementIndex) =>
+    const { nop, boundaryElements, nodesXCoordinates: xs, nodesYCoordinates: ys } = meshData;
+    const sideNodes = getBoundarySides("2D", meshData.elementOrder, meshData.elementShape);
+    const readSide = (elementIndex, side) => {
+      const nodes = sideNodes[side].map((node) => nop[elementIndex][node]);
+      return { nodes, key: [...nodes].sort().join() };
+    };
+
+    // The outer sides of the mesh belong to one element. A boundary can also be a line inside the domain
+    const outerSides = new Map();
+    nop.forEach((element, elementIndex) =>
       Object.keys(sideNodes).forEach((side) => {
-        const key = sideKey(elementIndex, side);
-        sideCount.set(key, (sideCount.get(key) || 0) + 1);
+        const { nodes, key } = readSide(elementIndex, side);
+        if (!outerSides.delete(key)) outerSides.set(key, { element, nodes });
       }),
     );
-    const named = new Set(
-      boundaryNames.flatMap((name) => meshData.boundaryElements[name].map(([e, side]) => sideKey(e, side))),
-    );
-    if ([...sideCount].some(([key, count]) => count === 1 && !named.has(key))) return;
 
-    // Add up the velocity times the outward normal times the length over the sides of the boundary elements
-    const { nodesXCoordinates: xs, nodesYCoordinates: ys } = meshData;
+    // The velocity of each side. On a side in two boundaries the last one counts, and walls come last, as in
+    // the assembly (see flowBoundaryConditions.js)
+    const isWall = ([, [, u, v]]) => u === 0 && v === 0;
+    const velocities = new Map();
+    Object.entries(boundaryConditions)
+      .filter(([, [type]]) => type === "constantVelocity")
+      .sort((a, b) => isWall(a) - isWall(b))
+      .forEach(([name, [, u, v]]) =>
+        boundaryElements[name].forEach(([elementIndex, side]) =>
+          velocities.set(readSide(elementIndex, side).key, [u, v]),
+        ),
+      );
+
+    // Add up the velocity times the outward normal times the length over the outer sides
     let inflow = 0;
     let outflow = 0;
-    let total = 0;
-    boundaryNames.forEach((name) => {
-      const [, u, v] = boundaryConditions[name];
-      meshData.boundaryElements[name].forEach(([elementIndex, side]) => {
-        const elementNodes = meshData.nop[elementIndex].map((node) => node - 1);
-        const center = (c) => elementNodes.reduce((sum, node) => sum + c[node], 0) / elementNodes.length;
-        const nodes = sideNodes[side].map((localNode) => elementNodes[localNode]);
-        for (let k = 0; k < nodes.length - 1; k++) {
-          const dx = xs[nodes[k + 1]] - xs[nodes[k]];
-          const dy = ys[nodes[k + 1]] - ys[nodes[k]];
-          // dy * u - dx * v is the velocity times the normal (dy, -dx), whose length is the side length. It points
-          // out of the element when it points away from the element center
-          const pointsOut =
-            dy * (xs[nodes[k]] + dx / 2 - center(xs)) - dx * (ys[nodes[k]] + dy / 2 - center(ys)) >= 0;
-          const flux = (dy * u - dx * v) * (pointsOut ? 1 : -1);
-          total += Math.hypot(u, v) * Math.hypot(dx, dy);
-          if (flux > 0) outflow += flux;
-          else inflow -= flux;
-        }
-      });
-    });
+    let total = 0; // Speed times length
+    for (const [key, { element, nodes }] of outerSides) {
+      if (!velocities.has(key)) return; // A stress-free side, so the domain is open
+      const [u, v] = velocities.get(key);
+      const start = nodes[0] - 1;
+      const end = nodes[nodes.length - 1] - 1;
+      const dx = xs[end] - xs[start];
+      const dy = ys[end] - ys[start];
+      // The normal (dy, -dx) has the length of the side. It points out when it points away from the element center
+      const fromCenter = (c) =>
+        (c[start] + c[end]) / 2 - element.reduce((sum, node) => sum + c[node - 1], 0) / element.length;
+      const flux = (dy * u - dx * v) * Math.sign(dy * fromCenter(xs) - dx * fromCenter(ys));
+      total += Math.hypot(u, v) * Math.hypot(dx, dy);
+      if (flux > 0) outflow += flux;
+      else inflow -= flux;
+    }
 
-    // Fluxes of round-off size on both sides (a lid-driven cavity turned by an angle) are no flow at all
-    if (
-      Math.max(inflow, outflow) < 0.001 * total ||
-      Math.abs(inflow - outflow) <= 0.01 * Math.max(inflow, outflow)
-    )
-      return;
+    // Fluxes of round-off size (a lid-driven cavity turned by an angle) are no flow at all
+    const larger = Math.max(inflow, outflow);
+    if (larger < 0.001 * total || Math.abs(inflow - outflow) <= 0.01 * larger) return;
     throw new FEAScriptError(
       "INVALID_INPUT",
       `Every boundary sets the velocity, but inflow (${inflow.toPrecision(
@@ -1669,9 +1712,13 @@ export class FEAScriptModel {
     let boundaryConditions = this.resolveBoundaryConditions(meshData);
     this.validateBoundaries(meshData, boundaryConditions);
     if (this.solverConfig === "heatConduction") this.validateHeatConductionConditions(boundaryConditions);
+    if (this.solverConfig === "generalFormPDE") {
+      this.validateGeneralFormPDEConditions(boundaryConditions, meshData);
+    }
     if (this.solverConfig === "eulerBernoulliBeam") this.validateBeamConditions(boundaryConditions, meshData);
-    if (this.solverConfig === "creepingFlow")
+    if (this.solverConfig === "creepingFlow") {
       this.validateCreepingFlowConditions(boundaryConditions, meshData);
+    }
     basicLog("Mesh preparation completed");
 
     // Extract node coordinates and nodal numbering from meshData
