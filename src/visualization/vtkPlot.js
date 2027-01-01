@@ -157,15 +157,14 @@ export async function plotInterpolatedSolutionVtk(model, result, plotType, plotD
 }
 
 /**
- * Transforms solver output into VTK-compatible data structures
+ * Builds points, scalars, cells, and metadata without loading vtk.js.
  * @param {PlotModel} model - The model, or its information from FEAScriptWorker.getModelInfo()
  * @param {PlotResult} result - The result of solve(), with the solution vector and the node coordinates
  * @param {object|null} [meshData=null] - Pre-prepared mesh data, or null to auto-prepare
- * @param {object} [options={}] - Options including mode ("surface" or "line") and field (the named field to export,
- *  for models with more than one unknown per node)
- * @returns {Promise<object>} VTK data object with points, scalars, cells, polyData, and metadata
+ * @param {object} [options={}] - Options including mode ("surface" or "line") and field
+ * @returns {object} Plain VTK data object without polyData
  */
-export async function transformSolverOutputToVtkData(model, result, meshData = null, options = {}) {
+function prepareVtkData(model, result, meshData = null, options = {}) {
   const preparedMesh = meshData ?? prepareMesh(model);
   const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
   const { values } = selectSolutionField(model, result, options.field);
@@ -178,13 +177,10 @@ export async function transformSolverOutputToVtkData(model, result, meshData = n
       ? buildLineCellsFromPoints(nodesXCoordinates.length)
       : buildCellArrayFromNop(preparedMesh.nop ?? []);
 
-  const polyData = await buildPolyData(points, solutionArray, cells, mode);
-
   return {
     points,
     scalars: solutionArray,
     cells,
-    polyData,
     mode,
     metadata: {
       solverConfig: model.solverConfig,
@@ -192,6 +188,25 @@ export async function transformSolverOutputToVtkData(model, result, meshData = n
       numberOfPoints: points.length / 3,
       numberOfCells: countPackedCells(cells),
     },
+  };
+}
+
+/**
+ * Transforms solver output into VTK-compatible data structures
+ * @param {PlotModel} model - The model, or its information from FEAScriptWorker.getModelInfo()
+ * @param {PlotResult} result - The result of solve(), with the solution vector and the node coordinates
+ * @param {object|null} [meshData=null] - Pre-prepared mesh data, or null to auto-prepare
+ * @param {object} [options={}] - Options including mode ("surface" or "line") and field (the named field to export,
+ *  for models with more than one unknown per node)
+ * @returns {Promise<object>} VTK data object with points, scalars, cells, polyData, and metadata
+ */
+export async function transformSolverOutputToVtkData(model, result, meshData = null, options = {}) {
+  const baseData = prepareVtkData(model, result, meshData, options);
+  const polyData = await buildPolyData(baseData.points, baseData.scalars, baseData.cells, baseData.mode);
+
+  return {
+    ...baseData,
+    polyData,
   };
 }
 
@@ -204,7 +219,7 @@ export async function transformSolverOutputToVtkData(model, result, meshData = n
  * @returns {Promise<string>} VTP XML string
  */
 export async function transformSolverOutputToVTP(model, result, meshData = null, options = {}) {
-  const vtkData = await transformSolverOutputToVtkData(model, result, meshData, options);
+  const vtkData = prepareVtkData(model, result, meshData, options);
   return buildVTPString(vtkData);
 }
 
