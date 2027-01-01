@@ -13,6 +13,7 @@
  * Covers:
  *  - Linear and quadratic quadrilaterals and triangles: point counts, cell counts, and total area
  *  - A 1D heat conduction model exported with mode: "line"
+ *  - Named arrays: every field by default, one field with the field option, "solution" without fields
  *
  * Run: node tests/unit/vtpExport.test.js (or npm test)
  */
@@ -126,6 +127,115 @@ for (const { expectedCells, ...meshConfig } of cases) {
   assert(numPoints === 5, `1D line: NumberOfPoints=${numPoints} matches 5`);
   assert(numLines === 4 && numPolys === 0, `1D line: NumberOfLines=${numLines}, NumberOfPolys=${numPolys}`);
   assert(vtp.includes("<Lines>") && vtp.includes("</Lines>"), "1D line: writes <Lines> topology");
+}
+
+function arrayNames(xml) {
+  const pointData = xml.match(/<PointData[^>]*>([\s\S]*?)<\/PointData>/);
+  return pointData ? [...pointData[1].matchAll(/Name="([^"]+)"/g)].map((match) => match[1]) : [];
+}
+
+function arrayValues(xml, name) {
+  return readArray(xml, new RegExp(`<DataArray[^>]*Name="${name}"[^>]*>([^<]*)</DataArray>`));
+}
+
+{
+  // Heat conduction: the array takes the name of its field
+  const heat = new FEAScriptModel();
+  heat.setModelConfig("heatConduction");
+  heat.setGeometry({ rectangle: [1, 1] });
+  heat.setMeshConfig({ elements: "quadrilaterals", elementOrder: "linear", divisions: [2, 2] });
+  heat.addBoundaryCondition("left", { type: "constantTemperature", temperature: 100 });
+  heat.addBoundaryCondition("right", { type: "constantTemperature", temperature: 20 });
+  heat.setSolverMethod("lusolve");
+  const vtp = await transformSolverOutputToVTP(heat, heat.solve());
+  assert(
+    arrayNames(vtp).join() === "temperature",
+    `heat conduction: array named temperature (${arrayNames(vtp)})`,
+  );
+  assert(
+    vtp.includes('<PointData Scalars="temperature">'),
+    "heat conduction: temperature is the active scalar",
+  );
+}
+
+{
+  // Creeping flow: every field, with its name; the velocity magnitude stays the active one
+  const wall = { type: "constantVelocity", u: 0, v: 0 };
+  const flow = new FEAScriptModel({
+    model: "creepingFlow",
+    coefficients: { viscosity: 1 },
+    geometry: { rectangle: [1, 1] },
+    meshConfig: { elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] },
+    boundaryConditions: {
+      left: wall,
+      right: wall,
+      bottom: wall,
+      top: { type: "constantVelocity", u: 1, v: 0 },
+    },
+  });
+  const flowResult = flow.solve();
+  const nodes = flowResult.nodesCoordinates.nodesXCoordinates.length;
+
+  const all = await transformSolverOutputToVTP(flow, flowResult);
+  assert(
+    arrayNames(all).join() === "velocityMagnitude,u,v,p",
+    `creeping flow: one array per field (${arrayNames(all)})`,
+  );
+  assert(
+    all.includes('<PointData Scalars="velocityMagnitude">'),
+    "creeping flow: velocity magnitude is active",
+  );
+  for (const name of ["velocityMagnitude", "u", "v", "p"]) {
+    const values = arrayValues(all, name);
+    assert(
+      values.length === nodes &&
+        values.every(
+          (value, i) => Math.abs(value - flowResult.fields[name][i]) < 1e-3 * (1 + Math.abs(value)),
+        ),
+      `creeping flow: ${name} array holds the field values`,
+    );
+  }
+
+  const onlyP = await transformSolverOutputToVTP(flow, flowResult, null, { field: "p" });
+  assert(arrayNames(onlyP).join() === "p", `creeping flow: field "p" writes only p (${arrayNames(onlyP)})`);
+  assert(onlyP.includes('<PointData Scalars="p">'), 'creeping flow: field "p" is the active scalar');
+}
+
+{
+  // Beam: deflection and rotation, exported along the line
+  const beam = new FEAScriptModel({
+    model: "eulerBernoulliBeam",
+    coefficients: { EI: 2e6, q: -1000, c0: 0 },
+    geometry: { line: 4 },
+    meshConfig: { divisions: 4 },
+    boundaryConditions: { 1: { type: "fixed" }, 5: { type: "force", force: -500 } },
+  });
+  const beamResult = beam.solve();
+  const all = await transformSolverOutputToVTP(beam, beamResult, null, { mode: "line" });
+  assert(arrayNames(all).join() === "w,theta", `beam: one array per field (${arrayNames(all)})`);
+  assert(all.includes('<PointData Scalars="w">'), "beam: deflection is the active scalar");
+  const theta = await transformSolverOutputToVTP(beam, beamResult, null, { mode: "line", field: "theta" });
+  assert(
+    arrayNames(theta).join() === "theta",
+    `beam: field "theta" writes only theta (${arrayNames(theta)})`,
+  );
+}
+
+{
+  // A result without named fields keeps the name "solution"
+  const plain = new FEAScriptModel();
+  plain.setModelConfig("heatConduction");
+  plain.setGeometry({ line: 1 });
+  plain.setMeshConfig({ divisions: 2 });
+  plain.addBoundaryCondition("left", { type: "constantTemperature", temperature: 0 });
+  plain.addBoundaryCondition("right", { type: "constantTemperature", temperature: 1 });
+  plain.setSolverMethod("lusolve");
+  const { fields, ...withoutFields } = plain.solve();
+  const vtp = await transformSolverOutputToVTP(plain, withoutFields, null, { mode: "line" });
+  assert(
+    arrayNames(vtp).join() === "solution",
+    `result without fields: array named solution (${arrayNames(vtp)})`,
+  );
 }
 
 basicLog(`\n${passed} passed, ${failed} failed`);

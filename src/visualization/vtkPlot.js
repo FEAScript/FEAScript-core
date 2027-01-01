@@ -167,8 +167,16 @@ export async function plotInterpolatedSolutionVtk(model, result, plotType, plotD
 function prepareVtkData(model, result, meshData = null, options = {}) {
   const preparedMesh = meshData ?? prepareMesh(model);
   const { nodesXCoordinates, nodesYCoordinates } = result.nodesCoordinates;
-  const { values } = selectSolutionField(model, result, options.field);
+  const { values, fieldName } = selectSolutionField(model, result, options.field);
   const solutionArray = extractScalarSolution(values, nodesXCoordinates.length);
+  // The VTP export writes every named field, unless one is requested. The active one is the selected field
+  const pointFields =
+    result.fields && !options.field
+      ? Object.entries(result.fields).map(([name, fieldValues]) => ({
+          name,
+          values: extractScalarSolution(fieldValues, nodesXCoordinates.length),
+        }))
+      : [{ name: fieldName ?? "solution", values: solutionArray }];
   const points = buildPointsArray(nodesXCoordinates, nodesYCoordinates);
 
   const mode = options.mode ?? "surface";
@@ -180,6 +188,8 @@ function prepareVtkData(model, result, meshData = null, options = {}) {
   return {
     points,
     scalars: solutionArray,
+    scalarName: fieldName ?? "solution",
+    pointFields,
     cells,
     mode,
     metadata: {
@@ -585,10 +595,13 @@ function buildVTPString(vtkData) {
     `    <Piece NumberOfPoints="${numberOfPoints}" NumberOfVerts="0" NumberOfLines="${
       isLine ? offsets.length : 0
     }" NumberOfStrips="0" NumberOfPolys="${isLine ? 0 : offsets.length}">`,
-    '      <PointData Scalars="solution">',
-    `        <DataArray type="Float32" Name="solution" NumberOfComponents="1" format="ascii">${Array.from(
-      vtkData.scalars,
-    ).join(" ")}</DataArray>`,
+    `      <PointData Scalars="${vtkData.scalarName}">`,
+    ...vtkData.pointFields.map(
+      ({ name, values }) =>
+        `        <DataArray type="Float32" Name="${name}" NumberOfComponents="1" format="ascii">${Array.from(
+          values,
+        ).join(" ")}</DataArray>`,
+    ),
     "      </PointData>",
     "      <Points>",
     `        <DataArray type="Float32" NumberOfComponents="3" format="ascii">${Array.from(

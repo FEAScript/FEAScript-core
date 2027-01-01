@@ -166,6 +166,12 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Changed
 
+- `transformSolverOutputToVTP` writes one `DataArray` for each entry of `result.fields`, each with its name
+  ([#273](https://github.com/FEAScript/FEAScript-core/issues/273)): `velocityMagnitude`, `u`, `v` and `p` for
+  creeping flow, and `w` and `theta` for the beam. The field shown by default stays the active one
+  (`Scalars="..."`). With the `field` option only that field is written, with its name. A result without `fields`
+  keeps the name `solution`. The array of a heat conduction file is now called `temperature`, not `solution`
+
 - `"pcg"` with the `"ic0"` preconditioner is the default solver of heat conduction, the Euler-Bernoulli beam and
   the linear general-form PDE, instead of `"lusolve"` ([#119](https://github.com/FEAScript/FEAScript-core/issues/119)):
   a model without a solver `method` now solves with it, and `result.info.method` says which method solved the
