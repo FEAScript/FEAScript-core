@@ -2051,6 +2051,55 @@ function assert(condition, message) {
     }
   }
 
+  // Creeping flow with the velocity set on every boundary, but with no net flow to check
+  {
+    const velocity = (u, v) => ({ type: "constantVelocity", u, v });
+    const solveBlocks = (blocks, conditions) => {
+      const model = new FEAScriptModel();
+      model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+      model.setGeometry({ blocks });
+      model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+      Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+      return failureOf(() => model.solve());
+    };
+    // A lid-driven cavity turned by 30 degrees: the lid flux is round-off, the inflow and outflow are not equal
+    const turn = ([x, y]) => [
+      x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6),
+      x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6),
+    ];
+    const edge = (name, from, to) => ({ name, to: turn(to), from: turn(from) });
+    const square = {
+      start: turn([0, 0]),
+      boundaries: [
+        { name: "bottom", to: turn([1, 0]) },
+        { name: "right", to: turn([1, 1]) },
+        { name: "lid", to: turn([0, 1]) },
+        { name: "left" },
+      ],
+    };
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const wall = velocity(0, 0);
+    assert(
+      solveBlocks([square], { bottom: wall, right: wall, left: wall, lid: velocity(c, s) }) === null,
+      "a lid-driven cavity turned by 30 degrees solves",
+    );
+    // The outlet is not in a named boundary: the side is stress-free, so the inflow needs no outflow
+    const unnamed = {
+      start: [0, 0],
+      boundaries: [
+        { name: "bottom", to: [1, 0] },
+        { to: [1, 1] },
+        { name: "top", to: [0, 1] },
+        { name: "left" },
+      ],
+    };
+    assert(
+      solveBlocks([unnamed], { bottom: wall, top: wall, left: velocity(1, 0) }) === null,
+      "an outlet in no named boundary is stress-free and solves",
+    );
+  }
+
   assert(failureOf(() => flowModel("lusolve").solve()) === null, "Creeping flow still solves with lusolve");
   assert(failureOf(() => beamModel("lusolve").solve()) === null, "A beam still solves with lusolve");
 }

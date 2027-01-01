@@ -1513,42 +1513,62 @@ export class FEAScriptModel {
     );
     if (meshData.meshDimension !== "2D" || !everyBoundarySetsVelocity) return;
 
-    // Add up the velocity times the outward normal times the length over the sides of the boundary elements
+    // A side that belongs to one element and is in no named boundary is stress-free, so the domain is not closed
     const sideNodes = getBoundarySides(meshData.meshDimension, meshData.elementOrder, meshData.elementShape);
+    const sideKey = (elementIndex, side) =>
+      sideNodes[side]
+        .map((node) => meshData.nop[elementIndex][node])
+        .sort()
+        .join();
+    const sideCount = new Map();
+    meshData.nop.forEach((_, elementIndex) =>
+      Object.keys(sideNodes).forEach((side) => {
+        const key = sideKey(elementIndex, side);
+        sideCount.set(key, (sideCount.get(key) || 0) + 1);
+      }),
+    );
+    const named = new Set(
+      boundaryNames.flatMap((name) => meshData.boundaryElements[name].map(([e, side]) => sideKey(e, side))),
+    );
+    if ([...sideCount].some(([key, count]) => count === 1 && !named.has(key))) return;
+
+    // Add up the velocity times the outward normal times the length over the sides of the boundary elements
+    const { nodesXCoordinates: xs, nodesYCoordinates: ys } = meshData;
     let inflow = 0;
     let outflow = 0;
+    let total = 0;
     boundaryNames.forEach((name) => {
       const [, u, v] = boundaryConditions[name];
       meshData.boundaryElements[name].forEach(([elementIndex, side]) => {
         const elementNodes = meshData.nop[elementIndex].map((node) => node - 1);
-        const centerX =
-          elementNodes.reduce((sum, node) => sum + meshData.nodesXCoordinates[node], 0) / elementNodes.length;
-        const centerY =
-          elementNodes.reduce((sum, node) => sum + meshData.nodesYCoordinates[node], 0) / elementNodes.length;
+        const center = (c) => elementNodes.reduce((sum, node) => sum + c[node], 0) / elementNodes.length;
         const nodes = sideNodes[side].map((localNode) => elementNodes[localNode]);
         for (let k = 0; k < nodes.length - 1; k++) {
-          const x0 = meshData.nodesXCoordinates[nodes[k]];
-          const y0 = meshData.nodesYCoordinates[nodes[k]];
-          const dx = meshData.nodesXCoordinates[nodes[k + 1]] - x0;
-          const dy = meshData.nodesYCoordinates[nodes[k + 1]] - y0;
+          const dx = xs[nodes[k + 1]] - xs[nodes[k]];
+          const dy = ys[nodes[k + 1]] - ys[nodes[k]];
           // dy * u - dx * v is the velocity times the normal (dy, -dx), whose length is the side length. It points
           // out of the element when it points away from the element center
-          const pointsOut = dy * (x0 + dx / 2 - centerX) - dx * (y0 + dy / 2 - centerY) >= 0;
+          const pointsOut =
+            dy * (xs[nodes[k]] + dx / 2 - center(xs)) - dx * (ys[nodes[k]] + dy / 2 - center(ys)) >= 0;
           const flux = (dy * u - dx * v) * (pointsOut ? 1 : -1);
+          total += Math.hypot(u, v) * Math.hypot(dx, dy);
           if (flux > 0) outflow += flux;
           else inflow -= flux;
         }
       });
     });
 
-    if (Math.abs(inflow - outflow) <= 0.01 * Math.max(inflow, outflow)) return;
+    // Fluxes of round-off size on both sides (a lid-driven cavity turned by an angle) are no flow at all
+    if (
+      Math.max(inflow, outflow) < 0.001 * total ||
+      Math.abs(inflow - outflow) <= 0.01 * Math.max(inflow, outflow)
+    )
+      return;
     throw new FEAScriptError(
       "INVALID_INPUT",
-      `Every boundary sets the velocity, but the inflow (${inflow.toPrecision(
+      `Every boundary sets the velocity, but inflow (${inflow.toPrecision(
         4,
-      )}) and the outflow (${outflow.toPrecision(
-        4,
-      )}) differ. The fluid is incompressible, so what flows in must flow out, and the model has no solution. Make the velocities add up to the same inflow and outflow, or give an outlet a "stressFree" condition.`,
+      )}) and outflow (${outflow.toPrecision(4)}) differ. Set an outlet to "stressFree".`,
     );
   }
 

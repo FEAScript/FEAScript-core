@@ -223,8 +223,8 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 ### Fixed
 
 - Creeping flow throws `INVALID_INPUT` when every boundary sets the velocity and the inflow and the outflow differ
-  by more than 1% ([#272](https://github.com/FEAScript/FEAScript-core/issues/272)), instead of returning a velocity
-  field that grows as the mesh is refined. The message gives both values and suggests a `"stressFree"` outlet
+  by more than 1% of the larger one ([#272](https://github.com/FEAScript/FEAScript-core/issues/272)), instead of returning a velocity
+  field that grows as the mesh is refined. It does not throw when the inflow and outflow are both below 0.1% of the speed times the length of the boundary, or when a side of the mesh is in no named boundary (stress-free). The message gives both values and suggests a `"stressFree"` outlet
 
 - A nonlinear model with a very small solution no longer gives zeros. The Newton-Raphson tolerance (`1e-4`) was
   compared with the increment whatever the size of the solution, and the last increment was not added, so
