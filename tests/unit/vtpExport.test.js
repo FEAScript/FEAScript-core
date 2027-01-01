@@ -47,7 +47,7 @@ function readArray(xml, pattern) {
   const match = xml.match(pattern);
   if (!match) return null;
   const text = match[1].trim();
-  return text ? text.split(/\\s+/).map(Number) : [];
+  return text ? text.split(/\s+/).map(Number) : [];
 }
 
 function totalPolygonArea(points, connectivity, offsets) {
