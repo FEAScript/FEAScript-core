@@ -1993,6 +1993,145 @@ function assert(condition, message) {
     );
   }
 
+  // Creeping flow with the velocity set on every boundary: the inflow must equal the outflow
+  {
+    const velocity = (u, v) => ({ type: "constantVelocity", u, v });
+    const wall = velocity(0, 0);
+    const closedBox = (elements, conditions) => {
+      const model = new FEAScriptModel();
+      model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+      model.setGeometry({ rectangle: [1, 1] });
+      model.setMeshConfig({
+        elements,
+        elementOrder: "quadratic",
+        ...(elements === "triangles" ? { size: 0.5 } : { divisions: [2, 2] }),
+      });
+      Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+      return model;
+    };
+    for (const elements of ["quadrilaterals", "triangles"]) {
+      const failure = failureOf(() =>
+        closedBox(elements, { left: velocity(1, 0), right: wall, top: wall, bottom: wall }).solve(),
+      );
+      assert(
+        failure?.code === "INVALID_INPUT" &&
+          failure.message.includes("inflow (1.000)") &&
+          failure.message.includes("outflow (0.000") &&
+          failure.message.includes("stressFree"),
+        `${elements}: an inflow with walls on the other sides throws INVALID_INPUT with both values`,
+      );
+      const mismatch = failureOf(() =>
+        closedBox(elements, { left: velocity(1, 0), right: velocity(2, 0), top: wall, bottom: wall }).solve(),
+      );
+      assert(
+        mismatch?.code === "INVALID_INPUT",
+        `${elements}: an outflow twice the inflow throws INVALID_INPUT`,
+      );
+      const cases = {
+        "a lid-driven cavity": { left: wall, right: wall, top: velocity(1, 0), bottom: wall },
+        "the same inflow and outflow on opposite sides": {
+          left: velocity(1, 0),
+          right: velocity(1, 0),
+          top: wall,
+          bottom: wall,
+        },
+        'a "stressFree" outlet': {
+          left: velocity(1, 0),
+          right: { type: "stressFree" },
+          top: wall,
+          bottom: wall,
+        },
+      };
+      for (const [label, conditions] of Object.entries(cases)) {
+        assert(
+          failureOf(() => closedBox(elements, conditions).solve()) === null,
+          `${elements}: ${label} solves`,
+        );
+      }
+    }
+  }
+
+  // Creeping flow with the velocity set on every boundary, but with no net flow to check
+  {
+    const velocity = (u, v) => ({ type: "constantVelocity", u, v });
+    const solveBlocks = (blocks, conditions) => {
+      const model = new FEAScriptModel();
+      model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+      model.setGeometry({ blocks });
+      model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+      Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+      return failureOf(() => model.solve());
+    };
+    // A lid-driven cavity turned by 30 degrees: the lid flux is round-off, the inflow and outflow are not equal
+    const turn = ([x, y]) => [
+      x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6),
+      x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6),
+    ];
+    const square = {
+      start: turn([0, 0]),
+      boundaries: [
+        { name: "bottom", to: turn([1, 0]) },
+        { name: "right", to: turn([1, 1]) },
+        { name: "lid", to: turn([0, 1]) },
+        { name: "left" },
+      ],
+    };
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const wall = velocity(0, 0);
+    assert(
+      solveBlocks([square], { bottom: wall, right: wall, left: wall, lid: velocity(c, s) }) === null,
+      "a lid-driven cavity turned by 30 degrees solves",
+    );
+    // The outlet is not in a named boundary: the side is stress-free, so the inflow needs no outflow
+    const unnamed = {
+      start: [0, 0],
+      boundaries: [
+        { name: "bottom", to: [1, 0] },
+        { to: [1, 1] },
+        { name: "top", to: [0, 1] },
+        { name: "left" },
+      ],
+    };
+    assert(
+      solveBlocks([unnamed], { bottom: wall, top: wall, left: velocity(1, 0) }) === null,
+      "an outlet in no named boundary is stress-free and solves",
+    );
+
+    // Boundaries of imported meshes: a line inside the domain, and a side in two boundaries
+    const solveWithSides = (addedSides, conditions) => {
+      const box = new FEAScriptModel();
+      box.setGeometry({ rectangle: [1, 1] });
+      box.setMeshConfig({ elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 2] });
+      const { version, dimension, nodes, elementBlocks, boundaries } = box.getMesh();
+      const model = new FEAScriptModel();
+      model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+      const added = { sides: addedSides ?? boundaries.left.sides };
+      model.setMesh({ version, dimension, nodes, elementBlocks, boundaries: { ...boundaries, added } });
+      Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+      return failureOf(() => model.solve());
+    };
+    const walls = { left: wall, right: wall, top: wall, bottom: wall };
+    const innerSide = [[0, 3]]; // The right side of the first element, in the middle of the domain
+    assert(
+      solveWithSides(innerSide, { ...walls, added: velocity(1, 0) }) === null,
+      "a plate that moves inside a closed domain solves",
+    );
+    assert(
+      solveWithSides(innerSide, { ...walls, left: velocity(1, 0) })?.code === "INVALID_INPUT",
+      "an inflow with no way out throws INVALID_INPUT, with an inner line that has no condition",
+    );
+    const inflow = velocity(1, 0);
+    assert(
+      solveWithSides(null, { ...walls, left: inflow, added: inflow, right: inflow }) === null,
+      "an inflow side in two boundaries counts once",
+    );
+    assert(
+      solveWithSides(null, { ...walls, left: wall, added: inflow }) === null,
+      "a wall wins on a side in two boundaries, as in the assembly",
+    );
+  }
+
   // General form PDE with no "constantValue" condition and C = 0 everywhere: singular
   for (const divisions of [10, 3000]) {
     const model = new FEAScriptModel({

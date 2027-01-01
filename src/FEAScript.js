@@ -12,6 +12,7 @@ import { newtonRaphsonSteps, runLinearSolves } from "./solvers/newtonRaphson.js"
 import { shouldFallBack, solveLinearSystem, solveLinearSystemAsync } from "./solvers/linearSystemSolver.js";
 import { gmresPreconditioners, pcgPreconditioners } from "./solvers/preconditioners.js";
 import { generateMesh, prepareMesh, readMesh, readMeshConfig } from "./mesh/meshUtils.js";
+import { getBoundarySides } from "./elements/basisFunctions.js";
 import { readGeometry, translateOldMeshConfig } from "./mesh/geometry.js";
 import { assembleFrontPropagationMat, assembleFrontPropagationFront } from "./physics/frontPropagation.js";
 import {
@@ -1534,19 +1535,83 @@ export class FEAScriptModel {
   }
 
   /**
-   * Method to stop a creeping flow solve in which no boundary sets the velocity. With "stressFree" or no
-   * condition on every boundary the velocity is determined only up to a constant, and the solvers
-   * return zeros instead of failing
+   * Method to stop a creeping flow solve that has no solution. With "stressFree" or no condition on every
+   * boundary the velocity is determined only up to a constant, and the solvers return zeros instead of failing.
+   * When every boundary sets the velocity, the inflow must equal the outflow (incompressible fluid), or the
+   * solvers return a velocity field that depends on the mesh
    * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
-   * @throws {FEAScriptError} SINGULAR_MATRIX
+   * @param {object} meshData - The mesh data, with the boundary elements and the nodal numbering
+   * @throws {FEAScriptError} SINGULAR_MATRIX, INVALID_INPUT
    * @private
    */
-  validateCreepingFlowConditions(boundaryConditions) {
+  validateCreepingFlowConditions(boundaryConditions, meshData) {
     const setsVelocity = Object.values(boundaryConditions).some(([type]) => type === "constantVelocity");
-    if (setsVelocity) return;
+    if (!setsVelocity) {
+      throw new FEAScriptError(
+        "SINGULAR_MATRIX",
+        'No boundary sets the velocity: every boundary is "stressFree" or has no condition, so the velocity is determined only up to a constant. Give at least one boundary a "constantVelocity" condition.',
+      );
+    }
+
+    if (meshData.meshDimension !== "2D") return;
+
+    const { nop, boundaryElements, nodesXCoordinates: xs, nodesYCoordinates: ys } = meshData;
+    const sideNodes = getBoundarySides("2D", meshData.elementOrder, meshData.elementShape);
+    const readSide = (elementIndex, side) => {
+      const nodes = sideNodes[side].map((node) => nop[elementIndex][node]);
+      return { nodes, key: [...nodes].sort().join() };
+    };
+
+    // The outer sides of the mesh belong to one element. A boundary can also be a line inside the domain
+    const outerSides = new Map();
+    nop.forEach((element, elementIndex) =>
+      Object.keys(sideNodes).forEach((side) => {
+        const { nodes, key } = readSide(elementIndex, side);
+        if (!outerSides.delete(key)) outerSides.set(key, { element, nodes });
+      }),
+    );
+
+    // The velocity of each side. On a side in two boundaries the last one counts, and walls come last, as in
+    // the assembly (see flowBoundaryConditions.js)
+    const isWall = ([, [, u, v]]) => u === 0 && v === 0;
+    const velocities = new Map();
+    Object.entries(boundaryConditions)
+      .filter(([, [type]]) => type === "constantVelocity")
+      .sort((a, b) => isWall(a) - isWall(b))
+      .forEach(([name, [, u, v]]) =>
+        boundaryElements[name].forEach(([elementIndex, side]) =>
+          velocities.set(readSide(elementIndex, side).key, [u, v]),
+        ),
+      );
+
+    // Add up the velocity times the outward normal times the length over the outer sides
+    let inflow = 0;
+    let outflow = 0;
+    let total = 0; // Speed times length
+    for (const [key, { element, nodes }] of outerSides) {
+      if (!velocities.has(key)) return; // A stress-free side, so the domain is open
+      const [u, v] = velocities.get(key);
+      const start = nodes[0] - 1;
+      const end = nodes[nodes.length - 1] - 1;
+      const dx = xs[end] - xs[start];
+      const dy = ys[end] - ys[start];
+      // The normal (dy, -dx) has the length of the side. It points out when it points away from the element center
+      const fromCenter = (c) =>
+        (c[start] + c[end]) / 2 - element.reduce((sum, node) => sum + c[node - 1], 0) / element.length;
+      const flux = (dy * u - dx * v) * Math.sign(dy * fromCenter(xs) - dx * fromCenter(ys));
+      total += Math.hypot(u, v) * Math.hypot(dx, dy);
+      if (flux > 0) outflow += flux;
+      else inflow -= flux;
+    }
+
+    // Fluxes of round-off size (a lid-driven cavity turned by an angle) are no flow at all
+    const larger = Math.max(inflow, outflow);
+    if (larger < 0.001 * total || Math.abs(inflow - outflow) <= 0.01 * larger) return;
     throw new FEAScriptError(
-      "SINGULAR_MATRIX",
-      'No boundary sets the velocity: every boundary is "stressFree" or has no condition, so the velocity is determined only up to a constant. Give at least one boundary a "constantVelocity" condition.',
+      "INVALID_INPUT",
+      `Every boundary sets the velocity, but inflow (${inflow.toPrecision(
+        4,
+      )}) and outflow (${outflow.toPrecision(4)}) differ. Set an outlet to "stressFree".`,
     );
   }
 
@@ -1651,7 +1716,9 @@ export class FEAScriptModel {
       this.validateGeneralFormPDEConditions(boundaryConditions, meshData);
     }
     if (this.solverConfig === "eulerBernoulliBeam") this.validateBeamConditions(boundaryConditions, meshData);
-    if (this.solverConfig === "creepingFlow") this.validateCreepingFlowConditions(boundaryConditions);
+    if (this.solverConfig === "creepingFlow") {
+      this.validateCreepingFlowConditions(boundaryConditions, meshData);
+    }
     basicLog("Mesh preparation completed");
 
     // Extract node coordinates and nodal numbering from meshData

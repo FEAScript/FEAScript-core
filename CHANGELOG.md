@@ -228,6 +228,10 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 
 ### Fixed
 
+- Creeping flow throws `INVALID_INPUT` when every boundary sets the velocity and the inflow and the outflow differ by
+  more than 1% of the larger one ([#272](https://github.com/FEAScript/FEAScript-core/issues/272)). It returned a
+  velocity field that grew as the mesh was refined. The message gives both values and suggests a `"stressFree"`
+  outlet. The lite size limit is raised from 219 KB to 221 KB for it
 - A nonlinear model with a very small solution no longer gives zeros. The Newton-Raphson tolerance (`1e-4`) was
   compared with the increment whatever the size of the solution, and the last increment was not added, so
   `u = 1e-5` at both ends of a line gave 0. The tolerance is now relative to the solution when its norm is below 1,
