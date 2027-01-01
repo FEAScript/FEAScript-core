@@ -2,6 +2,7 @@
 
 (alphabetical order)
 
+- [Aayush Pratap Singh](https://github.com/aayushprsingh)
 - [Akhilesh Tiwari](https://github.com/silky-x0)
 - [AtharvVhanalkar](https://github.com/AtharvVhanalkar)
 - [codexanjali-dev](https://github.com/codexanjali-dev)

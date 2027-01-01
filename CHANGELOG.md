@@ -359,6 +359,9 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
 - The npm package includes `NOTICE.md`, with the notices of the bundled third-party code
 - A wrong value in a message is shown as written: an array with its brackets, an object as JSON. It read
   `got constantTemperature,1` or `[object Object]`
+- `transformSolverOutputToVTP` works in Node.js
+  ([#266](https://github.com/FEAScript/FEAScript-core/issues/266)). It loaded vtk.js, which needs a browser, and
+  stopped with `window is not defined`, although the VTP text never used it
 
 ### Deprecated
 
