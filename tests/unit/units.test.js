@@ -183,6 +183,7 @@ const accepted = {
   springStiffness: ["kN/m", "N/mm", "lbf/in"],
   angle: ["deg", "mrad"],
   youngsModulus: ["GPa", "N/mm^2", "psi", "ksi"],
+  stress: ["MPa", "N/mm^2", "psi", "ksi"],
 };
 assert(
   Object.entries(accepted).every(([quantity, units]) =>

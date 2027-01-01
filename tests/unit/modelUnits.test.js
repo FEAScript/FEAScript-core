@@ -283,7 +283,7 @@ const kelvin = heat({ width: 1, conductivity: (x) => 1 + 0.1 * x, temperatures: 
     displacement: { u: 1e-5, v: 2e-5 },
   });
   const millimetre = plate({
-    units: { length: "mm", youngsModulus: "MPa", distributedLoad: "N/mm" },
+    units: { length: "mm", youngsModulus: "MPa", distributedLoad: "N/mm", stress: "kPa" },
     size: [2000, 1000],
     divisions: [4, 2],
     coefficients: { E: (x) => 200e3 + x, nu: (x) => 0.2 + 0.0001 * x, thickness: (x, y) => 10 + 0.002 * y },
@@ -305,6 +305,27 @@ const kelvin = heat({ width: 1, conductivity: (x) => 1 + 0.1 * x, temperatures: 
       millimetre.units.youngsModulus === "MPa" &&
       si.units === null,
     "structural plate: the displacements give their unit",
+  );
+  const stressNames = ["sigmaX", "sigmaY", "sigmaXY"];
+  const inKilo = (values) => values.map((value) => value / 1000); // Pa to kPa
+  assert(
+    stressNames.every(
+      (name) =>
+        relativeDifference(inKilo(si.fields[name]), millimetre.fields[name]) < 1e-12 &&
+        relativeDifference(inKilo(si.elementStresses[name]), millimetre.elementStresses[name]) < 1e-12 &&
+        millimetre.fieldInfo[name].unit === "kPa",
+    ) && millimetre.units.stress === "kPa",
+    "structural plate: the same stresses in kPa as in Pa, at the nodes and at the element centres",
+  );
+  assert(
+    ["x", "y"].every(
+      (name) =>
+        relativeDifference(
+          si.elementStresses[name].map((value) => value * 1000),
+          millimetre.elementStresses[name],
+        ) < 1e-12,
+    ),
+    "structural plate: the element centres are in mm",
   );
 
   // Example 10.1 of Reddy with the numbers of the book: Table 10.1, one rectangle, at the corner (120, 0)

@@ -8,6 +8,7 @@
  */
 
 // Internal imports
+import { BasisFunctions } from "../elements/basisFunctions.js";
 import { initializeFEA } from "../elements/feaInitialization.js";
 import { performIsoparametricMapping2D } from "../elements/isoparametricMapping.js";
 import { SparseMatrix } from "../linalg/sparseMatrix.js";
@@ -125,9 +126,7 @@ export function assembleStructuralPlateMat(meshData, boundaryConditions, coeffic
 
       // Plane stress elastic coefficients, including the integration factors common to every pair of local nodes
       const weightFactor = integrationWeight * detJacobian * thicknessVal;
-      const c11 = (weightFactor * EVal) / (1 - nuVal ** 2);
-      const c12 = nuVal * c11;
-      const c66 = (weightFactor * EVal) / (2 * (1 + nuVal));
+      const { c11, c12, c66 } = getPlaneStressCoefficients(weightFactor * EVal, nuVal);
 
       // Computation of the element contributions to the Jacobian matrix
       for (let localNodeIndex1 = 0; localNodeIndex1 < nodesPerElement; localNodeIndex1++) {
@@ -171,17 +170,141 @@ export function assembleStructuralPlateMat(meshData, boundaryConditions, coeffic
 }
 
 /**
- * Function to split the structural plate solution vector into named nodal fields
+ * Function to compute the plane stress elastic coefficients of an isotropic material
+ * @param {number} E - Young's modulus
+ * @param {number} nu - Poisson's ratio
+ * @returns {{ c11: number, c12: number, c66: number }} The elastic coefficients
+ */
+function getPlaneStressCoefficients(E, nu) {
+  const c11 = E / (1 - nu ** 2);
+  return { c11, c12: nu * c11, c66: E / (2 * (1 + nu)) };
+}
+
+/**
+ * Function to get the results of the structural plate from its solution vector: the displacements and the stresses
  * @param {Float64Array} solutionVector - The solution vector [u_0, v_0, u_1, v_1, …]
  * @param {number} dofsPerNode - Number of degrees of freedom per node (2)
- * @returns {object} An object containing one Float64Array per field, each with one value per mesh node:
- *  - displacementMagnitude: The displacement magnitude sqrt(u² + v²)
- *  - u: The x-displacement
- *  - v: The y-displacement
+ * @param {object} meshData - Object containing prepared mesh data
+ * @param {object} coefficientFunctions - The functions E(x, y) and nu(x, y) of the plate model
+ * @returns {object} An object containing:
+ *  - fields: One Float64Array per field, each with one value per mesh node: displacementMagnitude, sqrt(u² + v²),
+ *    the displacements u and v, and the stresses sigmaX, sigmaY and sigmaXY
+ *  - elementStresses: The stresses at the centre of each element (see computeStructuralPlateStresses)
  */
-export function extractStructuralPlateFields(solutionVector, dofsPerNode) {
+export function extractStructuralPlateFields(solutionVector, dofsPerNode, meshData, coefficientFunctions) {
   const u = Float64Array.from(solutionVector.filter((_, dofIndex) => dofIndex % dofsPerNode === 0));
   const v = Float64Array.from(solutionVector.filter((_, dofIndex) => dofIndex % dofsPerNode === 1));
   const displacementMagnitude = u.map((uValue, nodeIndex) => Math.hypot(uValue, v[nodeIndex]));
-  return { displacementMagnitude, u, v };
+  const { nodalStresses, elementStresses } = computeStructuralPlateStresses(
+    u,
+    v,
+    meshData,
+    coefficientFunctions,
+  );
+  return { fields: { displacementMagnitude, u, v, ...nodalStresses }, elementStresses };
+}
+
+/**
+ * Function to compute the stresses of the structural plate from its displacements
+ *
+ * The displacements are continuous across the elements, but their derivatives are not, so each element has its own
+ * stresses at a node. The stress of a node is the average over the elements that share it.
+ * @param {Float64Array} u - The x-displacement of each node
+ * @param {Float64Array} v - The y-displacement of each node
+ * @param {object} meshData - Object containing prepared mesh data
+ * @param {object} coefficientFunctions - The functions E(x, y) and nu(x, y) of the plate model
+ * @returns {object} An object containing:
+ *  - nodalStresses: sigmaX, sigmaY and sigmaXY, each with one value per mesh node
+ *  - elementStresses: sigmaX, sigmaY and sigmaXY at the centre of each element, not averaged, and the position x
+ *    and y of that centre, each with one value per element
+ */
+function computeStructuralPlateStresses(u, v, meshData, coefficientFunctions) {
+  const { nodesXCoordinates, nodesYCoordinates, nop, totalElements, totalNodes } = meshData;
+  const { meshDimension, elementOrder, elementShape } = meshData;
+  const { E, nu } = coefficientFunctions;
+
+  // Basis functions at the centre and at the nodes of the reference element. The nodes are moved slightly towards
+  // the centre, so that where two materials meet, each element takes its own E and nu
+  const basisFunctions = new BasisFunctions({ meshDimension, elementOrder, elementShape });
+  const centre = elementShape === "triangle" ? 1 / 3 : 1 / 2; // Both ksi and eta
+  const moveInside = (coordinate) => coordinate + 1e-6 * (centre - coordinate);
+  const centreBasisFunctions = basisFunctions.getBasisFunctions(centre, centre);
+  const nodeBasisFunctions = getReferenceNodes(elementOrder, elementShape).map(([ksi, eta]) =>
+    basisFunctions.getBasisFunctions(moveInside(ksi), moveInside(eta)),
+  );
+
+  // Stresses of an element at the point where the basis functions were evaluated
+  const computeStressesAt = (pointBasisFunctions, localToGlobalMap) => {
+    const { xCoordinates, yCoordinates, basisFunctionDerivX, basisFunctionDerivY } =
+      performIsoparametricMapping2D({
+        ...pointBasisFunctions,
+        nodesXCoordinates,
+        nodesYCoordinates,
+        localToGlobalMap,
+        nodesPerElement: localToGlobalMap.length,
+      });
+
+    let strainX = 0; // du/dx
+    let strainY = 0; // dv/dy
+    let shearStrain = 0; // du/dy + dv/dx
+    localToGlobalMap.forEach((node, localNodeIndex) => {
+      const derivX = basisFunctionDerivX[localNodeIndex];
+      const derivY = basisFunctionDerivY[localNodeIndex];
+      strainX += u[node] * derivX;
+      strainY += v[node] * derivY;
+      shearStrain += u[node] * derivY + v[node] * derivX;
+    });
+
+    const { c11, c12, c66 } = getPlaneStressCoefficients(
+      E(xCoordinates, yCoordinates),
+      nu(xCoordinates, yCoordinates),
+    );
+    return {
+      x: xCoordinates,
+      y: yCoordinates,
+      sigmaX: c11 * strainX + c12 * strainY,
+      sigmaY: c12 * strainX + c11 * strainY,
+      sigmaXY: c66 * shearStrain,
+    };
+  };
+
+  const createArrays = (names, length) =>
+    Object.fromEntries(names.map((name) => [name, new Float64Array(length)]));
+  const stressNames = ["sigmaX", "sigmaY", "sigmaXY"];
+  const elementStresses = createArrays(["x", "y", ...stressNames], totalElements);
+  const nodalStresses = createArrays(stressNames, totalNodes);
+  const elementsPerNode = new Uint32Array(totalNodes);
+
+  for (let elementIndex = 0; elementIndex < totalElements; elementIndex++) {
+    const localToGlobalMap = nop[elementIndex].map((node) => node - 1);
+
+    const stressesAtCentre = computeStressesAt(centreBasisFunctions, localToGlobalMap);
+    for (const name in elementStresses) elementStresses[name][elementIndex] = stressesAtCentre[name];
+
+    // Add up the stresses of the elements at each node, to average them below
+    localToGlobalMap.forEach((node, localNodeIndex) => {
+      const stressesAtNode = computeStressesAt(nodeBasisFunctions[localNodeIndex], localToGlobalMap);
+      for (const name in nodalStresses) nodalStresses[name][node] += stressesAtNode[name];
+      elementsPerNode[node]++;
+    });
+  }
+  for (const name in nodalStresses) {
+    nodalStresses[name] = nodalStresses[name].map((sum, node) => sum / elementsPerNode[node]);
+  }
+
+  return { nodalStresses, elementStresses };
+}
+
+/**
+ * Function to get the nodes of the 2D reference element, in the order of the basis functions: from bottom to top
+ * (eta), then left to right (ksi)
+ * @param {string} elementOrder - The order of elements, 'linear' or 'quadratic'
+ * @param {string} elementShape - The element shape, 'quad' or 'triangle'
+ * @returns {Array<[number, number]>} The [ksi, eta] of each node
+ */
+function getReferenceNodes(elementOrder, elementShape) {
+  const positions = elementOrder === "quadratic" ? [0, 0.5, 1] : [0, 1];
+  const nodes = positions.flatMap((ksi) => positions.map((eta) => [ksi, eta]));
+  // The reference triangle is the half of the square below its diagonal
+  return elementShape === "triangle" ? nodes.filter(([ksi, eta]) => ksi + eta <= 1) : nodes;
 }

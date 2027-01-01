@@ -320,6 +320,7 @@
  * @property {Unit} [springStiffness] - The `stiffness` of a spring condition (default "N/m")
  * @property {Unit} [angle] - The beam's `rotation` condition and the result `theta` (default "rad")
  * @property {Unit} [youngsModulus] - The plate's `E` (default "Pa")
+ * @property {Unit} [stress] - The stresses of the plate (default "Pa")
  */
 
 /**
@@ -482,19 +483,33 @@
  */
 
 /**
+ * The stresses of a structural plate at the centre of each element, `result.elementStresses`, one value per
+ * element in the order of the mesh. They are not averaged between elements, unlike the stresses in `fields`. A
+ * positive normal stress is tension. With units set, they are in the units of `length` and `stress`
+ * @typedef {object} ElementStresses
+ * @property {Float64Array} x - The x coordinate of the centre
+ * @property {Float64Array} y - The y coordinate of the centre
+ * @property {Float64Array} sigmaX - The normal stress along x
+ * @property {Float64Array} sigmaY - The normal stress along y
+ * @property {Float64Array} sigmaXY - The shear stress
+ */
+
+/**
  * The result of solve() and solveAsync(), the same shape for every model and solver method
  * @typedef {object} SolveResult
  * @property {Exclude<ModelName, `${string}Script`>} model - The model that was solved
  * @property {Mesh} mesh - The mesh that was solved on, in the common mesh structure (as getMesh() returns it)
  * @property {Record<string, Float64Array>} fields - The named fields, one value per mesh node, for every model:
  *  heat conduction `temperature`; general form PDE and front propagation `u`; creeping flow `u`, `v`, `p` and
- *  `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`; structural plate `displacementMagnitude`, `u` and
- *  `v`
+ *  `velocityMagnitude`; Euler-Bernoulli beam `w` and `theta`; structural plate `displacementMagnitude`, `u`,
+ *  `v` and the stresses `sigmaX`, `sigmaY` and `sigmaXY`
  * @property {Record<string, FieldInfo>} fieldInfo - What each field holds, with the same keys as `fields`
  * @property {Partial<Record<Quantity, string>> | null} units - With units set, the unit of every quantity of the
  *  model: the unit set, or the SI unit. The fields, the mesh and the coordinates are in these units. Null
  *  without units
  * @property {RunReport} info - The run report
+ * @property {ElementStresses} [elementStresses] - The stresses at the centre of each element, for the structural
+ *  plate only
  * @property {Float64Array} solutionVector - The raw unknowns of the linear system, in solver order: one value
  *  per node for heat conduction, the general form PDE and front propagation; `[u, v, p]` with `p` at the corner
  *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam; `[u₀, v₀, u₁, v₁, …]` for the structural

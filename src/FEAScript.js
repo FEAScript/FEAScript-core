@@ -36,7 +36,7 @@ import { describeValue, FEAScriptError } from "./utilities/errors.js";
 import { compileFormula } from "./utilities/formula.js";
 import { quantityUnits, readUnits } from "./utilities/units.js";
 import { version } from "./version.js";
-import { buildResultFields } from "./visualization/solutionFields.js";
+import { buildResultFields, convertFromSI } from "./visualization/solutionFields.js";
 import { logicalCores, runBatchInWorkers, workersAvailable } from "./workers/batchPool.js";
 import { basicLog, debugLog, showLicenseNotice, warnLog, warnOnce } from "./utilities/logging.js";
 
@@ -214,7 +214,7 @@ const modelQuantities = {
     "springStiffness",
     "angle",
   ],
-  structuralPlate: ["length", "youngsModulus", "distributedLoad"],
+  structuralPlate: ["length", "youngsModulus", "distributedLoad", "stress"],
 };
 
 // The quantity of each coefficient and boundary condition parameter that has one. A parameter that means something
@@ -1633,6 +1633,7 @@ export class FEAScriptModel {
     let solutionVector = new Float64Array(0);
     let initialSolution = [];
     let fields = null; // Named nodal fields, for models with more than one unknown per node
+    let elementStresses = null; // Stresses at the centre of each element, for the structural plate
     const report = { iterations: null, residual: null, newton: null, multigrid: null }; // The run report of the linear solver
 
     // Prepare the mesh
@@ -1910,8 +1911,13 @@ export class FEAScriptModel {
       usedMethod = linearSystemResult.method ?? solverMethod;
       recordLinearSolve(report, linearSystemResult);
 
-      // Split the solution vector into displacement fields (2 DOFs per node)
-      fields = extractStructuralPlateFields(solutionVector, plateResult.dofsPerNode);
+      // Split the solution vector into displacement fields (2 DOFs per node) and compute the stresses
+      ({ fields, elementStresses } = extractStructuralPlateFields(
+        solutionVector,
+        plateResult.dofsPerNode,
+        meshData,
+        coefficientFunctions,
+      ));
     }
 
     this.validateSolution(solutionVector);
@@ -1927,7 +1933,7 @@ export class FEAScriptModel {
       threads: 1,
       solveTime,
     };
-    return this.buildResult(solutionVector, nodesCoordinates, fields, info);
+    return this.buildResult(solutionVector, nodesCoordinates, fields, info, elementStresses);
   }
 
   /**
@@ -2235,10 +2241,12 @@ export class FEAScriptModel {
    * @param {object | null} nodalFields - The nodal fields split from the solution vector, for models with more
    *  than one unknown per node, or null
    * @param {RunReport} info - The run report
+   * @param {object | null} [elementStresses] - The stresses at the centre of each element, in SI, for the
+   *  structural plate
    * @returns {SolveResult} The result
    * @private
    */
-  buildResult(solutionVector, nodesCoordinates, nodalFields, info) {
+  buildResult(solutionVector, nodesCoordinates, nodalFields, info, elementStresses = null) {
     const { fields, fieldInfo } = buildResultFields(
       this.solverConfig,
       solutionVector,
@@ -2250,11 +2258,20 @@ export class FEAScriptModel {
           modelQuantities[this.solverConfig].map((quantity) => [quantity, this.unitOf(quantity).unit]),
         )
       : null;
+    const elementResults = elementStresses && {
+      elementStresses: Object.fromEntries(
+        Object.entries(elementStresses).map(([name, values]) => [
+          name,
+          convertFromSI(values, this.unitOf(name === "x" || name === "y" ? "length" : "stress")),
+        ]),
+      ),
+    };
     return {
       model: this.solverConfig,
       mesh: this.getMesh(),
       fields,
       fieldInfo,
+      ...elementResults,
       units,
       info,
       solutionVector,

@@ -10,30 +10,31 @@
 /**
  * Regression test for the 2D structural plate model (StructuralPlate)
  *
- * Replicates the setup from examples/structuralPlate/structuralPlate2D/structuralPlate2D.js — Example 10.1
- * from J.N. Reddy, "An Introduction to the Finite Element Method", 2nd ed., McGraw-Hill, 1993 — and asserts:
+ * Solves Example 10.1 from J.N. Reddy, "An Introduction to the Finite Element Method", 2nd ed., McGraw-Hill, 1993,
+ * and asserts:
  *   1) the mesh is the one of the book, two triangles split along the diagonal 1-3
  *   2) the assembled stiffness matrix and load vector against Eq. (10.45)
  *   3) the displacements against known-good baseline values and against Table 10.1
  *   4) global force and moment equilibrium of the resulting FE solution
  *   5) the displacements and stresses of every mesh of Table 10.2, on triangles and rectangles
  *   6) a uniform stress patch test, which every element type and order must reproduce exactly
+ *   7) the stresses at the nodes: a stress that varies over the plate, and a plate of two materials
  *
- * The test takes the inches and pounds of the book with setUnits, so its numbers are those printed there. The
- * example gives the same data in SI units
+ * The test takes the inches and pounds of the book with setUnits, so its numbers are those printed there
  *
  * Run: node tests/regression/structuralPlate/regression.test.js (or npm test)
  */
 
 import { FEAScriptModel } from "../../../src/FEAScript.js";
-import { BasisFunctions } from "../../../src/elements/basisFunctions.js";
-import { performIsoparametricMapping2D } from "../../../src/elements/isoparametricMapping.js";
 import { generateMesh, prepareMesh } from "../../../src/mesh/meshUtils.js";
-import { assembleStructuralPlateMat } from "../../../src/physics/structuralPlate.js";
+import {
+  assembleStructuralPlateMat,
+  extractStructuralPlateFields,
+} from "../../../src/physics/structuralPlate.js";
 import { basicLog, errorLog } from "../../../src/utilities/logging.js";
 
 // Problem data of the book, in its units
-const units = { length: "in", youngsModulus: "psi", distributedLoad: "lbf/in" };
+const units = { length: "in", youngsModulus: "psi", distributedLoad: "lbf/in", stress: "psi" };
 const width = 120; // in
 const height = 160; // in
 const plateThickness = 0.036; // in
@@ -136,10 +137,13 @@ function splitRectangles(divisions) {
 }
 
 // Solves on a given mesh, or on the one generated from a meshConfig
-function runSimulation({ mesh, meshConfig }) {
+function runSimulation({ mesh, meshConfig, coefficients = coefficientFunctions }) {
   const model = new FEAScriptModel();
 
-  model.setModelConfig("structuralPlate", { solver: { method: "lusolve" }, coefficientFunctions });
+  model.setModelConfig("structuralPlate", {
+    solver: { method: "lusolve" },
+    coefficientFunctions: coefficients,
+  });
   model.setUnits(units);
   if (mesh) {
     model.setMesh(mesh);
@@ -232,7 +236,7 @@ assert(Math.abs(u3 - EXPECTED.u3) < TOLERANCE, `u3: expected ${EXPECTED.u3}, got
 assert(Math.abs(v3 - EXPECTED.v3) < TOLERANCE, `v3: expected ${EXPECTED.v3}, got ${v3}`);
 
 basicLog("");
-basicLog("[3b] Named fields u, v and displacementMagnitude");
+basicLog("[3b] Named fields: displacements and stresses");
 
 // The solution vector [u1, v1, u2, v2, ...] stays in SI units, as solved, and the fields are in inches
 const INCH = 0.0254; // m
@@ -244,6 +248,19 @@ assert(
   Math.abs(fields.displacementMagnitude[1] - Math.sqrt(u2 ** 2 + v2 ** 2)) < TOLERANCE,
   `field displacementMagnitude: sqrt(u² + v²) at node 2, got ${fields.displacementMagnitude[1]}`,
 );
+
+// Node 2 is only in element 1 and node 4 only in element 2, so they have the stresses of that element. Nodes 1 and
+// 3 are in both elements and have the average
+for (const name of ["sigmaX", "sigmaY", "sigmaXY"]) {
+  const [element1, element2] = result.elementStresses[name];
+  const average = (element1 + element2) / 2;
+  assert(
+    [average, element1, average, element2].every((value, i) => Math.abs(fields[name][i] - value) < 1e-9),
+    `field ${name}: element 1, element 2 or their average at each node, got [${Array.from(
+      fields[name],
+    )}] psi`,
+  );
+}
 
 // The reactions at the fixed edge are what is left of K u - F, with the system assembled without the support
 basicLog("");
@@ -273,44 +290,6 @@ assert(
 
 basicLog("");
 basicLog("[5] Displacements and stresses of Table 10.2");
-
-// The stresses in psi at the centroid of an element, given by its location. The model returns no stresses, so they
-// follow here from the displacements, with the plane stress coefficients of Eq. (10.48)
-function stressesAtCentroid(meshData, { u, v }, [x, y]) {
-  const { nodesXCoordinates, nodesYCoordinates, nop, elementShape, elementOrder } = meshData;
-  const localToGlobalMap = nop
-    .map((elementNodes) => elementNodes.map((node) => node - 1))
-    .find((nodes) => {
-      const centroidX = nodes.reduce((sum, node) => sum + nodesXCoordinates[node], 0) / nodes.length;
-      const centroidY = nodes.reduce((sum, node) => sum + nodesYCoordinates[node], 0) / nodes.length;
-      return Math.abs(centroidX - x) < LOCATION_TOLERANCE && Math.abs(centroidY - y) < LOCATION_TOLERANCE;
-    });
-  if (!localToGlobalMap) return {}; // No element there, so the checks fail with an undefined stress
-
-  const centroid = elementShape === "triangle" ? [1 / 3, 1 / 3] : [1 / 2, 1 / 2]; // In the reference element
-  const basisFunctions = new BasisFunctions({ meshDimension: "2D", elementOrder, elementShape });
-  const { basisFunctionDerivX, basisFunctionDerivY } = performIsoparametricMapping2D({
-    ...basisFunctions.getBasisFunctions(...centroid),
-    nodesXCoordinates,
-    nodesYCoordinates,
-    localToGlobalMap,
-    nodesPerElement: localToGlobalMap.length,
-  });
-  const derivative = (field, basisFunctionDeriv) =>
-    localToGlobalMap.reduce((sum, node, i) => sum + field[node] * basisFunctionDeriv[i], 0);
-  const strainX = derivative(u, basisFunctionDerivX);
-  const strainY = derivative(v, basisFunctionDerivY);
-  const shearStrain = derivative(u, basisFunctionDerivY) + derivative(v, basisFunctionDerivX);
-
-  const c11 = youngsModulus / (1 - poissonsRatio ** 2);
-  const c12 = poissonsRatio * c11;
-  const c66 = youngsModulus / (2 * (1 + poissonsRatio));
-  return {
-    sigmaX: c11 * strainX + c12 * strainY,
-    sigmaY: c12 * strainX + c11 * strainY,
-    sigmaXY: c66 * shearStrain,
-  };
-}
 
 // Displacements at the corner (120, 0) in, in 1e-4 in, and stresses in psi, each as [value, location in inches],
 // with the digits printed in the book
@@ -356,21 +335,31 @@ const tableCases = [
 const TABLE_TOLERANCE = { u: 5.1e-4, v: 5.1e-5, sigmaX: 5.1e-2, sigmaY: 5.1e-3, sigmaXY: 5.1e-3 };
 const LOCATION_TOLERANCE = 5.1e-3; // in
 
+// The index of the node or the element centre at a location. Without one there it is -1, so the checks fail with an
+// undefined value
+const findPosition = ({ x, y }, [locationX, locationY]) =>
+  Array.from(x).findIndex(
+    (value, i) =>
+      Math.abs(value - locationX) < LOCATION_TOLERANCE && Math.abs(y[i] - locationY) < LOCATION_TOLERANCE,
+  );
+
 tableCases.forEach(({ label, mesh, meshConfig, corner, stresses }) => {
-  const { model: tableModel, result: tableResult } = runSimulation({ mesh, meshConfig });
-  const tableMeshData = prepareMesh(tableModel);
-  const { nodesXCoordinates: nodesX, nodesYCoordinates: nodesY } = tableMeshData;
-  const cornerIndex = nodesX.findIndex((x, i) => Math.abs(x - width) < 1e-10 && Math.abs(nodesY[i]) < 1e-10);
+  const {
+    mesh: tableMesh,
+    fields: tableFields,
+    elementStresses,
+  } = runSimulation({ mesh, meshConfig }).result;
+  const cornerIndex = findPosition(tableMesh.nodes, [width, 0]);
 
   Object.entries(corner).forEach(([name, expected]) => {
-    const value = tableResult.fields[name][cornerIndex] * 1e4;
+    const value = tableFields[name][cornerIndex] * 1e4;
     assert(
       Math.abs(value - expected) < TABLE_TOLERANCE[name],
       `${label}: ${name} expected ${expected}e-4 in, got ${value}e-4 in`,
     );
   });
   Object.entries(stresses).forEach(([name, [expected, location]]) => {
-    const value = stressesAtCentroid(tableMeshData, tableResult.fields, location)[name];
+    const value = elementStresses[name][findPosition(elementStresses, location)];
     assert(
       Math.abs(value - expected) < TABLE_TOLERANCE[name],
       `${label}: ${name} at (${location.join(", ")}) in expected ${expected} psi, got ${value} psi`,
@@ -379,7 +368,8 @@ tableCases.forEach(({ label, mesh, meshConfig, corner, stresses }) => {
 });
 
 // Under a uniform stress the displacements are linear in x and y. The nodal forces K u of that exact solution
-// must then balance the loads of the four edges at every node, so no support is needed
+// must then balance the loads of the four edges at every node, so no support is needed. The stresses computed from
+// it must be the given ones at every node and element centre
 basicLog("");
 basicLog("[6] Patch test: uniform stress");
 
@@ -396,7 +386,28 @@ const patchBoundaryConditions = {
   top: ["edgeLoad", sigmaXY * plateThickness, sigmaY * plateThickness],
   bottom: ["edgeLoad", -sigmaXY * plateThickness, -sigmaY * plateThickness],
 };
-const PATCH_TOLERANCE = 1e-9; // Largest nodal imbalance, relative to the largest nodal load
+const PATCH_TOLERANCE = 1e-9; // Largest nodal imbalance and stress error, relative to the largest load and stress
+
+// The largest difference between the stresses computed from given displacements and the exact ones, at all nodes and
+// element centres
+function largestStressError(meshData, displacements, exactStressesAt) {
+  const { fields, elementStresses } = extractStructuralPlateFields(
+    displacements,
+    2,
+    meshData,
+    coefficientFunctions,
+  );
+  const errorsOf = (stresses, x, y) =>
+    Array.from(x).flatMap((xValue, i) =>
+      Object.entries(exactStressesAt(xValue, y[i])).map(([name, exact]) =>
+        Math.abs(stresses[name][i] - exact),
+      ),
+    );
+  return Math.max(
+    ...errorsOf(fields, meshData.nodesXCoordinates, meshData.nodesYCoordinates),
+    ...errorsOf(elementStresses, elementStresses.x, elementStresses.y),
+  );
+}
 
 const patchMeshes = [
   { elements: "triangles", elementOrder: "linear", size: 40 },
@@ -424,6 +435,69 @@ patchMeshes.forEach((meshConfig) => {
   assert(
     patchError < PATCH_TOLERANCE,
     `${meshConfig.elementOrder} ${meshConfig.elements}: largest nodal imbalance ${patchError.toExponential(
+      3,
+    )} (tolerance ${PATCH_TOLERANCE})`,
+  );
+
+  const exactStresses = () => ({ sigmaX, sigmaY, sigmaXY });
+  const stressError = largestStressError(patchMeshData, exactSolution, exactStresses) / sigmaX;
+  assert(
+    stressError < PATCH_TOLERANCE,
+    `${meshConfig.elementOrder} ${meshConfig.elements}: largest stress error ${stressError.toExponential(
+      3,
+    )} (tolerance ${PATCH_TOLERANCE})`,
+  );
+});
+
+// Quadratic elements reproduce displacements that are quadratic in x and y, whose stresses are linear. Each node
+// has its own stress then, so this also checks that every node gets the stress of its own position
+basicLog("");
+basicLog("[7] Stresses at the nodes");
+
+const bendingStress = (x, y) => ({ sigmaX: 50 * (y - height / 2), sigmaY: 0, sigmaXY: 0 }); // psi, zero at mid-height
+const curvature = 50 / youngsModulus; // 1/in
+const bendingDisplacement = (x, y) => [
+  curvature * x * (y - height / 2),
+  (-curvature * (x ** 2 + poissonsRatio * (y - height / 2) ** 2)) / 2,
+];
+// The stresses of an element are taken 1e-6 of the way from the node to the centre, so they are not exact here
+const NODAL_STRESS_TOLERANCE = 1e-5; // Relative to the largest stress
+
+patchMeshes
+  .filter(({ elementOrder }) => elementOrder === "quadratic")
+  .forEach((meshConfig) => {
+    const bendingMeshData = prepareMesh({ mesh: generateMesh({ rectangle: [width, height] }, meshConfig) });
+    const exactSolution = Array.from(bendingMeshData.nodesXCoordinates).flatMap((x, i) =>
+      bendingDisplacement(x, bendingMeshData.nodesYCoordinates[i]),
+    );
+    const largestStress = bendingStress(0, height).sigmaX;
+    const stressError = largestStressError(bendingMeshData, exactSolution, bendingStress) / largestStress;
+    assert(
+      stressError < NODAL_STRESS_TOLERANCE,
+      `bending, quadratic ${meshConfig.elements}: largest stress error ${stressError.toExponential(
+        3,
+      )} (tolerance ${NODAL_STRESS_TOLERANCE})`,
+    );
+  });
+
+// A plate of two materials that meet at mid-width, with nu = 0: the stress is load / thickness in both, so also at the
+// nodes between them, where each element must take its own E
+[{ meshConfig: quadrilaterals([2, 2]) }, { mesh: splitRectangles(2) }].forEach((meshOption) => {
+  const { fields: jointFields } = runSimulation({
+    ...meshOption,
+    coefficients: {
+      E: (x) => (x < width / 2 ? youngsModulus : youngsModulus / 3),
+      nu: 0,
+      thickness: plateThickness,
+    },
+  }).result;
+  const expected = edgeLoad / plateThickness;
+  const stressError = Math.max(...jointFields.sigmaX.map((value) => Math.abs(value - expected))) / expected;
+  assert(
+    stressError < PATCH_TOLERANCE,
+    `two materials, ${
+      meshOption.mesh ? "triangles" : "rectangles"
+    }: sigmaX is load / thickness at every node, largest error ${stressError.toExponential(
       3,
     )} (tolerance ${PATCH_TOLERANCE})`,
   );

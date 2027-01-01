@@ -1147,7 +1147,7 @@ function assert(condition, message) {
     frontPropagation: ["u"],
     creepingFlow: ["velocityMagnitude", "u", "v", "p"],
     eulerBernoulliBeam: ["w", "theta"],
-    structuralPlate: ["displacementMagnitude", "u", "v"],
+    structuralPlate: ["displacementMagnitude", "u", "v", "sigmaX", "sigmaY", "sigmaXY"],
   };
 
   const largestDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
@@ -1196,6 +1196,19 @@ function assert(condition, message) {
             fieldInfo[name].description.length > 0,
         ),
         `${label}: every field has one value per node, and its location, unit and description`,
+      );
+      // Only the structural plate has stresses, also at the centre of each element
+      const { elementStresses } = result;
+      const totalElements = mesh.elementBlocks.reduce(
+        (sum, { connectivity }) => sum + connectivity.length,
+        0,
+      );
+      assert(
+        modelName === "structuralPlate"
+          ? Object.keys(elementStresses ?? {}).join() === "x,y,sigmaX,sigmaY,sigmaXY" &&
+              Object.values(elementStresses).every((values) => values.length === totalElements)
+          : !("elementStresses" in result),
+        `${label}: elementStresses has one value per element for the plate, and other models have none`,
       );
       // The worker sends the result with postMessage, which copies it as structuredClone does
       let cloned = null;

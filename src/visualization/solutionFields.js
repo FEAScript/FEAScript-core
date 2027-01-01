@@ -37,6 +37,9 @@ const modelFields = {
     displacementMagnitude: ["displacement magnitude", "length"],
     u: ["x-displacement", "length"],
     v: ["y-displacement", "length"],
+    sigmaX: ["normal stress along x (averaged at the nodes)", "stress"],
+    sigmaY: ["normal stress along y (averaged at the nodes)", "stress"],
+    sigmaXY: ["shear stress (averaged at the nodes)", "stress"],
   },
 };
 
@@ -60,14 +63,21 @@ export function buildResultFields(modelName, solutionVector, nodalFields, unitOf
     // A model with one unknown per node gets a copy of the solution vector, so that changing one leaves the other
     const values = nodalFields ? nodalFields[name] : Float64Array.from(solutionVector);
     const unit = quantity ? unitOf(quantity) : null;
-    // From SI back to the user's unit: value = (SI value - offset) / factor
-    fields[name] =
-      unit && (unit.factor !== 1 || unit.offset !== 0)
-        ? Float64Array.from(values, (value) => (value - unit.offset) / unit.factor)
-        : values;
+    fields[name] = convertFromSI(values, unit);
     fieldInfo[name] = { location: "nodes", unit: unit ? unit.unit : null, description };
   }
   return { fields, fieldInfo };
+}
+
+/**
+ * Function to convert values from SI back to the user's unit: value = (SI value - offset) / factor
+ * @param {Float64Array} values - The values in SI
+ * @param {{ factor: number, offset: number } | null} unit - The unit and its conversion to SI, or null without units
+ * @returns {Float64Array} The values in the unit, or the same array when there is nothing to convert
+ */
+export function convertFromSI(values, unit) {
+  if (!unit || (unit.factor === 1 && unit.offset === 0)) return values;
+  return Float64Array.from(values, (value) => (value - unit.offset) / unit.factor);
 }
 
 /**

@@ -4,14 +4,13 @@
 
 ## Purpose
 
-This test guards the numerical output of the 2D structural plate example against unintended changes to
-the plate solver or assembler.
+This test guards the numerical output of the 2D structural plate model against unintended changes to the
+plate solver or assembler.
 
-It replicates the problem set up in
-[`structuralPlate2D.js`](../../../examples/structuralPlate/structuralPlate2D/structuralPlate2D.js) —
-Example 10.1 from J.N. Reddy, _An Introduction to the Finite Element Method_, 2nd ed., McGraw-Hill, 1993
-(pp. 469–472) — and compares the assembled matrix, the displacements and the stresses with those printed in
-the book.
+It solves Example 10.1 from J.N. Reddy, _An Introduction to the Finite Element Method_, 2nd ed., McGraw-Hill,
+1993 (pp. 469–472), and compares the assembled matrix, the displacements and the stresses with those printed
+in the book. For a first look at the model, see the simpler
+[`structuralPlate2D.js`](../../../examples/structuralPlate/structuralPlate2D/structuralPlate2D.js).
 
 ## Problem setup
 
@@ -38,7 +37,7 @@ The mesh is given with `setMesh`, because the mesh generator does not make a mes
 computed on five more meshes, described below.
 
 The test takes the inches and pounds of the book with `setUnits`, so every number can be compared with the
-printed one. The example solves the same problem in SI units.
+printed one.
 
 ## Expected values
 
@@ -111,10 +110,10 @@ top right corner, as in the figure above. The test builds these meshes by hand, 
 places the triangles its own way. The book does not draw the finer ones, but the stress locations it prints are
 centroids of triangles split along this diagonal.
 
-The model returns displacements only, so the test computes the stresses itself, from the derivatives of the
-displacements at the centroid of the element and the plane stress coefficients of Eq. (10.48). A failure in the
-stresses alone, with u and v still passing, therefore points to the displacements away from the corner, the
-basis functions or the isoparametric mapping.
+The book gives each stress at the centre of an element, which is what `result.elementStresses` returns. The test
+finds the element by the location in the table and compares its stress. A failure in the stresses alone, with u
+and v still passing, points to the displacements away from the corner or to `computeStructuralPlateStresses` in
+`src/physics/structuralPlate.js`.
 
 ## Equilibrium check
 
@@ -126,7 +125,20 @@ asserts that forces along x, forces along y, and moments about node 1 each add u
 Under a uniform stress the exact displacements are linear in x and y, so every element type must reproduce
 them. The test takes that exact solution and checks that its nodal forces balance the loads on the four
 edges, for linear and quadratic triangles and quadrilaterals. This covers the element matrix and the edge
-load of each element type. Tolerance: `1e-9`, relative to the largest nodal load.
+load of each element type. The stresses computed from the exact solution must also be the given ones, at every
+node and element centre. Tolerance: `1e-9`, relative to the largest nodal load and stress.
+
+## Stresses at the nodes
+
+The stresses in `fields` are the average of the elements that meet at each node. The test checks them in three
+ways:
+
+- **The two triangles of the book:** nodes 2 and 4 are in one element and have its stress. Nodes 1 and 3 are in
+  both and have the average.
+- **Bending:** the stress goes from compression at the bottom to tension at the top. Quadratic elements must
+  give the exact value at every node. Tolerance: `1e-5`, relative to the largest stress.
+- **Two materials:** a plate with E three times larger in its left half, and a Poisson's ratio of 0, has the
+  stress load / thickness everywhere, also at the nodes where the materials meet. Tolerance: `1e-9`.
 
 ## How to run
 
@@ -138,7 +150,7 @@ node tests/regression/structuralPlate/regression.test.js
 
 The `test` script in `package.json` also runs this file, so `npm test` works too.
 
-A passing run prints 52 `PASS:` lines followed by `52 passed, 0 failed.`. A failing run prints one or
+A passing run prints 63 `PASS:` lines followed by `63 passed, 0 failed.`. A failing run prints one or
 more `FAIL:` lines, ends with the same summary line format, and exits with code 1.
 
 ## After modifying the code
@@ -148,4 +160,4 @@ more `FAIL:` lines, ends with the same summary line format, and exits with code 
 | Bug fix that should not change results                | Run the test — it must still pass.                                                                                                                                                                |
 | The check "2 triangles share the diagonal 1-3" fails  | `setMesh` no longer reads the mesh of the book as given, so the values of the book for 2 triangles fail too. The plate model is not at fault: look at the mesh format (`src/mesh/meshFormat.js`). |
 | Intentional algorithm change (new element type, etc.) | The values of the book must still hold. Update `EXPECTED` only for a change in rounding.                                                                                                          |
-| New boundary condition type                           | Update both the test and `structuralPlate2D.js` together.                                                                                                                                         |
+| New boundary condition type                           | Add a check for it to this test.                                                                                                                                                                  |

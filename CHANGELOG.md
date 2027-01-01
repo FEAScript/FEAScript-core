@@ -168,11 +168,13 @@ variables)`, which returns a function of the variables. `toConfig({ json: true }
   coefficients are `E` (Young's modulus), `nu` (Poisson's ratio) and `thickness`, and its conditions are
   `{ type: "fixed" }`, `{ type: "constantDisplacement", u, v }`, `{ type: "edgeLoad", px, py }` (force per unit
   length of the edge) and `{ type: "stressFree" }`. The result has the fields `displacementMagnitude`, `u` and
-  `v`. With units set, it takes `length`, `distributedLoad` (the edge load) and the new quantity `youngsModulus`. It
-  runs with `"pcg"` (the default), `"gmres"` and `"lusolve"`, and is not in the lite build, which says so. A
-  plate that no boundary holds throws `FEAScriptError` `"SINGULAR_MATRIX"`. Verified against Example 10.1 of J.N.
-  Reddy, _An Introduction to the Finite Element Method_, 2nd ed. (`tests/regression/structuralPlate/`). The lite size
-  limit is raised from 218 KB to 220 KB for its input checks and units
+  `v`, and the stresses `sigmaX`, `sigmaY` and `sigmaXY`, averaged at the nodes. `result.elementStresses` has the
+  stresses at the centre of each element, not averaged. With units set, it takes `length`, `distributedLoad` (the
+  edge load) and the new quantities `youngsModulus` and `stress`. It runs with `"pcg"` (the default), `"gmres"`
+  and `"lusolve"`, and is not in the lite build, which says so. A plate that no boundary holds throws
+  `FEAScriptError` `"SINGULAR_MATRIX"`. Verified against Example 10.1 of J.N. Reddy, _An Introduction to the Finite
+  Element Method_, 2nd ed. (`tests/regression/structuralPlate/`). The lite size limit is raised from 218 KB to
+  220 KB for its input checks and units
 
 ### Changed
 

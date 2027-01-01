@@ -210,6 +210,8 @@ plate.addBoundaryCondition("right", { type: "edgeLoad", px: 1000, py: 0 });
 plate.addBoundaryCondition("top", { type: "constantDisplacement", u: 0, v: 0.001 });
 // @ts-expect-error: an edge load needs both components
 plate.addBoundaryCondition("bottom", { type: "edgeLoad", px: 1000 });
+plate.setUnits({ length: "mm", stress: "MPa" });
+const plateStress: Float64Array | undefined = plate.solve().elementStresses?.sigmaX;
 
 // The 0.3 forms, deprecated but still accepted
 beam.addBoundaryCondition("2", ["force", -1]);
