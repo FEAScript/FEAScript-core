@@ -180,6 +180,34 @@ gmsh rect_with_hole.geo -2 -format msh41 -o <mesh file>
 
 Used by [`unit/plotInterpolation.test.js`](../unit/plotInterpolation.test.js).
 
+## Hollow cylinder meshes
+
+[`hollow_cylinder.geo`](hollow_cylinder.geo) describes a quarter of a hollow cylinder: the quarter ring of
+inner radius 1 m and outer radius 2 m in the first quadrant. The inner and outer arcs have curved edges, which
+the hollow cylinder test uses to check convection on curved triangle edges.
+
+| Mesh file                                   | Gmsh element types             | `elementOrder` |
+| ------------------------------------------- | ------------------------------ | -------------- |
+| `hollow_cylinder_triang_linear.msh`         | 3-node triangles, 2-node lines | `linear`       |
+| `hollow_cylinder_triang_quadratic.msh`      | 6-node triangles, 3-node lines | `quadratic`    |
+| `hollow_cylinder_triang_quadratic_fine.msh` | 6-node triangles, 3-node lines | `quadratic`    |
+
+| Physical tag | Name   | Edges                    |
+| ------------ | ------ | ------------------------ |
+| 1            | inner  | inner arc, r = 1         |
+| 2            | outer  | outer arc, r = 2         |
+| 3            | sides  | sides along x = 0, y = 0 |
+| 4            | domain | —                        |
+
+`hollow_cylinder.geo` generates the quadratic mesh as is. For the linear mesh, set `Mesh.ElementOrder = 1`
+first; for the finer quadratic mesh, add `-setnumber lc 0.1`. Then run (Gmsh 4.12.1 was used):
+
+```bash
+gmsh hollow_cylinder.geo -2 -format msh41 -o hollow_cylinder_triang_quadratic.msh
+```
+
+Used by [`verification/analytical/heatConduction2DHollowCylinder`](../verification/analytical/heatConduction2DHollowCylinder/README.md).
+
 ## Two materials mesh
 
 [`two_materials.geo`](two_materials.geo) describes the rectangle x ∈ [0, 4], y ∈ [0, 2] in two surfaces split at
