@@ -313,7 +313,8 @@
  * @property {Unit} [viscosity] - Dynamic viscosity (default "Pa*s")
  * @property {Unit} [pressure] - The creeping flow pressure `p` (default "Pa")
  * @property {Unit} [bendingStiffness] - The beam's `EI` (default "N*m^2")
- * @property {Unit} [distributedLoad] - The beam's `q`, and the `px` and `py` of a plate's edge load (default "N/m")
+ * @property {Unit} [distributedLoad] - The beam's `q`, and the `px` and `py` of a plate's edge load (default
+ *  "N/m")
  * @property {Unit} [foundationStiffness] - The beam's `c0` (default "N/m^2")
  * @property {Unit} [force] - Nodal forces (default "N")
  * @property {Unit} [moment] - Nodal moments (default "N*m")
@@ -484,8 +485,8 @@
 
 /**
  * The stresses of a structural plate at the centre of each element, `result.elementStresses`, one value per
- * element in the order of the mesh. They are not averaged between elements, unlike the stresses in `fields`. A
- * positive normal stress is tension. With units set, they are in the units of `length` and `stress`
+ * element in the order of the mesh. They are not averaged between elements, unlike the stresses in `fields`.
+ * A positive normal stress is tension. With units set, they are in the units of `length` and `stress`
  * @typedef {object} ElementStresses
  * @property {Float64Array} x - The x coordinate of the centre
  * @property {Float64Array} y - The y coordinate of the centre
@@ -508,8 +509,8 @@
  *  model: the unit set, or the SI unit. The fields, the mesh and the coordinates are in these units. Null
  *  without units
  * @property {RunReport} info - The run report
- * @property {ElementStresses} [elementStresses] - The stresses at the centre of each element, for the structural
- *  plate only
+ * @property {ElementStresses} [elementStresses] - The stresses at the centre of each element, for the
+ *  structural plate only
  * @property {Float64Array} solutionVector - The raw unknowns of the linear system, in solver order: one value
  *  per node for heat conduction, the general form PDE and front propagation; `[u, v, p]` with `p` at the corner
  *  nodes only for creeping flow; `[w₀, θ₀, w₁, θ₁, …]` for the beam; `[u₀, v₀, u₁, v₁, …]` for the structural

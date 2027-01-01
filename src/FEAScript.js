@@ -217,8 +217,8 @@ const modelQuantities = {
   structuralPlate: ["length", "youngsModulus", "distributedLoad", "stress"],
 };
 
-// The quantity of each coefficient and boundary condition parameter that has one. A parameter that means something
-// else in one model has its quantity in boundaryConditionParameters, which comes first
+// The quantity of each coefficient and boundary condition parameter that has one. A parameter that means
+// something else in one model has its quantity in boundaryConditionParameters, which comes first
 const coefficientQuantities = {
   thermalConductivity: "thermalConductivity",
   heatSource: "heatSource",

@@ -14,8 +14,8 @@
  *  - Heat conduction gives the same temperatures in m and mm, and in K, °C and °F, with functions and formulas
  *  - The Euler-Bernoulli beam gives the same deflections and rotations in m, N and rad as in mm, kN and deg
  *  - Creeping flow gives the same velocities and pressures in SI as in mm, mm/s, cP and mPa
- *  - The structural plate gives the same displacements in SI as in mm and MPa, with coefficients that vary with the
- *    position, and those of the book in inches and psi
+ *  - The structural plate gives the same displacements in SI as in mm and MPa, with coefficients that vary
+ *    with the position, and those of the book in inches and psi
  *  - The mesh, the fields and the CSV headers are in the user's units; fieldInfo and result.units give them
  *  - A model without units gives the same numbers as before, with no unit reported
  *  - Units the model cannot take (a quantity it does not have, the models without units) throw INVALID_INPUT

@@ -30,8 +30,8 @@ if (!banner.includes("FEAScript Core Library")) {
   throw new Error("The banner of src/index.js was not found");
 }
 
-// Lists the files of a folder and its subfolders. The recursive option of readdirSync is not used, since Node.js
-// versions without it (before 18.17, and 19) ignore it without an error
+// Lists the files of a folder and its subfolders. The recursive option of readdirSync is not used, since
+// Node.js versions without it (before 18.17, and 19) ignore it without an error
 const filesIn = (path) =>
   readdirSync(path, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? filesIn(join(path, entry.name)) : join(path, entry.name),

@@ -19,8 +19,8 @@
  *  - A condition on a boundary, or a beam node, that is not in the mesh
  *  - Euler-Bernoulli beam conditions: one object or a list per node, the array form of 0.3, a missing
  *    parameter, an array that is not an array of conditions, and an unknown type
- *  - Structural plate: a missing coefficient, a missing load component, a condition of another model, a 1D mesh
- *    (UNSUPPORTED_MESH), no boundary that holds the plate (SINGULAR_MATRIX), and a thickness of zero
+ *  - Structural plate: a missing coefficient, a missing load component, a condition of another model, a 1D
+ *    mesh (UNSUPPORTED_MESH), no boundary that holds the plate (SINGULAR_MATRIX), and a thickness of zero
  *  - The model names of 0.3 ("heatConductionScript") still solve, with a warning
  *  - Solver options: the method, iteration limit and tolerance reach the solver; setSolverMethod() still works
  *    with a warning; an unknown method or option and a negative tolerance throw

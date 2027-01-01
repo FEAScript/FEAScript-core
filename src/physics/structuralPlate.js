@@ -31,8 +31,8 @@ import { basicLog } from "../utilities/logging.js";
  *   K_uv = ∫ thickness [ c12 dpsi_i/dx dpsi_j/dy + c66 dpsi_i/dy dpsi_j/dx ] dx dy
  *   K_vu = ∫ thickness [ c12 dpsi_i/dy dpsi_j/dx + c66 dpsi_i/dx dpsi_j/dy ] dx dy
  *   K_vv = ∫ thickness [ c66 dpsi_i/dx dpsi_j/dx + c11 dpsi_i/dy dpsi_j/dy ] dx dy
- * where psi_i are the basis functions of the mesh (linear or quadratic, triangles or quadrilaterals). See J.N.
- * Reddy, "An Introduction to the Finite Element Method", 2nd ed., McGraw-Hill, 1993, Eq. (10.29b).
+ * where psi_i are the basis functions of the mesh (linear or quadratic, triangles or quadrilaterals). See
+ * J.N. Reddy, "An Introduction to the Finite Element Method", 2nd ed., McGraw-Hill, 1993, Eq. (10.29b).
  *
  * Each mesh node carries 2 degrees of freedom, [u, v], ordered consecutively per node:
  * [u_0, v_0, u_1, v_1, ...].
@@ -124,7 +124,7 @@ export function assembleStructuralPlateMat(meshData, boundaryConditions, coeffic
       const nuVal = nu(xCoordinates, yCoordinates);
       const thicknessVal = thickness(xCoordinates, yCoordinates);
 
-      // Plane stress elastic coefficients, including the integration factors common to every pair of local nodes
+      // Plane stress elastic coefficients, with the integration factors common to every pair of local nodes
       const weightFactor = integrationWeight * detJacobian * thicknessVal;
       const { c11, c12, c66 } = getPlaneStressCoefficients(weightFactor * EVal, nuVal);
 
@@ -154,7 +154,7 @@ export function assembleStructuralPlateMat(meshData, boundaryConditions, coeffic
   }
 
   // Apply boundary conditions: edge loads first, essential conditions last (essential conditions override the
-  // equation row, taking precedence over any load assembled at a node shared by a loaded and a supported edge)
+  // equation row, taking precedence over any load at a node shared by a loaded and a supported edge)
   const plateBoundaryConditions = new PlateBoundaryConditions(boundaryConditions, meshData, dofsPerNode);
   plateBoundaryConditions.imposeEdgeLoadBoundaryConditions(residualVector);
   plateBoundaryConditions.imposeEssentialBoundaryConditions(residualVector, jacobianMatrix);
@@ -181,14 +181,15 @@ function getPlaneStressCoefficients(E, nu) {
 }
 
 /**
- * Function to get the results of the structural plate from its solution vector: the displacements and the stresses
+ * Function to get the results of the structural plate from its solution vector: the displacements and the
+ * stresses
  * @param {Float64Array} solutionVector - The solution vector [u_0, v_0, u_1, v_1, …]
  * @param {number} dofsPerNode - Number of degrees of freedom per node (2)
  * @param {object} meshData - Object containing prepared mesh data
  * @param {object} coefficientFunctions - The functions E(x, y) and nu(x, y) of the plate model
  * @returns {object} An object containing:
- *  - fields: One Float64Array per field, each with one value per mesh node: displacementMagnitude, sqrt(u² + v²),
- *    the displacements u and v, and the stresses sigmaX, sigmaY and sigmaXY
+ *  - fields: One Float64Array per field, each with one value per mesh node: displacementMagnitude,
+ *    sqrt(u² + v²), the displacements u and v, and the stresses sigmaX, sigmaY and sigmaXY
  *  - elementStresses: The stresses at the centre of each element (see computeStructuralPlateStresses)
  */
 export function extractStructuralPlateFields(solutionVector, dofsPerNode, meshData, coefficientFunctions) {
@@ -207,24 +208,24 @@ export function extractStructuralPlateFields(solutionVector, dofsPerNode, meshDa
 /**
  * Function to compute the stresses of the structural plate from its displacements
  *
- * The displacements are continuous across the elements, but their derivatives are not, so each element has its own
- * stresses at a node. The stress of a node is the average over the elements that share it.
+ * The displacements are continuous across the elements, but their derivatives are not, so each element has
+ * its own stresses at a node. The stress of a node is the average over the elements that share it.
  * @param {Float64Array} u - The x-displacement of each node
  * @param {Float64Array} v - The y-displacement of each node
  * @param {object} meshData - Object containing prepared mesh data
  * @param {object} coefficientFunctions - The functions E(x, y) and nu(x, y) of the plate model
  * @returns {object} An object containing:
  *  - nodalStresses: sigmaX, sigmaY and sigmaXY, each with one value per mesh node
- *  - elementStresses: sigmaX, sigmaY and sigmaXY at the centre of each element, not averaged, and the position x
- *    and y of that centre, each with one value per element
+ *  - elementStresses: sigmaX, sigmaY and sigmaXY at the centre of each element, not averaged, and the
+ *    position x and y of that centre, each with one value per element
  */
 function computeStructuralPlateStresses(u, v, meshData, coefficientFunctions) {
   const { nodesXCoordinates, nodesYCoordinates, nop, totalElements, totalNodes } = meshData;
   const { meshDimension, elementOrder, elementShape } = meshData;
   const { E, nu } = coefficientFunctions;
 
-  // Basis functions at the centre and at the nodes of the reference element. The nodes are moved slightly towards
-  // the centre, so that where two materials meet, each element takes its own E and nu
+  // Basis functions at the centre and at the nodes of the reference element. The nodes are moved slightly
+  // towards the centre, so that where two materials meet, each element takes its own E and nu
   const basisFunctions = new BasisFunctions({ meshDimension, elementOrder, elementShape });
   const centre = elementShape === "triangle" ? 1 / 3 : 1 / 2; // Both ksi and eta
   const moveInside = (coordinate) => coordinate + 1e-6 * (centre - coordinate);
@@ -296,8 +297,8 @@ function computeStructuralPlateStresses(u, v, meshData, coefficientFunctions) {
 }
 
 /**
- * Function to get the nodes of the 2D reference element, in the order of the basis functions: from bottom to top
- * (eta), then left to right (ksi)
+ * Function to get the nodes of the 2D reference element, in the order of the basis functions: from bottom to
+ * top (eta), then left to right (ksi)
  * @param {string} elementOrder - The order of elements, 'linear' or 'quadratic'
  * @param {string} elementShape - The element shape, 'quad' or 'triangle'
  * @returns {Array<[number, number]>} The [ksi, eta] of each node

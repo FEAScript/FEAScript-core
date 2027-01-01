@@ -72,7 +72,8 @@ export function buildResultFields(modelName, solutionVector, nodalFields, unitOf
 /**
  * Function to convert values from SI back to the user's unit: value = (SI value - offset) / factor
  * @param {Float64Array} values - The values in SI
- * @param {{ factor: number, offset: number } | null} unit - The unit and its conversion to SI, or null without units
+ * @param {{ factor: number, offset: number } | null} unit - The unit and its conversion to SI, or null
+ *  without units
  * @returns {Float64Array} The values in the unit, or the same array when there is nothing to convert
  */
 export function convertFromSI(values, unit) {

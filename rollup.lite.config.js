@@ -16,6 +16,7 @@
 //  - the mathjs LU solver ("lusolve"), and with it mathjs
 //  - the WebGPU Jacobi solver ("jacobi-gpu", wgblas) and the web worker (FEAScriptWorker); solveBatch runs every run in the
 //    calling thread
+//  - the algebraic multigrid preconditioner of PCG ("amg"), about 6 KB, which pays off on large meshes
 //  - the structural plate model
 //  - the .inp and VTU readers of importMesh, about 30 KB; importMesh reads Gmsh files
 //  - the VTK.js plots (plotSolution and plotInterpolatedSolution with Plotly stay)
@@ -32,7 +33,7 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("./src/index.js", import.meta.url), "utf8");
 const version = source.match(/^ \*  Version: (\S+) \|/m)?.[1];
 if (!version) throw new Error("The version in the banner of src/index.js was not found");
-const maxSize = 220 * 1024; // Bytes. The lite files are about 219 KB (0.5.0, with solveBatch, the PCG kernels, importMesh, the mesh checks and graded divisions); a much larger file means a dependency got in
+const maxSize = 221 * 1024; // Bytes. The lite files are about 220 KB (0.5.0, with solveBatch, the PCG kernels, importMesh, the mesh checks and graded divisions); a much larger file means a dependency got in
 
 const unsupported = (what, instead) =>
   `throw new FEAScriptError("UNSUPPORTED_SOLVER", ${JSON.stringify(

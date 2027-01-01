@@ -117,12 +117,12 @@ When running examples from within this repository, this step isn’t needed as t
 
 ### FEAScript lite
 
-FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 219 KB (69 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
+FEAScript lite is a small build with no dependencies, for pages that embed a model: course pages, interactive explainers, games and offline tools. It is one file of about 220 KB (69 KB gzipped). It has the same API as the full build and covers every model that runs on the frontal solver:
 
 | In lite                                               | Not in lite (use the full build)                                 |
 | ----------------------------------------------------- | ---------------------------------------------------------------- |
 | Heat conduction, general-form PDE, front propagation  | Creeping flow, the Euler–Bernoulli beam and the structural plate |
-| Frontal (the default in lite), Jacobi, PCG and GMRES  | `"lusolve"` and `"jacobi-gpu"`                                   |
+| Frontal (the default in lite), Jacobi, PCG and GMRES  | `"lusolve"`, `"jacobi-gpu"` and the `"amg"` preconditioner       |
 | Line, quadrilateral and triangle meshes, Gmsh import  | `FEAScriptWorker`; `.inp` and `.vtu` import                      |
 | `plotSolution`, `evaluateSolution` (Plotly for plots) | The vtk.js plots                                                 |
 

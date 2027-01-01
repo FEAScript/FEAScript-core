@@ -10,8 +10,8 @@
 /**
  * Regression test for the 2D structural plate model (StructuralPlate)
  *
- * Solves Example 10.1 from J.N. Reddy, "An Introduction to the Finite Element Method", 2nd ed., McGraw-Hill, 1993,
- * and asserts:
+ * Solves Example 10.1 from J.N. Reddy, "An Introduction to the Finite Element Method", 2nd ed., McGraw-Hill,
+ * 1993, and asserts:
  *   1) the mesh is the one of the book, two triangles split along the diagonal 1-3
  *   2) the assembled stiffness matrix and load vector against Eq. (10.45)
  *   3) the displacements against known-good baseline values and against Table 10.1
@@ -68,8 +68,8 @@ const EXPECTED = {
 const TOLERANCE = 4e-12;
 
 // The two triangles of the book (Fig. 10.5), given by hand since the mesh generator does not make a mesh this
-// coarse. Reddy numbers the nodes and elements from 1 and FEAScript from 0, so each number is one less than in the
-// book
+// coarse. Reddy numbers the nodes and elements from 1 and FEAScript from 0, so each number is one less than
+// in the book
 const bookMesh = {
   version: 1,
   dimension: 2,
@@ -78,17 +78,17 @@ const bookMesh = {
     {
       type: "triangle",
       order: "linear",
-      // The nodes of each triangle, 1-2-3 and 1-3-4 in the book. Their order gives the sides their numbers, so
-      // boundaries must follow it: a mismatch gives wrong displacements without an error.
-      // FEAScript runs around a triangle the other way, so setMesh turns both, sides included, and logs it
+      // The nodes of each triangle, 1-2-3 and 1-3-4 in the book. Their order gives the sides their numbers,
+      // so boundaries must follow it: a mismatch gives wrong displacements without an error. FEAScript runs
+      // around a triangle the other way, so setMesh turns both, sides included, and logs it
       connectivity: [
         [0, 1, 2],
         [0, 2, 3],
       ],
     },
   ],
-  // The triangle edges on each boundary, as [element, side]. In a triangle with the nodes [a, b, c], side 0 is
-  // the edge a-c, side 1 is a-b and side 2 is b-c
+  // The triangle edges on each boundary, as [element, side]. In a triangle with the nodes [a, b, c], side 0
+  // is the edge a-c, side 1 is a-b and side 2 is b-c
   boundaries: {
     bottom: { sides: [[0, 1]] }, // Element 0, edge between nodes 0 and 1
     right: { sides: [[0, 2]] }, // Element 0, edge between nodes 1 and 2
@@ -98,8 +98,8 @@ const bookMesh = {
 };
 const quadrilaterals = (divisions) => ({ elements: "quadrilaterals", elementOrder: "linear", divisions });
 
-// The finer triangle meshes of the book: equal rectangles, each split along its diagonal 1-3 as in bookMesh. Also
-// given by hand, since the mesh generator places the triangles its own way
+// The finer triangle meshes of the book: equal rectangles, each split along its diagonal 1-3 as in bookMesh.
+// Also given by hand, since the mesh generator places the triangles its own way
 function splitRectangles(divisions) {
   const nodes = { x: [], y: [] };
   for (let row = 0; row <= divisions; row++) {
@@ -194,8 +194,8 @@ assert(
   `2 triangles share the diagonal 1-3, got elements ${JSON.stringify(nop)}`,
 );
 
-// Assemble without the support, as the book deletes the rows and columns of the fixed nodes 1 and 4. The assembly
-// converts no units, so with the data in inches and pounds the matrix is in lb/in, as in the book
+// Assemble without the support, as the book deletes the rows and columns of the fixed nodes 1 and 4. The
+// assembly converts no units, so with the data in inches and pounds the matrix is in lb/in, as in the book
 basicLog("");
 basicLog("[2] Stiffness matrix and load vector of Eq. (10.45)");
 
@@ -249,8 +249,8 @@ assert(
   `field displacementMagnitude: sqrt(u² + v²) at node 2, got ${fields.displacementMagnitude[1]}`,
 );
 
-// Node 2 is only in element 1 and node 4 only in element 2, so they have the stresses of that element. Nodes 1 and
-// 3 are in both elements and have the average
+// Node 2 is only in element 1 and node 4 only in element 2, so they have the stresses of that element. Nodes
+// 1 and 3 are in both elements and have the average
 for (const name of ["sigmaX", "sigmaY", "sigmaXY"]) {
   const [element1, element2] = result.elementStresses[name];
   const average = (element1 + element2) / 2;
@@ -291,8 +291,8 @@ assert(
 basicLog("");
 basicLog("[5] Displacements and stresses of Table 10.2");
 
-// Displacements at the corner (120, 0) in, in 1e-4 in, and stresses in psi, each as [value, location in inches],
-// with the digits printed in the book
+// Displacements at the corner (120, 0) in, in 1e-4 in, and stresses in psi, each as [value, location in
+// inches], with the digits printed in the book
 const tableCases = [
   {
     label: "1 × 1 triangular",
@@ -335,8 +335,8 @@ const tableCases = [
 const TABLE_TOLERANCE = { u: 5.1e-4, v: 5.1e-5, sigmaX: 5.1e-2, sigmaY: 5.1e-3, sigmaXY: 5.1e-3 };
 const LOCATION_TOLERANCE = 5.1e-3; // in
 
-// The index of the node or the element centre at a location. Without one there it is -1, so the checks fail with an
-// undefined value
+// The index of the node or the element centre at a location. Without one there it is -1, so the checks fail
+// with an undefined value
 const findPosition = ({ x, y }, [locationX, locationY]) =>
   Array.from(x).findIndex(
     (value, i) =>
@@ -368,8 +368,8 @@ tableCases.forEach(({ label, mesh, meshConfig, corner, stresses }) => {
 });
 
 // Under a uniform stress the displacements are linear in x and y. The nodal forces K u of that exact solution
-// must then balance the loads of the four edges at every node, so no support is needed. The stresses computed from
-// it must be the given ones at every node and element centre
+// must then balance the loads of the four edges at every node, so no support is needed. The stresses computed
+// from it must be the given ones at every node and element centre
 basicLog("");
 basicLog("[6] Patch test: uniform stress");
 
@@ -386,10 +386,11 @@ const patchBoundaryConditions = {
   top: ["edgeLoad", sigmaXY * plateThickness, sigmaY * plateThickness],
   bottom: ["edgeLoad", -sigmaXY * plateThickness, -sigmaY * plateThickness],
 };
-const PATCH_TOLERANCE = 1e-9; // Largest nodal imbalance and stress error, relative to the largest load and stress
+// Largest nodal imbalance and stress error, relative to the largest load and stress
+const PATCH_TOLERANCE = 1e-9;
 
-// The largest difference between the stresses computed from given displacements and the exact ones, at all nodes and
-// element centres
+// The largest difference between the stresses computed from given displacements and the exact ones, at all
+// nodes and element centres
 function largestStressError(meshData, displacements, exactStressesAt) {
   const { fields, elementStresses } = extractStructuralPlateFields(
     displacements,
@@ -449,18 +450,19 @@ patchMeshes.forEach((meshConfig) => {
   );
 });
 
-// Quadratic elements reproduce displacements that are quadratic in x and y, whose stresses are linear. Each node
-// has its own stress then, so this also checks that every node gets the stress of its own position
+// Quadratic elements reproduce displacements that are quadratic in x and y, whose stresses are linear. Each
+// node has its own stress then, so this also checks that every node gets the stress of its own position
 basicLog("");
 basicLog("[7] Stresses at the nodes");
 
-const bendingStress = (x, y) => ({ sigmaX: 50 * (y - height / 2), sigmaY: 0, sigmaXY: 0 }); // psi, zero at mid-height
+// In psi, zero at mid-height
+const bendingStress = (x, y) => ({ sigmaX: 50 * (y - height / 2), sigmaY: 0, sigmaXY: 0 });
 const curvature = 50 / youngsModulus; // 1/in
 const bendingDisplacement = (x, y) => [
   curvature * x * (y - height / 2),
   (-curvature * (x ** 2 + poissonsRatio * (y - height / 2) ** 2)) / 2,
 ];
-// The stresses of an element are taken 1e-6 of the way from the node to the centre, so they are not exact here
+// The stresses of an element are taken 1e-6 of the way from the node to the centre, so they are not exact
 const NODAL_STRESS_TOLERANCE = 1e-5; // Relative to the largest stress
 
 patchMeshes
@@ -480,8 +482,8 @@ patchMeshes
     );
   });
 
-// A plate of two materials that meet at mid-width, with nu = 0: the stress is load / thickness in both, so also at the
-// nodes between them, where each element must take its own E
+// A plate of two materials that meet at mid-width, with nu = 0: the stress is load / thickness in both, so
+// also at the nodes between them, where each element must take its own E
 [{ meshConfig: quadrilaterals([2, 2]) }, { mesh: splitRectangles(2) }].forEach((meshOption) => {
   const { fields: jointFields } = runSimulation({
     ...meshOption,

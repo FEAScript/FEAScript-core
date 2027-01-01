@@ -7,8 +7,8 @@
  * ════════════════════════════════════════════════════════════════
  */
 
-// Steel plate, 2 m x 1 m and 10 mm thick, fixed along its left edge and pulled to the right along its right edge.
-// Away from the fixed edge the stress is close to load / thickness, and the plate gets longer by about
+// Steel plate, 2 m x 1 m and 10 mm thick, fixed along its left edge and pulled to the right along its right
+// edge. Away from the fixed edge the stress is close to load / thickness, and the plate gets longer by about
 // stress * width / E
 
 // Import FEAScript library
@@ -37,8 +37,8 @@ model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "linear", divisi
 model.addBoundaryCondition("left", { type: "fixed" });
 model.addBoundaryCondition("right", { type: "edgeLoad", px: load, py: 0 });
 
-// 4. Solve. The fields of the result have one value per mesh node: the displacements u and v, and the stresses
-// sigmaX, sigmaY and sigmaXY
+// 4. Solve. The fields of the result have one value per mesh node: the displacements u and v, and the
+// stresses sigmaX, sigmaY and sigmaXY
 const result = model.solve();
 
 // 5. Print the results in mm and MPa, next to the estimates
