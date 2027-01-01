@@ -7,27 +7,26 @@ elastic plates loaded in their own plane (plane stress).
 
 ## Examples
 
-### 1. Plate Under a Uniform Edge Load (`structuralPlate2D.js`)
+### 1. Steel Plate Pulled at One Edge (`structuralPlate2D.js`)
 
-Reproduces Example 10.1 from J.N. Reddy, _An Introduction to the Finite Element Method_, 2nd ed.,
-McGraw-Hill, 1993. A thin plate is clamped along its left edge and pulled along x by a uniform load on
-its right edge. As in the book, the mesh has only two triangles, so the result can be checked by hand.
+A steel plate, 2 m × 1 m and 10 mm thick, is fixed along its left edge and pulled to the right along its
+right edge with 100 kN per metre of edge. The example prints one displacement and one stress next to values
+that can be worked out by hand:
 
-The book gives the data in inches and pounds. The example uses SI units:
+- **Stress:** load / thickness = 100 kN/m / 0.01 m = 10 MPa
+- **Stretch:** stress × width / E = 10 MPa × 2 m / 200 GPa = 0.1 mm
 
-| Quantity            | Book         | Example        |
-| ------------------- | ------------ | -------------- |
-| Width               | 120 in       | 3.048 m        |
-| Height              | 160 in       | 4.064 m        |
-| Thickness           | 0.036 in     | 9.144 × 10⁻⁴ m |
-| Young's modulus E   | 30 × 10⁶ psi | 206.8427 GPa   |
-| Poisson's ratio nu  | 0.25         | 0.25           |
-| Load on the edge p₀ | 10 lb/in     | 1751.268 N/m   |
+The computed values are close to these but not equal, because the fixed edge also keeps the plate from
+getting narrower there.
+
+For a comparison with a textbook, see the
+[regression test](../../tests/regression/structuralPlate/README.md), which reproduces Example 10.1 of J.N.
+Reddy, _An Introduction to the Finite Element Method_.
 
 ## Model overview
 
 The 2D structural plate solver (`structuralPlate`) finds the displacements `u` (along x) and `v` (along y)
-that balance the load. The stresses follow from the displacements through the plane stress law:
+that balance the load. It then computes the stresses from them with the plane stress law:
 
 ```
 sigma_x  = c11 du/dx + c12 dv/dy          c11 = E / (1 - nu²)
@@ -38,8 +37,35 @@ sigma_xy = c66 (du/dy + dv/dx)            c66 = E / (2 (1 + nu))
 The plate stretches and shears in its plane. It does not bend: loads perpendicular to the plate are not
 part of this model.
 
-Each node carries **2 degrees of freedom**, ordered as `[u_0, v_0, u_1, v_1, ...]` in the solution vector.
-The result also gives them as named fields: `u`, `v` and `displacementMagnitude`.
+### Results
+
+```javascript
+const result = model.solve();
+const { u, v, sigmaX, sigmaY, sigmaXY } = result.fields; // One value per mesh node
+```
+
+| Field                         | Meaning                                                               |
+| ----------------------------- | --------------------------------------------------------------------- |
+| `u`, `v`                      | Displacement along x and along y                                      |
+| `displacementMagnitude`       | sqrt(u² + v²), the field that is plotted when none is named           |
+| `sigmaX`, `sigmaY`, `sigmaXY` | Normal stress along x, along y, and shear stress. Tension is positive |
+
+To read a field at any point, or to plot it, give its name:
+
+```javascript
+evaluateSolution(model, result, [[1, 0.5]], { field: "sigmaX" }); // At x = 1, y = 0.5
+plotSolution(model, result, "contour", "plot", { field: "sigmaX" });
+```
+
+The elements that meet at a node each have their own stress there, so the fields give the average. The
+stresses before this averaging are in `result.elementStresses`, at the centre of each element. This is how
+many books print them:
+
+```javascript
+const { x, y, sigmaX, sigmaY, sigmaXY } = result.elementStresses; // One value per element, at its centre (x, y)
+```
+
+The raw unknowns are in `result.solutionVector`, with 2 per node: `[u_0, v_0, u_1, v_1, ...]`.
 
 ### Mesh configuration
 
@@ -47,12 +73,9 @@ The plate takes any 2D mesh: triangles or quadrilaterals, `"linear"` or `"quadra
 FEAScript or imported from a file.
 
 ```javascript
-model.setGeometry({ rectangle: [3.048, 4.064] });
-model.setMeshConfig({ elements: "triangles", elementOrder: "quadratic", size: 0.5 });
+model.setGeometry({ rectangle: [2, 1] });
+model.setMeshConfig({ elements: "triangles", elementOrder: "quadratic", size: 0.1 });
 ```
-
-The example gives its mesh by hand with `setMesh` instead, because the mesh generator does not make a mesh as
-coarse as the two triangles of the book.
 
 ### Coefficient functions
 
@@ -60,20 +83,22 @@ coarse as the two triangles of the book.
 model.setModelConfig("structuralPlate", {
   solver: { method: "lusolve" }, // "pcg" (the default), "gmres" or "lusolve"
   coefficientFunctions: {
-    E: (x, y) => 206.8427e9, // Young's modulus in Pa [required]
-    nu: (x, y) => 0.25, // Poisson's ratio [required]
-    thickness: (x, y) => 9.144e-4, // Plate thickness in m [required]
+    E: 200e9, // Young's modulus in Pa [required]
+    nu: 0.3, // Poisson's ratio [required]
+    thickness: (x, y) => 0.01 + 0.002 * x, // Plate thickness in m [required]
   },
 });
 ```
 
+Each one is a number, or a function of the position when it changes over the plate.
+
 ### Units
 
 Without `setUnits`, the inputs and the results are in SI units. With it, the inputs are read in the units you
-choose and the results come back in them. The data of the book, for example, can be given as printed:
+choose and the results come back in them:
 
 ```javascript
-model.setUnits({ length: "in", youngsModulus: "psi", distributedLoad: "lbf/in" });
+model.setUnits({ length: "mm", youngsModulus: "GPa", distributedLoad: "N/mm", stress: "MPa" });
 ```
 
 | Quantity          | SI unit | Used for                                                   |
@@ -81,6 +106,7 @@ model.setUnits({ length: "in", youngsModulus: "psi", distributedLoad: "lbf/in" }
 | `length`          | m       | Geometry, mesh size, `thickness` and all the displacements |
 | `youngsModulus`   | Pa      | `E`                                                        |
 | `distributedLoad` | N/m     | `px` and `py` of an edge load                              |
+| `stress`          | Pa      | `sigmaX`, `sigmaY` and `sigmaXY`                           |
 
 ### Boundary conditions
 
@@ -89,7 +115,7 @@ which is keyed by node number):
 
 ```javascript
 model.addBoundaryCondition("left", { type: "fixed" }); // Clamped edge
-model.addBoundaryCondition("right", { type: "edgeLoad", px: 1751.268, py: 0 }); // Pulled along x
+model.addBoundaryCondition("right", { type: "edgeLoad", px: 100e3, py: 0 }); // Pulled along x
 ```
 
 | Condition                                | Kind      | Effect                                                      |
