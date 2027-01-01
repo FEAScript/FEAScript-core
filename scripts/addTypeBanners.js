@@ -23,15 +23,22 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const folder = process.argv[2] ?? join(root, "dist/types");
 
-const source = readFileSync(join(root, "src/index.js"), "utf8");
+// With "\n" line ends, as tsc writes them; a Windows checkout can have "\r\n"
+const source = readFileSync(join(root, "src/index.js"), "utf8").replace(/\r\n/g, "\n");
 const banner = source.slice(0, source.indexOf("*/") + 2);
 if (!banner.includes("FEAScript Core Library")) {
   throw new Error("The banner of src/index.js was not found");
 }
 
+// Lists the files of a folder and its subfolders. The recursive option of readdirSync is not used, since
+// Node.js versions without it (before 18.17, and 19) ignore it without an error
+const filesIn = (path) =>
+  readdirSync(path, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? filesIn(join(path, entry.name)) : join(path, entry.name),
+  );
+
 let added = 0;
-for (const entry of readdirSync(folder, { recursive: true })) {
-  const file = join(folder, entry);
+for (const file of filesIn(folder)) {
   if (!/\.d\.m?ts$/.test(file) || relative(folder, file).split(sep)[0] === "vendor") continue;
   const declarations = readFileSync(file, "utf8");
   if (declarations.includes("FEAScript Core Library")) continue;

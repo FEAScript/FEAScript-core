@@ -19,6 +19,8 @@
  *  - A condition on a boundary, or a beam node, that is not in the mesh
  *  - Euler-Bernoulli beam conditions: one object or a list per node, the array form of 0.3, a missing
  *    parameter, an array that is not an array of conditions, and an unknown type
+ *  - Structural plate: a missing coefficient, a missing load component, a condition of another model, a 1D
+ *    mesh (UNSUPPORTED_MESH), no boundary that holds the plate (SINGULAR_MATRIX), and a thickness of zero
  *  - The model names of 0.3 ("heatConductionScript") still solve, with a warning
  *  - Solver options: the method, iteration limit and tolerance reach the solver; setSolverMethod() still works
  *    with a warning; an unknown method or option and a negative tolerance throw
@@ -490,6 +492,94 @@ function assert(condition, message) {
     );
   }
 
+  // Structural plate conditions and coefficients
+  {
+    const plateCoefficients = { E: (x, y) => 200e9, nu: (x, y) => 0.3, thickness: (x, y) => 0.01 };
+    const plateMesh = { geometry: { rectangle: [2, 1] }, meshConfig: { divisions: [2, 1] } };
+    const solvePlate = (
+      conditions,
+      { meshConfig = plateMesh, coefficientFunctions = plateCoefficients } = {},
+    ) =>
+      attempt(() => {
+        const model = new FEAScriptModel();
+        model.setModelConfig("structuralPlate", { coefficientFunctions });
+        applyMesh(model, meshConfig);
+        Object.entries(conditions).forEach(([key, condition]) => model.addBoundaryCondition(key, condition));
+        return model.solve();
+      });
+    const load = { type: "edgeLoad", px: 1000, py: 0 };
+
+    const fixed = solvePlate({ left: { type: "fixed" }, right: load });
+    const zeroDisplacement = solvePlate({
+      left: { type: "constantDisplacement", u: 0, v: 0 },
+      right: load,
+      top: { type: "stressFree" },
+    });
+    assert(
+      fixed.failure === null && fixed.errors.length === 0,
+      "structural plate condition objects solve, without errors",
+    );
+    assert(
+      zeroDisplacement.result.solutionVector.every((value, i) => value === fixed.result.solutionVector[i]),
+      'zero "constantDisplacement" and "stressFree" give the same solution as "fixed" and no condition',
+    );
+
+    const moved = solvePlate({ left: { type: "constantDisplacement", u: 0.001, v: -0.002 } });
+    assert(
+      moved.result.fields.u.every((value) => Math.abs(value - 0.001) < 1e-12) &&
+        moved.result.fields.v.every((value) => Math.abs(value + 0.002) < 1e-12),
+      "a plate without load moves as a whole with its supported edge",
+    );
+    assert(
+      threw(solvePlate({ right: load }), "SINGULAR_MATRIX", "No boundary holds the plate"),
+      "a plate that no boundary holds throws SINGULAR_MATRIX",
+    );
+    assert(
+      threw(
+        solvePlate({ left: { type: "fixed" }, right: { type: "edgeLoad", px: 1000 } }),
+        "INVALID_INPUT",
+        '"edgeLoad" on boundary right needs the parameter py',
+      ),
+      "an edge load without py throws INVALID_INPUT",
+    );
+    assert(
+      threw(
+        solvePlate({ left: { type: "fixed" }, right: { type: "force", force: 1000 } }),
+        "INVALID_INPUT",
+        'Unknown boundary condition type "force" on boundary right for structuralPlate',
+      ),
+      "a beam condition on a structural plate throws INVALID_INPUT",
+    );
+    assert(
+      threw(
+        solvePlate({ left: { type: "fixed" }, right: load }, { coefficientFunctions: { E: (x, y) => 1 } }),
+        "INVALID_INPUT",
+        "structuralPlate needs the coefficient nu, a number or a function",
+        "structuralPlate needs the coefficient thickness, a number or a function",
+      ),
+      "a structural plate without nu and thickness throws INVALID_INPUT, naming both",
+    );
+    assert(
+      threw(
+        solvePlate({ left: { type: "fixed" } }, { meshConfig: mesh1D }),
+        "UNSUPPORTED_MESH",
+        "requires a 2D mesh",
+      ),
+      "a structural plate on a 1D mesh throws UNSUPPORTED_MESH",
+    );
+    assert(
+      threw(
+        solvePlate(
+          { left: { type: "fixed" }, right: load },
+          { coefficientFunctions: { ...plateCoefficients, thickness: (x, y) => 0 } },
+        ),
+        "INVALID_INPUT",
+        "The coefficient thickness must be positive",
+      ),
+      "a structural plate with zero thickness throws INVALID_INPUT",
+    );
+  }
+
   // Model names
   {
     const run = (modelName) =>
@@ -637,12 +727,13 @@ function assert(condition, message) {
     assert(
       methodOf("heatConduction") === "pcg" &&
         methodOf("eulerBernoulliBeam") === "pcg" &&
+        methodOf("structuralPlate") === "pcg" &&
         methodOf("generalFormPDE") === "pcg" &&
         methodOf("generalFormPDE", { nonlinear: true }) === "lusolve" &&
         methodOf("frontPropagation") === "lusolve" &&
         methodOf("creepingFlow") === "lusolve" &&
         methodOf("heatConduction", { solver: { method: "lusolve" } }) === "lusolve",
-      "the default solver method: pcg for heat conduction, the beam and the linear PDE; lusolve for the others",
+      "the default solver method: pcg for heat conduction, the beam, the plate and the linear PDE; lusolve for the others",
     );
     const pdeWith = (B) =>
       attempt(() => {
@@ -1015,6 +1106,21 @@ function assert(condition, message) {
       // Deflection and rotation at 3 nodes
       degreesOfFreedom: 6,
     },
+    {
+      label: "structural plate 2D",
+      modelConfig: [
+        "structuralPlate",
+        { coefficientFunctions: { E: () => 200e9, nu: () => 0.3, thickness: () => 0.01 } },
+      ],
+      meshConfig: {
+        geometry: { rectangle: [2, 1] },
+        meshConfig: { elements: "quadrilaterals", elementOrder: "quadratic", divisions: [2, 1] },
+      },
+      boundaryConditions: { left: { type: "fixed" }, right: { type: "edgeLoad", px: 1000, py: -500 } },
+      solverMethods: ["lusolve", "pcg", "pcg/ssor", "pcg/ic0", "gmres", "gmres/jacobi"],
+      // Displacements u and v at 15 nodes
+      degreesOfFreedom: 30,
+    },
   ];
 
   // A solver method may name a preconditioner after a slash, e.g. "pcg/ic0"
@@ -1041,6 +1147,7 @@ function assert(condition, message) {
     frontPropagation: ["u"],
     creepingFlow: ["velocityMagnitude", "u", "v", "p"],
     eulerBernoulliBeam: ["w", "theta"],
+    structuralPlate: ["displacementMagnitude", "u", "v", "sigmaX", "sigmaY", "sigmaXY"],
   };
 
   const largestDifference = (a, b) => Math.max(...Array.from(a, (value, i) => Math.abs(value - b[i])));
@@ -1089,6 +1196,19 @@ function assert(condition, message) {
             fieldInfo[name].description.length > 0,
         ),
         `${label}: every field has one value per node, and its location, unit and description`,
+      );
+      // Only the structural plate has stresses, also at the centre of each element
+      const { elementStresses } = result;
+      const totalElements = mesh.elementBlocks.reduce(
+        (sum, { connectivity }) => sum + connectivity.length,
+        0,
+      );
+      assert(
+        modelName === "structuralPlate"
+          ? Object.keys(elementStresses ?? {}).join() === "x,y,sigmaX,sigmaY,sigmaXY" &&
+              Object.values(elementStresses).every((values) => values.length === totalElements)
+          : !("elementStresses" in result),
+        `${label}: elementStresses has one value per element for the plate, and other models have none`,
       );
       // The worker sends the result with postMessage, which copies it as structuredClone does
       let cloned = null;
@@ -1295,6 +1415,19 @@ function assert(condition, message) {
           { type: "force", force: -2500 },
         ],
       },
+    },
+    {
+      label: "Structural plate (varying thickness)",
+      modelConfig: "structuralPlate",
+      options: {
+        coefficientFunctions: {
+          E: (x, y) => 200e9,
+          nu: (x, y) => 0.3,
+          thickness: (x, y) => 0.01 + 0.005 * x,
+        },
+      },
+      meshConfig: { geometry: { rectangle: [2, 1] }, meshConfig: { divisions: [4, 2] } },
+      boundaryConditions: { left: { type: "fixed" }, right: { type: "edgeLoad", px: 0, py: -1000 } },
     },
     {
       label: "Heat conduction (varying k and Q)",
@@ -1516,8 +1649,23 @@ function assert(condition, message) {
     return model;
   };
 
+  const plateModel = (solverMethod) => {
+    const model = new FEAScriptModel();
+    model.setModelConfig("structuralPlate", {
+      solver: { method: solverMethod },
+      coefficientFunctions: { E: () => 200e9, nu: () => 0.3, thickness: () => 0.01 },
+    });
+    model.setGeometry({ rectangle: [2, 1] });
+    model.setMeshConfig({ elements: "quadrilaterals", divisions: [2, 1] });
+    model.addBoundaryCondition("left", { type: "fixed" });
+    model.addBoundaryCondition("right", { type: "edgeLoad", px: 1000, py: 0 });
+    return model;
+  };
+
   const unsupported = [
     ["Beam with frontal", beamModel("frontal")],
+    ["Structural plate with frontal", plateModel("frontal")],
+    ["Structural plate with jacobi", plateModel("jacobi")],
     ["Creeping flow with frontal", flowModel("frontal")],
     ["Creeping flow with jacobi", flowModel("jacobi")],
     ["Creeping flow with pcg", flowModel("pcg")],

@@ -28,6 +28,7 @@ import {
   assembleEulerBernoulliBeamMat,
   extractEulerBernoulliBeamFields,
 } from "./physics/eulerBernoulliBeam.js";
+import { assembleStructuralPlateMat, extractStructuralPlateFields } from "./physics/structuralPlate.js";
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { functionsInConfig, mergeRunConfig, runError } from "./utilities/batchConfig.js";
@@ -35,7 +36,7 @@ import { describeValue, FEAScriptError } from "./utilities/errors.js";
 import { compileFormula } from "./utilities/formula.js";
 import { quantityUnits, readUnits } from "./utilities/units.js";
 import { version } from "./version.js";
-import { buildResultFields } from "./visualization/solutionFields.js";
+import { buildResultFields, convertFromSI } from "./visualization/solutionFields.js";
 import { logicalCores, runBatchInWorkers, workersAvailable } from "./workers/batchPool.js";
 import { basicLog, debugLog, showLicenseNotice, warnLog, warnOnce } from "./utilities/logging.js";
 
@@ -76,6 +77,16 @@ const boundaryConditionParameters = {
     moment: [{ name: "moment" }],
     spring: [{ name: "stiffness" }, { name: "referenceDeflection", optional: true }],
   },
+  structuralPlate: {
+    fixed: [],
+    // u and v are velocities in the other models (see parameterQuantities), and displacements here
+    constantDisplacement: [
+      { name: "u", quantity: "length" },
+      { name: "v", quantity: "length" },
+    ],
+    edgeLoad: [{ name: "px" }, { name: "py" }],
+    stressFree: [],
+  },
 };
 
 // The parameters of each boundary condition type, whatever the model (a type has the same parameters in every
@@ -105,6 +116,7 @@ const positiveCoefficients = {
   heatConduction: ["thermalConductivity"],
   creepingFlow: ["viscosity"],
   eulerBernoulliBeam: ["EI"],
+  structuralPlate: ["E", "thickness"],
 };
 
 /**
@@ -142,6 +154,7 @@ const coefficientFunctionNames = {
   frontPropagation: { required: [], optional: [] },
   creepingFlow: { required: [], optional: ["viscosity"] },
   eulerBernoulliBeam: { required: ["EI"], optional: [], functions: ["c0", "q"] },
+  structuralPlate: { required: ["E", "nu", "thickness"], optional: [] },
 };
 
 // Milliseconds. About the time workers take to start and load the library, from Node.js on a desktop. A batch on
@@ -168,6 +181,7 @@ const supportedSolverMethods = {
   frontPropagation: ["lusolve", "jacobi", "frontal", "gmres"],
   creepingFlow: ["lusolve"],
   eulerBernoulliBeam: ["lusolve", "jacobi", "pcg", "gmres"],
+  structuralPlate: ["lusolve", "pcg", "gmres"],
 };
 
 // Every solver method, for the check of the solver options
@@ -200,9 +214,11 @@ const modelQuantities = {
     "springStiffness",
     "angle",
   ],
+  structuralPlate: ["length", "youngsModulus", "distributedLoad", "stress"],
 };
 
-// The quantity of each coefficient and boundary condition parameter that has one
+// The quantity of each coefficient and boundary condition parameter that has one. A parameter that means
+// something else in one model has its quantity in boundaryConditionParameters, which comes first
 const coefficientQuantities = {
   thermalConductivity: "thermalConductivity",
   heatSource: "heatSource",
@@ -210,6 +226,8 @@ const coefficientQuantities = {
   EI: "bendingStiffness",
   q: "distributedLoad",
   c0: "foundationStiffness",
+  E: "youngsModulus",
+  thickness: "length",
 };
 const parameterQuantities = {
   temperature: "temperature",
@@ -223,6 +241,8 @@ const parameterQuantities = {
   force: "force",
   moment: "moment",
   stiffness: "springStiffness",
+  px: "distributedLoad",
+  py: "distributedLoad",
 };
 
 /**
@@ -452,7 +472,8 @@ export class FEAScriptModel {
   /**
    * Method to set the model configuration
    * @param {ModelName} modelConfig - The model: "heatConduction", "generalFormPDE", "frontPropagation",
-   *  "creepingFlow" or "eulerBernoulliBeam" (the names of FEAScript 0.3, with the "Script" suffix, are deprecated)
+   *  "creepingFlow", "eulerBernoulliBeam" or "structuralPlate" (the names of FEAScript 0.3, with the "Script"
+   *  suffix, are deprecated)
    * @param {ModelOptions} [options] - Optional additional configuration: the coefficients of the model
    *  (coefficientFunctions), nonlinear (the general form PDE with the Newton-Raphson method), the linear solver
    *  (solver, see setSolverOptions), and maxIterations and tolerance of the Newton-Raphson method (and of the
@@ -568,7 +589,8 @@ export class FEAScriptModel {
       return [
         type,
         ...values.map((value, index) => {
-          const quantity = parameterQuantities[parameters[index]?.name];
+          const parameter = parameters[index];
+          const quantity = parameter?.quantity ?? parameterQuantities[parameter?.name];
           if (!quantity || typeof value !== "number") return value;
           const { factor, offset } = this.unitOf(quantity);
           return factor * value + offset;
@@ -587,8 +609,8 @@ export class FEAScriptModel {
     const coefficientsInSI = Object.fromEntries(
       Object.entries({ ...defaults, ...userCoefficients }).map(([name, value]) => {
         const quantity = coefficientQuantities[name];
-        if (!quantity) return [name, value];
-        const { factor } = this.unitOf(quantity);
+        // Poisson's ratio has no unit, but its function still gets the position in the user's length unit
+        const factor = quantity ? this.unitOf(quantity).factor : 1;
         if (typeof value === "number") return [name, factor * value];
         if (typeof value !== "function" || (factor === 1 && lengthFactor === 1)) return [name, value];
         // The position, the first one or two arguments, back in the user's length unit
@@ -1181,9 +1203,10 @@ export class FEAScriptModel {
   /**
    * Method to get the solver method of a solve: the one set, or else the default of the model. The default is
    * "pcg" (with the "ic0" preconditioner) for the models whose linear system is symmetric positive definite, or
-   * can be: heat conduction, the Euler-Bernoulli beam and the linear general form PDE; "lusolve" for the others. A
-   * solve with the default "pcg" falls back to "lusolve" if PCG cannot solve the system: quietly when the system is
-   * not symmetric (a general form PDE with advection), and with a warning otherwise
+   * can be: heat conduction, the Euler-Bernoulli beam, the structural plate and the linear general form PDE;
+   * "lusolve" for the others. A solve with the default "pcg" falls back to "lusolve" if PCG cannot solve the
+   * system: quietly when the system is not symmetric (a general form PDE with advection), and with a warning
+   * otherwise
    * @returns {SolverMethod} The solver method
    */
   resolveSolverMethod() {
@@ -1191,6 +1214,7 @@ export class FEAScriptModel {
     const symmetricModel =
       this.solverConfig === "heatConduction" ||
       this.solverConfig === "eulerBernoulliBeam" ||
+      this.solverConfig === "structuralPlate" ||
       (this.solverConfig === "generalFormPDE" && !this.nonlinear);
     return symmetricModel ? symmetricDefaultSolverMethod : defaultSolverMethod;
   }
@@ -1502,6 +1526,25 @@ export class FEAScriptModel {
   }
 
   /**
+   * Method to stop a structural plate solve in which no boundary holds the plate. The plate can then move and
+   * rotate freely, so the system matrix is singular. Rounding hides this from the solver, which returns
+   * meaningless displacements (around 1e13) instead of failing
+   * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
+   * @throws {FEAScriptError} SINGULAR_MATRIX
+   * @private
+   */
+  validateStructuralPlateConditions(boundaryConditions) {
+    const holdsPlate = Object.values(boundaryConditions).some(
+      ([type]) => type === "fixed" || type === "constantDisplacement",
+    );
+    if (holdsPlate) return;
+    throw new FEAScriptError(
+      "SINGULAR_MATRIX",
+      'No boundary holds the plate, so it can move and rotate freely and its displacements are not determined. Give at least one boundary a "fixed" or "constantDisplacement" condition.',
+    );
+  }
+
+  /**
    * Method to stop a solve whose solution contains NaN or infinite values, e.g. from a coefficient function that
    * returns NaN for some x, instead of returning it
    * @param {Float64Array} solutionVector - The solution vector
@@ -1590,6 +1633,7 @@ export class FEAScriptModel {
     let solutionVector = new Float64Array(0);
     let initialSolution = [];
     let fields = null; // Named nodal fields, for models with more than one unknown per node
+    let elementStresses = null; // Stresses at the centre of each element, for the structural plate
     const report = { iterations: null, residual: null, newton: null, multigrid: null }; // The run report of the linear solver
 
     // Prepare the mesh
@@ -1600,6 +1644,7 @@ export class FEAScriptModel {
     if (this.solverConfig === "heatConduction") this.validateHeatConductionConditions(boundaryConditions);
     if (this.solverConfig === "eulerBernoulliBeam") this.validateBeamConditions(boundaryConditions, meshData);
     if (this.solverConfig === "creepingFlow") this.validateCreepingFlowConditions(boundaryConditions);
+    if (this.solverConfig === "structuralPlate") this.validateStructuralPlateConditions(boundaryConditions);
     basicLog("Mesh preparation completed");
 
     // Extract node coordinates and nodal numbering from meshData
@@ -1849,6 +1894,30 @@ export class FEAScriptModel {
 
       // Split the solution vector into deflection and rotation fields (2 DOFs per node)
       fields = extractEulerBernoulliBeamFields(solutionVector, beamResult.dofsPerNode);
+    } else if (this.solverConfig === "structuralPlate") {
+      // Use regular linear solver methods for the 2D structural plate model
+      const plateResult = assembleStructuralPlateMat(meshData, boundaryConditions, coefficientFunctions);
+      jacobianMatrix = plateResult.jacobianMatrix;
+      residualVector = plateResult.residualVector;
+
+      const linearSystemResult = yield {
+        solverMethod,
+        fallback,
+        jacobianMatrix,
+        residualVector,
+        options: this.getLinearSolverOptions(options),
+      };
+      solutionVector = linearSystemResult.solutionVector;
+      usedMethod = linearSystemResult.method ?? solverMethod;
+      recordLinearSolve(report, linearSystemResult);
+
+      // Split the solution vector into displacement fields (2 DOFs per node) and compute the stresses
+      ({ fields, elementStresses } = extractStructuralPlateFields(
+        solutionVector,
+        plateResult.dofsPerNode,
+        meshData,
+        coefficientFunctions,
+      ));
     }
 
     this.validateSolution(solutionVector);
@@ -1864,7 +1933,7 @@ export class FEAScriptModel {
       threads: 1,
       solveTime,
     };
-    return this.buildResult(solutionVector, nodesCoordinates, fields, info);
+    return this.buildResult(solutionVector, nodesCoordinates, fields, info, elementStresses);
   }
 
   /**
@@ -2172,10 +2241,12 @@ export class FEAScriptModel {
    * @param {object | null} nodalFields - The nodal fields split from the solution vector, for models with more
    *  than one unknown per node, or null
    * @param {RunReport} info - The run report
+   * @param {object | null} [elementStresses] - The stresses at the centre of each element, in SI, for the
+   *  structural plate
    * @returns {SolveResult} The result
    * @private
    */
-  buildResult(solutionVector, nodesCoordinates, nodalFields, info) {
+  buildResult(solutionVector, nodesCoordinates, nodalFields, info, elementStresses = null) {
     const { fields, fieldInfo } = buildResultFields(
       this.solverConfig,
       solutionVector,
@@ -2187,11 +2258,20 @@ export class FEAScriptModel {
           modelQuantities[this.solverConfig].map((quantity) => [quantity, this.unitOf(quantity).unit]),
         )
       : null;
+    const elementResults = elementStresses && {
+      elementStresses: Object.fromEntries(
+        Object.entries(elementStresses).map(([name, values]) => [
+          name,
+          convertFromSI(values, this.unitOf(name === "x" || name === "y" ? "length" : "stress")),
+        ]),
+      ),
+    };
     return {
       model: this.solverConfig,
       mesh: this.getMesh(),
       fields,
       fieldInfo,
+      ...elementResults,
       units,
       info,
       solutionVector,

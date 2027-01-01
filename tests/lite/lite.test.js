@@ -11,11 +11,12 @@
  * Test of the lite build (dist/feascript-lite.esm.min.js and dist/feascript-lite.umd.min.js, from npm run build or
  * npm run build:lite). Each model that lite supports is solved with the lite bundle and with the source, and the
  * two must agree: heat conduction (default solver, quadrilaterals and triangles), the general-form PDE and front
- * propagation. It also checks that lite stops what it leaves out (creeping flow, the Euler-Bernoulli beam,
- * "lusolve", "jacobi-gpu", FEAScriptWorker, VTK.js plots) with an UNSUPPORTED_SOLVER error, that the UMD file
- * defines the FEAScript global, that the files have the same exports and version as the full build in dist/ (built
- * with them, so a new export in src/ waits for the next build instead of failing the test), and that they have no
- * "http://" or "https://" link, no worker and no "../" path, and stay small. Skips when the lite files are not built.
+ * propagation. It also checks that lite stops what it leaves out (creeping flow, the Euler-Bernoulli beam, the
+ * structural plate, "lusolve", "jacobi-gpu", FEAScriptWorker, VTK.js plots) with an UNSUPPORTED_SOLVER error, that
+ * the UMD file defines the FEAScript global, that the files have the same exports and version as the full build in
+ * dist/ (built with them, so a new export in src/ waits for the next build instead of failing the test), and that
+ * they have no "http://" or "https://" link, no worker and no "../" path, and stay small. Skips when the lite files
+ * are not built.
  *
  * Run: node tests/lite/lite.test.js (or npm test)
  */
@@ -34,7 +35,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const esmPath = join(root, "dist/feascript-lite.esm.min.js");
 const umdPath = join(root, "dist/feascript-lite.umd.min.js");
 const fullBuildPath = join(root, "dist/feascript.esm.js");
-const MAX_SIZE = 219 * 1024; // Bytes, as in rollup.lite.config.js
+const MAX_SIZE = 221 * 1024; // Bytes, as in rollup.lite.config.js
 const TOLERANCE = 1e-9; // Lite and the source run the same code, so they agree to rounding
 
 let passed = 0;
@@ -117,6 +118,18 @@ const beam = (lib, method) => {
     { type: "spring", stiffness: 200 },
     { type: "force", force: -2500 },
   ]);
+  return model;
+};
+const plate = (lib, method) => {
+  const model = new lib.FEAScriptModel();
+  model.setModelConfig("structuralPlate", {
+    ...(method && { solver: { method } }),
+    coefficientFunctions: { E: () => 200e9, nu: () => 0.3, thickness: () => 0.01 },
+  });
+  model.setGeometry({ rectangle: [2, 1] });
+  model.setMeshConfig({ elements: "quadrilaterals", elementOrder: "linear", divisions: [2, 1] });
+  model.addBoundaryCondition("left", { type: "fixed" });
+  model.addBoundaryCondition("right", { type: "edgeLoad", px: 1000, py: 0 });
   return model;
 };
 // The 1D wall as one config object, given to the constructor or to setConfig, with no solver: setConfig sets the
@@ -258,6 +271,8 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
     ['heat conduction with "jacobi-gpu"', () => heatWall(lite, "jacobi-gpu").solveAsync()],
     ["the Euler-Bernoulli beam with the default solver", () => beam(lite).solve()],
     ['the Euler-Bernoulli beam with "jacobi"', () => beam(lite, "jacobi").solve()],
+    ["the structural plate with the default solver", () => plate(lite).solve()],
+    ['the structural plate with "pcg"', () => plate(lite, "pcg").solve()],
     ["FEAScriptWorker", () => new lite.FEAScriptWorker()],
     ["plotSolutionVtk", () => lite.plotSolutionVtk()],
   ];
@@ -270,6 +285,13 @@ if (!existsSync(esmPath) || !existsSync(umdPath)) {
   for (const [label, call] of refusals) refused.push([label, await unsupported(call)]);
   quiet("basic");
   for (const [label, ok] of refused) assert(ok, `lite stops ${label} with UNSUPPORTED_SOLVER`);
+  quiet("none");
+  const noPlate = await errorOf(() => plate(lite).solve());
+  quiet("basic");
+  assert(
+    noPlate?.message.startsWith("The lite build of FEAScript has no structural plate model."),
+    `lite says that it has no structural plate (got ${noPlate?.message})`,
+  );
 
   // importMesh reads Gmsh files as the full build does, and names what lite leaves out
   if (lite.importMesh) {
