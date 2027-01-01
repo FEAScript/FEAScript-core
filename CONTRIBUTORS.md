@@ -4,6 +4,7 @@
 
 - [Aayush Pratap Singh](https://github.com/aayushprsingh)
 - [Akhilesh Tiwari](https://github.com/silky-x0)
+- [Atharv Mantri](https://github.com/atharvmantri)
 - [AtharvVhanalkar](https://github.com/AtharvVhanalkar)
 - [codexanjali-dev](https://github.com/codexanjali-dev)
 - [Deepak](https://github.com/Deepak-01-tech)
