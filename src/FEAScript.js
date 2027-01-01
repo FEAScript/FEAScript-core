@@ -1430,52 +1430,38 @@ export class FEAScriptModel {
    * @private
    */
   validateGeneralFormPDEConditions(boundaryConditions, meshData) {
-    if (this.nonlinear) return;
-    // Leave an unsupported mesh dimension to assembly, which reports UNSUPPORTED_MESH
-    if (meshData.meshDimension !== "1D") return;
-
-    const fixesSolution = Object.values(boundaryConditions).some(([type]) => type === "constantValue");
-    if (fixesSolution) return;
+    if (this.nonlinear || meshData.meshDimension !== "1D") return;
+    if (Object.values(boundaryConditions).some(([type]) => type === "constantValue")) return;
 
     const cInput = this.coefficientFunctions?.C;
-    if (typeof cInput === "number") {
-      if (cInput !== 0) return;
-    } else if (typeof cInput === "function") {
+    const cFn = typeof cInput === "number" ? () => cInput : cInput;
+    if (typeof cFn === "function") {
       // Evaluate C at the same Gauss points as assembleGeneralFormPDEMat, so the check is skipped
       // whenever the matrix receives a reaction term
-      const { nodesXCoordinates, nop, totalElements, meshDimension, elementOrder, elementShape } = meshData;
-      const basisFunctions = new BasisFunctions({ meshDimension, elementOrder, elementShape });
-      const { gaussPoints } = new NumericalIntegration({
-        meshDimension,
-        elementOrder,
-        elementShape,
-      }).getGaussPointsAndWeights();
-      const referenceBasisFunctions = gaussPoints.map((gaussPoint) =>
-        basisFunctions.getBasisFunctions(gaussPoint),
-      );
-      const nodesPerElement = nop[0].length;
-      let hasReaction = false;
-      for (let elementIndex = 0; elementIndex < totalElements && !hasReaction; elementIndex++) {
-        const elementNodes = nop[elementIndex];
-        hasReaction = referenceBasisFunctions.some(({ basisFunction }) => {
-          let x = 0;
-          for (let localNodeIndex = 0; localNodeIndex < nodesPerElement; localNodeIndex++) {
-            x +=
-              nodesXCoordinates[Math.abs(elementNodes[localNodeIndex]) - 1] * basisFunction[localNodeIndex];
-          }
-          try {
-            return cInput(x) !== 0;
-          } catch {
-            return true; // Leave a C that cannot be evaluated here to the solve
-          }
-        });
+      const basis = new BasisFunctions(meshData);
+      const refBasis = new NumericalIntegration(meshData)
+        .getGaussPointsAndWeights()
+        .gaussPoints.map((pt) => basis.getBasisFunctions(pt).basisFunction);
+      const { nodesXCoordinates, nop } = meshData;
+      if (
+        nop.some((nodes) =>
+          refBasis.some((bf) => {
+            const x = bf.reduce((sum, w, k) => sum + nodesXCoordinates[Math.abs(nodes[k]) - 1] * w, 0);
+            try {
+              return cFn(x) !== 0;
+            } catch {
+              return true; // Leave a C that cannot be evaluated here to the solve
+            }
+          }),
+        )
+      ) {
+        return;
       }
-      if (hasReaction) return;
     }
 
     throw new FEAScriptError(
       "SINGULAR_MATRIX",
-      'No boundary fixes the solution and the reaction coefficient C is zero everywhere: with "zeroGradient" or no condition on every boundary, the solution is determined only up to a constant. Give at least one boundary a "constantValue" condition, or set a non-zero coefficient C.',
+      'No boundary fixes the solution and C is zero everywhere, so the solution is determined only up to a constant. Add a "constantValue" boundary condition or a non-zero C.',
     );
   }
 
