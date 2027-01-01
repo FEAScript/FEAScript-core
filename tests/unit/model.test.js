@@ -1993,6 +1993,64 @@ function assert(condition, message) {
     );
   }
 
+  // Creeping flow with the velocity set on every boundary: the inflow must equal the outflow
+  {
+    const velocity = (u, v) => ({ type: "constantVelocity", u, v });
+    const wall = velocity(0, 0);
+    const closedBox = (elements, conditions) => {
+      const model = new FEAScriptModel();
+      model.setModelConfig("creepingFlow", { coefficientFunctions: { viscosity: 1 } });
+      model.setGeometry({ rectangle: [1, 1] });
+      model.setMeshConfig({
+        elements,
+        elementOrder: "quadratic",
+        ...(elements === "triangles" ? { size: 0.5 } : { divisions: [2, 2] }),
+      });
+      Object.entries(conditions).forEach(([name, condition]) => model.addBoundaryCondition(name, condition));
+      return model;
+    };
+    for (const elements of ["quadrilaterals", "triangles"]) {
+      const failure = failureOf(() =>
+        closedBox(elements, { left: velocity(1, 0), right: wall, top: wall, bottom: wall }).solve(),
+      );
+      assert(
+        failure?.code === "INVALID_INPUT" &&
+          failure.message.includes("inflow (1.000)") &&
+          failure.message.includes("outflow (0.000") &&
+          failure.message.includes("stressFree"),
+        `${elements}: an inflow with walls on the other sides throws INVALID_INPUT with both values`,
+      );
+      const mismatch = failureOf(() =>
+        closedBox(elements, { left: velocity(1, 0), right: velocity(2, 0), top: wall, bottom: wall }).solve(),
+      );
+      assert(
+        mismatch?.code === "INVALID_INPUT",
+        `${elements}: an outflow twice the inflow throws INVALID_INPUT`,
+      );
+      const cases = {
+        "a lid-driven cavity": { left: wall, right: wall, top: velocity(1, 0), bottom: wall },
+        "the same inflow and outflow on opposite sides": {
+          left: velocity(1, 0),
+          right: velocity(1, 0),
+          top: wall,
+          bottom: wall,
+        },
+        'a "stressFree" outlet': {
+          left: velocity(1, 0),
+          right: { type: "stressFree" },
+          top: wall,
+          bottom: wall,
+        },
+      };
+      for (const [label, conditions] of Object.entries(cases)) {
+        assert(
+          failureOf(() => closedBox(elements, conditions).solve()) === null,
+          `${elements}: ${label} solves`,
+        );
+      }
+    }
+  }
+
   assert(failureOf(() => flowModel("lusolve").solve()) === null, "Creeping flow still solves with lusolve");
   assert(failureOf(() => beamModel("lusolve").solve()) === null, "A beam still solves with lusolve");
 }
