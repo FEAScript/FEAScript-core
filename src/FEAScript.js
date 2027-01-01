@@ -29,6 +29,7 @@ import {
   extractEulerBernoulliBeamFields,
 } from "./physics/eulerBernoulliBeam.js";
 import { runFrontalSolver } from "./solvers/frontalSolver.js";
+import { BasisFunctions } from "./elements/basisFunctions.js";
 import { NumericalIntegration } from "./elements/numericalIntegration.js";
 import { functionsInConfig, mergeRunConfig, runError } from "./utilities/batchConfig.js";
 import { describeValue, FEAScriptError } from "./utilities/errors.js";
@@ -1417,6 +1418,54 @@ export class FEAScriptModel {
   }
 
   /**
+   * Method to stop a linear general form PDE solve in which no boundary fixes the solution and the reaction
+   * coefficient C is zero everywhere. With "zeroGradient" or no condition on every boundary and C = 0 the
+   * system matrix is singular: the solution is determined only up to a constant. Rounding can hide this from
+   * the solvers, which return meaningless values instead of failing. Skipped when `nonlinear` is true, since
+   * D(u) can fix the solution on its own
+   * @param {object} boundaryConditions - The boundary conditions by boundary name, in the internal array form
+   * @param {object} meshData - The prepared mesh (nodesXCoordinates, nop, totalElements, meshDimension,
+   *  elementOrder and elementShape)
+   * @throws {FEAScriptError} SINGULAR_MATRIX
+   * @private
+   */
+  validateGeneralFormPDEConditions(boundaryConditions, meshData) {
+    if (this.nonlinear || meshData.meshDimension !== "1D") return;
+    if (Object.values(boundaryConditions).some(([type]) => type === "constantValue")) return;
+
+    const cInput = this.coefficientFunctions?.C;
+    const cFn = typeof cInput === "number" ? () => cInput : cInput;
+    if (typeof cFn === "function") {
+      // Evaluate C at the same Gauss points as assembleGeneralFormPDEMat, so the check is skipped
+      // whenever the matrix receives a reaction term
+      const basis = new BasisFunctions(meshData);
+      const refBasis = new NumericalIntegration(meshData)
+        .getGaussPointsAndWeights()
+        .gaussPoints.map((pt) => basis.getBasisFunctions(pt).basisFunction);
+      const { nodesXCoordinates, nop } = meshData;
+      if (
+        nop.some((nodes) =>
+          refBasis.some((bf) => {
+            const x = bf.reduce((sum, w, k) => sum + nodesXCoordinates[Math.abs(nodes[k]) - 1] * w, 0);
+            try {
+              return cFn(x) !== 0;
+            } catch {
+              return true; // Leave a C that cannot be evaluated here to the solve
+            }
+          }),
+        )
+      ) {
+        return;
+      }
+    }
+
+    throw new FEAScriptError(
+      "SINGULAR_MATRIX",
+      'No boundary fixes the solution and C is zero everywhere, so the solution is determined only up to a constant. Add a "constantValue" boundary condition or a non-zero C.',
+    );
+  }
+
+  /**
    * Method to stop an Euler-Bernoulli beam solve whose supports leave a rigid-body motion free. The rigid
    * motions of a beam are w = a + b x, and the supports fix them only if they hold the deflection at two
    * nodes, or the deflection at one node and the rotation at one node (a "fixed" support does both).
@@ -1598,6 +1647,9 @@ export class FEAScriptModel {
     let boundaryConditions = this.resolveBoundaryConditions(meshData);
     this.validateBoundaries(meshData, boundaryConditions);
     if (this.solverConfig === "heatConduction") this.validateHeatConductionConditions(boundaryConditions);
+    if (this.solverConfig === "generalFormPDE") {
+      this.validateGeneralFormPDEConditions(boundaryConditions, meshData);
+    }
     if (this.solverConfig === "eulerBernoulliBeam") this.validateBeamConditions(boundaryConditions, meshData);
     if (this.solverConfig === "creepingFlow") this.validateCreepingFlowConditions(boundaryConditions);
     basicLog("Mesh preparation completed");
